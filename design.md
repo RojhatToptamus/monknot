@@ -1648,6 +1648,25 @@ correct sentences (28 % before these rules), 82 % of the words it changes are ch
 human (57 %), and 18.5 % of its fixes carry a change no human made (44 %); without the model it changes
 5.1 % of correct sentences (8.3 %).
 
+**What a completion knows.** The model reads the note, not only the paragraph it continues
+(`EditorFlowProseContextPlanner`, `FlowProseCompletionPrompt`): the note's title (its first `#`
+heading, or its file name unless the app named it "Untitled"), the heading of the section the caret is
+in, and up to 1,200 characters of the text before the paragraph, nearest first; then the paragraph up
+to the caret, each on a labelled line ("Title:", "Section:", "Earlier text:", "Text to continue:").
+Lines Flow protects (code, front matter, HTML) are left out, so a comment in a code block is never the
+section, and a long note is read only at its start and before the caret. The instructions ask for the
+words that most likely come next, up to the end of the clause, on the note's subject and with its names
+and facts.
+With the paragraph alone, "Hi, I am writing" can go on in any direction; the title "Rental Enquiry"
+above it settles which. Measured on 94 held-out real documents (cover letters,
+emails and encyclopedia articles) against the words their authors wrote next, reading the note took the
+share of a completion's content words the author also wrote from 9 % to 32 % and its first word from
+27 % to 44 % right (cover letters 50 % to 89 %, encyclopedia articles only 19 % to 22 %), at the same
+median latency, about 0.35 s (`FlowCompletionContextExperimentTests`); a blind judge preferred its
+completion in 21 of 30 pairs and the paragraph-only one in 6, two of them because the note-aware one
+stated a wrong fact (a physics claim, an invented institution). A completion the model gave in one note
+never comes back in another.
+
 **When it runs.** Flow times the writer's own typing (`EditorFlowTypingCadence`): the median gap
 between their recent keys sets three pauses, so a fast typist gets answers sooner and a slow one is
 not interrupted between keys. The sentence at the caret is checked once a pause reaches 1.25 times the

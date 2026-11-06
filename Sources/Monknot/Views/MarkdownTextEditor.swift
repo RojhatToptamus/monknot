@@ -824,9 +824,188 @@ private struct EditorFlowAcceptanceFlash: Equatable {
 struct EditorFlowProseContext: Equatable {
     let range: NSRange
     let text: String
+    /// What the model reads about the rest of the note.
+    var document: FlowCompletionDocument = .none
 }
 
 enum EditorFlowProseContextPlanner {
+    /// How much of the text before the current paragraph a completion request carries, nearest
+    /// first, and how far back the section heading is looked for.
+    static let earlierTextBudget = 1_200
+    static let headingSearchLimit = 16_384
+
+    /// The text a completion continues (the paragraph before the caret), with what the model
+    /// reads about the rest of the note: its title (the first `#` heading, or `documentName`),
+    /// the heading of the section the caret is in, and the text before the paragraph.
+    static func context(
+        in text: String,
+        selectedRange: NSRange,
+        protectedRanges: [NSRange],
+        documentName: String?
+    ) -> EditorFlowProseContext? {
+        guard var context = context(in: text, selectedRange: selectedRange, protectedRanges: protectedRanges) else {
+            return nil
+        }
+        context.document = document(
+            in: text,
+            before: context.range.location,
+            documentName: documentName,
+            protectedRanges: protectedRanges
+        )
+        return context
+    }
+
+    /// The title, section and earlier text of the note before `location`, the start of the
+    /// paragraph a completion continues. A line whose text lies inside `protectedRanges` (code,
+    /// front matter, HTML) is neither prose nor a heading. Reads at most `headingSearchLimit`
+    /// characters from each end, so a long note costs what a short one does.
+    static func document(
+        in text: String,
+        before location: Int,
+        documentName: String?,
+        protectedRanges: [NSRange] = []
+    ) -> FlowCompletionDocument {
+        let source = text as NSString
+        let end = min(max(0, location), source.length)
+
+        // The title: the note's first line after any front matter, when it is a `#` heading.
+        // The body starts after both.
+        var title: String?
+        var bodyStart = 0
+        var isFirstLine = true
+        var inFrontMatter = false
+        enumerateLines(in: source, from: 0, to: min(end, headingSearchLimit)) { range, line in
+            let trimmed = line.trimmingCharacters(in: .whitespacesAndNewlines)
+            defer { isFirstLine = false }
+            if isFirstLine, trimmed == "---" {
+                inFrontMatter = true
+                return true
+            }
+            if inFrontMatter {
+                if trimmed == "---" || trimmed == "..." {
+                    inFrontMatter = false
+                    bodyStart = NSMaxRange(range)
+                }
+                return true
+            }
+            guard !trimmed.isEmpty else { return true }
+            if let heading = headingText(trimmed, level: 1) {
+                title = heading
+                bodyStart = NSMaxRange(range)
+            }
+            return false
+        }
+        if title == nil, let name = documentName?.trimmingCharacters(in: .whitespacesAndNewlines),
+           !name.isEmpty, !name.lowercased().hasPrefix("untitled") {
+            title = name
+        }
+
+        // The section: the nearest heading above the paragraph, other than the title.
+        var section: String?
+        let sectionStart = max(bodyStart, end - headingSearchLimit)
+        let sectionStartCutsALine = sectionStart > bodyStart && source.character(at: sectionStart - 1) != 0x0A
+        enumerateLinesBackward(in: source, from: sectionStart, to: end) { range, line in
+            if range.location == sectionStart, sectionStartCutsALine { return false }
+            guard let heading = headingText(line.trimmingCharacters(in: .whitespacesAndNewlines), level: nil),
+                  !isProtectedLine(range, in: source, protectedRanges: protectedRanges)
+            else { return true }
+            section = heading
+            return false
+        }
+
+        // The earlier text: the lines before the paragraph that are prose, within the budget.
+        let earlierStart = max(bodyStart, end - earlierTextBudget)
+        var kept: [(range: NSRange, text: String)] = []
+        enumerateLines(in: source, from: earlierStart, to: end) { range, line in
+            if !isProtectedLine(range, in: source, protectedRanges: protectedRanges) {
+                kept.append((range, line.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty ? "" : line))
+            }
+            return true
+        }
+        if let first = kept.first, first.range.location == earlierStart, earlierStart > bodyStart,
+           source.character(at: earlierStart - 1) != 0x0A {
+            // The budget cut this line: it starts at its first whole sentence, or word.
+            if let sentenceEnd = first.text.range(of: #"[.!?]["')\]]*\s+"#, options: .regularExpression) {
+                kept[0].text = String(first.text[sentenceEnd.upperBound...])
+            } else if let space = first.text.firstIndex(where: \.isWhitespace) {
+                kept[0].text = String(first.text[space...]).trimmingCharacters(in: .whitespaces)
+            } else {
+                kept.removeFirst()
+            }
+        }
+        let earlier = kept.map(\.text).joined(separator: "\n")
+            .replacingOccurrences(of: "\n\n\n+", with: "\n\n", options: .regularExpression)
+            .trimmingCharacters(in: .whitespacesAndNewlines)
+        return FlowCompletionDocument(title: title, section: section == title ? nil : section, earlier: earlier)
+    }
+
+    /// Calls `body` with each line from `start` to `end`, without its line break, until it returns false.
+    private static func enumerateLines(
+        in source: NSString,
+        from start: Int,
+        to end: Int,
+        _ body: (NSRange, String) -> Bool
+    ) {
+        var location = start
+        while location < end {
+            let newline = source.range(of: "\n", range: NSRange(location: location, length: end - location))
+            let line = NSRange(location: location, length: (newline.location == NSNotFound ? end : newline.location) - location)
+            guard body(line, source.substring(with: line)), newline.location != NSNotFound else { return }
+            location = NSMaxRange(newline)
+        }
+    }
+
+    /// Calls `body` with each line from `end` back to `start`, nearest first, until it returns false.
+    private static func enumerateLinesBackward(
+        in source: NSString,
+        from start: Int,
+        to end: Int,
+        _ body: (NSRange, String) -> Bool
+    ) {
+        var lineEnd = end
+        while lineEnd >= start {
+            let newline = source.range(
+                of: "\n",
+                options: .backwards,
+                range: NSRange(location: start, length: lineEnd - start)
+            )
+            let lineStart = newline.location == NSNotFound ? start : NSMaxRange(newline)
+            let line = NSRange(location: lineStart, length: lineEnd - lineStart)
+            guard body(line, source.substring(with: line)), newline.location != NSNotFound else { return }
+            lineEnd = newline.location
+        }
+    }
+
+    /// Whether a line's text, past its indentation, lies inside one protected range (sorted and
+    /// merged, as `FlowProtectedRangeService` returns them): code, front matter or HTML, not prose.
+    private static func isProtectedLine(_ line: NSRange, in source: NSString, protectedRanges: [NSRange]) -> Bool {
+        var start = line.location
+        let end = NSMaxRange(line)
+        while start < end, source.character(at: start) == 0x20 || source.character(at: start) == 0x09 {
+            start += 1
+        }
+        guard start < end, !protectedRanges.isEmpty else { return false }
+        var low = 0
+        var high = protectedRanges.count
+        while low < high {
+            let middle = (low + high) / 2
+            if protectedRanges[middle].location <= start { low = middle + 1 } else { high = middle }
+        }
+        return low > 0 && NSMaxRange(protectedRanges[low - 1]) >= end
+    }
+
+    /// The text of an ATX heading (`## Notes`), of `level` when given.
+    private static func headingText(_ line: String, level: Int?) -> String? {
+        let hashes = line.prefix { $0 == "#" }.count
+        guard (1...6).contains(hashes), level == nil || hashes == level else { return nil }
+        let rest = line.dropFirst(hashes)
+        guard rest.first == " " else { return nil }
+        let text = rest.trimmingCharacters(in: .whitespaces)
+            .replacingOccurrences(of: "\\s+#+$", with: "", options: .regularExpression)
+            .trimmingCharacters(in: .whitespaces)
+        return text.isEmpty ? nil : text
+    }
+
     static func context(
         in text: String,
         selectedRange: NSRange,

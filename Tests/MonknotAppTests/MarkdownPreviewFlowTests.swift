@@ -1072,6 +1072,49 @@ final class MarkdownPreviewFlowTests: WorkspaceStoreTestCase {
         fixture.close()
     }
 
+    /// Types into notes with a title, and earlier text, with the real on-device model, and records the
+    /// completion the page shows after a pause: it should follow the note, not just the paragraph.
+    func testOptInRealCompletionsReadTheNote() async throws {
+        let environment = ProcessInfo.processInfo.environment
+        guard environment["MONKNOT_RUN_FLOW_E2E"] == "1" else {
+            throw XCTSkip("Set MONKNOT_RUN_FLOW_E2E=1 to type into Preview with Apple's real model.")
+        }
+        let snapshots = environment["MONKNOT_FLOW_E2E_SNAPSHOT_DIR"].map { URL(fileURLWithPath: $0, isDirectory: true) }
+        let notes: [(markdown: String, typed: String)] = [
+            ("# Rental Enquiry\n\n", "Hi, I am writing"),
+            ("# Rental Enquiry\n\nHello,\n\nI am writing to ask about the garden flat you listed on Monday.\n\n", "I would like to know whether"),
+            ("# Trip to Lisbon\n\nWe land on Friday at 9 am and stay in Alfama.\n\n## Saturday\n\n", "In the morning we want to visit"),
+        ]
+        for (index, note) in notes.enumerated() {
+            let fixture = try await makeFixture(
+                markdown: note.markdown,
+                prose: nil,
+                options: Self.onDevice,
+                realWritingAssistance: true
+            )
+            try await fixture.setSelection((note.markdown as NSString).length)
+            for character in note.typed {
+                fixture.type(String(character))
+                try await Task.sleep(nanoseconds: UInt64.random(in: 90_000_000...150_000_000))
+            }
+            let typedAt = Date()
+            let shown = await waitUntil(timeout: 5) {
+                await fixture.flowState()?.ghost?.rendered == true
+            }
+            let ghost = await fixture.flowState()?.ghost?.text
+            if let snapshots {
+                try await snapshot(fixture, to: snapshots.appendingPathComponent(String(format: "completion-%02d.png", index)))
+            }
+            print(
+                "FLOW_E2E_COMPLETION note=\(String(reflecting: note.markdown.components(separatedBy: "\n").first ?? "")) "
+                    + "typed=\(String(reflecting: note.typed)) shown=\(shown) "
+                    + "afterMs=\(shown ? String(format: "%.0f", Date().timeIntervalSince(typedAt) * 1000) : "-") "
+                    + "completion=\(String(reflecting: ghost ?? ""))"
+            )
+            fixture.close()
+        }
+    }
+
     private func snapshot(_ fixture: PreviewFlowFixture, to url: URL) async throws {
         let image = try await fixture.webView.takeSnapshot(configuration: WKSnapshotConfiguration())
         guard let tiff = image.tiffRepresentation,

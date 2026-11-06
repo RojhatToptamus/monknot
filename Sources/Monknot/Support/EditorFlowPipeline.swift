@@ -1508,15 +1508,21 @@ final class EditorFlowPipeline {
         repairTask != nil
     }
 
+    /// The note's name, the title a completion reads when the note has no `#` heading.
+    private var completionDocumentName: String? {
+        host?.flowDocumentID.map { URL(fileURLWithPath: $0).deletingPathExtension().lastPathComponent }
+    }
+
     /// Whether the service already holds the model's answer for the text before the caret.
     private func hasCachedCompletion(in host: EditorFlowPipelineHost, at selection: NSRange) -> Bool {
         guard let protectedRanges = currentProtectedRanges,
               let context = EditorFlowProseContextPlanner.context(
                 in: host.flowText,
                 selectedRange: selection,
-                protectedRanges: protectedRanges
+                protectedRanges: protectedRanges,
+                documentName: completionDocumentName
               ),
-              let request = FlowProseCompletionRequest(context: context.text, locale: .current)
+              let request = FlowProseCompletionRequest(context: context.text, document: context.document, locale: .current)
         else { return false }
         return configuration.proseCompletionService.cachedCompletion(for: request) != nil
     }
@@ -1701,7 +1707,8 @@ final class EditorFlowPipeline {
         guard let context = EditorFlowProseContextPlanner.context(
             in: text,
             selectedRange: selectedRange,
-            protectedRanges: protectedRanges
+            protectedRanges: protectedRanges,
+            documentName: completionDocumentName
         ) else {
             let caret = selectedRange.location
             let probe = caret > 0 ? NSRange(location: caret - 1, length: 1) : nil
@@ -1711,7 +1718,11 @@ final class EditorFlowPipeline {
                 }
             } == true ? .protected : .validationRejected)
         }
-        guard let request = FlowProseCompletionRequest(context: context.text, locale: .current) else {
+        guard let request = FlowProseCompletionRequest(
+            context: context.text,
+            document: context.document,
+            locale: .current
+        ) else {
             return .terminal(.validationRejected)
         }
         return .prepared(PreparedProseCompletion(
@@ -1832,6 +1843,7 @@ final class EditorFlowPipeline {
         let service = configuration.proseCompletionService
         guard let request = FlowProseCompletionRequest(
                 context: snapshot.context.text + taken,
+                document: snapshot.context.document,
                 locale: .current
               ),
               request != prefetchRequest,
@@ -1869,7 +1881,8 @@ final class EditorFlowPipeline {
             && EditorFlowProseContextPlanner.context(
                 in: text,
                 selectedRange: selection,
-                protectedRanges: protectedRanges
+                protectedRanges: protectedRanges,
+                documentName: completionDocumentName
             ) == snapshot.context
     }
 

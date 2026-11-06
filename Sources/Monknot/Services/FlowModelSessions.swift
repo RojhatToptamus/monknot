@@ -20,6 +20,8 @@ final class FlowProseCompletionCache: @unchecked Sendable {
 
     private struct Entry {
         let localeIdentifier: String
+        /// The rest of the note the model read: a completion belongs to its note.
+        let document: FlowCompletionDocument
         let context: String
         /// nil when the model gave nothing usable for the context.
         let continuation: String?
@@ -39,10 +41,13 @@ final class FlowProseCompletionCache: @unchecked Sendable {
         lock.lock()
         defer { lock.unlock() }
         entries.removeAll {
-            $0.localeIdentifier == request.localeIdentifier && $0.context == request.context
+            $0.localeIdentifier == request.localeIdentifier
+                && $0.document == request.document
+                && $0.context == request.context
         }
         entries.append(Entry(
             localeIdentifier: request.localeIdentifier,
+            document: request.document,
             context: request.context,
             continuation: continuation.flatMap { $0.isEmpty ? nil : $0 }
         ))
@@ -59,7 +64,9 @@ final class FlowProseCompletionCache: @unchecked Sendable {
         let context = request.context as NSString
         for index in entries.indices.reversed() {
             let entry = entries[index]
-            guard entry.localeIdentifier == request.localeIdentifier else { continue }
+            guard entry.localeIdentifier == request.localeIdentifier,
+                  entry.document == request.document
+            else { continue }
             if entry.context == request.context {
                 touch(index)
                 return entry.continuation.map {
@@ -263,14 +270,12 @@ final class FlowModelActivity: @unchecked Sendable {
 
     /// Runs `operation` as one use of the model.
     func use<Value>(_ operation: () async throws -> Value) async rethrows -> Value {
-        lock.lock()
-        callsInFlight += 1
-        lock.unlock()
+        lock.withLock { callsInFlight += 1 }
         defer {
-            lock.lock()
-            callsInFlight -= 1
-            lastCallEndedAt = ProcessInfo.processInfo.systemUptime
-            lock.unlock()
+            lock.withLock {
+                callsInFlight -= 1
+                lastCallEndedAt = ProcessInfo.processInfo.systemUptime
+            }
         }
         return try await operation()
     }
