@@ -1610,9 +1610,57 @@ review could not be drawn.
 
 | Case | When | On the page | Keys |
 |---|---|---|---|
-| Certain fix | a sentence ends (`.` `!` `?` or ↩) and, 0.82 s later, the system spell checker (`NSSpellChecker`) resolves everything it finds in it to exact spelling or punctuation fixes | applied at once; the changed words take the mark, rising to its peak in 220 ms and settling over the rest of a second; `⌫ undo` sits at the caret until the next key, click or caret move, except on an empty line (after ↩) | ⌫ takes it back while `⌫ undo` shows ("Accept Flow Correction", or "Fix N Flow Issues"); where it does not show, or the fix can no longer be taken back, ⌫ deletes as usual |
-| Reviewed repair | a grammar fix that changes words, a spelling fix that drops letters, a choice between the checker's alternatives, or Apple Intelligence's repair of the sentence (always reviewed, and only after the system checker finds the repaired sentence clean) | the corrected words in place of the originals, on the mark, the rest of the sentence keeping its formatting; `⇥ apply · → next · Esc dismiss` after the sentence | ⇥ applies once the review has been drawn; → shows the next alternative; Esc dismisses it for that sentence; one space right after the sentence keeps it; any other key drops it |
-| Completion | On-device writing assistance and Inline predictions on, the model available, two words or more before the caret, the rest of the line empty, and the sentence checked clean | up to eight words after the caret in `ink` mixed 54 % (light) or 42 % (dark) toward `accent` at 68 %, fading in over 180 ms; `⇥ word · hold for all` after them | a tap on ⇥ takes the next word (the rest returns once the sentence checks clean); ⇥ held 350 ms takes it all and its repeats insert nothing; typing what it shows consumes it; Esc or any other key dismisses it ("Accept Flow Word", "Accept Flow Completion") |
+| Certain fix | a sentence ends (`.` `!` `?` or ↩), the writer pauses for the fix pause (below), and the system spell checker (`NSSpellChecker`) resolves everything it finds in it to exact fixes: its own corrections ("dont" to "don't"), and misspelled words whose only guess is the word AppKit's autocorrection would choose, a slip of one letter from what was typed (a letter missing, added, changed, or two swapped: "seperate" to "separate"; not "graphql" to "graphic" or "ethereum" to "ethereal") | applied at once; the changed words take the mark, rising to its peak in 220 ms and settling over the rest of a second; `⌫ undo` sits at the caret until the next key, click or caret move, except on an empty line (after ↩) | ⌫ takes it back while `⌫ undo` shows ("Accept Flow Correction", or "Fix N Flow Issues"); where it does not show, or the fix can no longer be taken back, ⌫ deletes as usual |
+| Reviewed repair | a grammar fix that changes words, a spelling fix that drops letters, a misspelled word with more than one guess (autocorrection's choice first), several misspelled words in one sentence, or Apple Intelligence's repair of the sentence (always reviewed; see How fixes are chosen) | the corrected words in place of the originals, on the mark, the rest of the sentence keeping its formatting; `⇥ apply · → next · Esc dismiss` after the sentence | ⇥ applies once the review has been drawn; → shows the next alternative; Esc dismisses it for that sentence; one space right after the sentence keeps it; any other key drops it |
+| Completion | On-device writing assistance and Inline predictions on, the model available, two words or more before the caret, the rest of the line empty, and the sentence checked clean | up to eight words after the caret in `ink` mixed 54 % (light) or 42 % (dark) toward `accent` at 68 %, fading in over 180 ms (the rest of one being typed out stays as it is); `⇥ word · hold for all` after them | a tap on ⇥ takes the next word and the rest stays on screen; ⇥ held 350 ms takes it all, its repeats insert nothing, and the next completion follows as soon as the sentence checks clean; typing what it shows consumes it; Esc or any other key dismisses it ("Accept Flow Word", "Accept Flow Completion") |
+
+**How fixes are chosen.** Apple's checker finds misspelled words and doubtful grammar. For each
+misspelled word Flow asks for the word AppKit's autocorrection would choose
+(`correction(forWordRange:)`) and Apple's spelling guesses, and puts autocorrection's choice first: the
+checker's touch-bar candidates put "carefully" before "careful" for "carefull" and offer completions
+("dichotomy" for "dich"), so they are not used. Both are asked in the writer's own variant of the
+language, and a word that variant spells that way is not a mistake: the checker identifies English as
+"en" and checks it with American spelling even for a writer whose spelling language is British, which
+turned "colour", "realise" and "optimise" into fixes. A capitalized word past the start of a sentence
+is taken for a name and left alone, and autocorrection's choice that splits a word ("heat map" for
+"heatmap") or is further than a slip from it waits for review. With On-device writing assistance on, a
+fix that waits for review goes to the model first (`FlowSentenceRepairPrompt`): it reads the sentence
+with the checker's flags and suggestions and chooses by context ("asking" for "asing" in "When asing a
+new question", where autocorrection chooses "using"; "bus" for "bos" in "wait for a bos"). Its answer
+is cut to edits of single words (`EditorFlowModelEditFilter`): a misspelled word changes only to one of
+Apple's suggestions where Apple had any, a word Apple accepted only to another form of it ("was" to
+"were"), a contraction ("their" to "they're"), "a" and "an", or a word spelled almost the same ("then"
+to "than"); a word is split only as Apple suggests ("alot" to "a lot"), a repeated word is removed, and
+the first word of the sentence may take a capital. Commas and other punctuation, capitals elsewhere,
+added words (unless Apple's grammar check asks for one), British and American spellings, hyphens and
+names stay as the writer has them, and an answer that rewrites a phrase, or keeps nothing once these
+are left out, is not used at all (the model is not asked about that sentence again for 30 s). When the
+model chose among Apple's alternatives the review is Apple's with the model's choice first; when it
+keeps the sentence as it is, nothing shows (a word Apple flagged keeps its underline); when it gives
+nothing usable, or takes longer than 1.5 s, only the fixes Apple would apply by itself show (its
+guesses the model could not confirm, such as "boss" for "jboss", do not). Without the model, a sentence
+with several misspelled words is fixed only where a word's one guess is autocorrection's choice.
+Measured on public sets of real writing with human corrections (GitHub Typo Corpus, BEA-2019
+W&I+LOCNESS, JFLEG, Holbrook, Wikipedia's common misspellings) with `FlowAccuracyEvaluationTests`, the
+model's commas, added words, capitals and rewrites matched a human correction 8–32 % of the time. On
+640 sentences held out from all tuning, with On-device writing assistance on, Flow now changes 7.7 % of
+correct sentences (28 % before these rules), 82 % of the words it changes are changed the same way by a
+human (57 %), and 18.5 % of its fixes carry a change no human made (44 %); without the model it changes
+5.1 % of correct sentences (8.3 %).
+
+**When it runs.** Flow times the writer's own typing (`EditorFlowTypingCadence`): the median gap
+between their recent keys sets three pauses, so a fast typist gets answers sooner and a slow one is
+not interrupted between keys. The sentence at the caret is checked once a pause reaches 1.25 times the
+usual gap (0.1–0.3 s; the checker answers in about 2 ms). The on-device model is asked for a completion
+or a repair at 1.5 times (0.14–0.4 s). A fix is applied or shown at 2.5 times (0.3–0.6 s), so an
+automatic edit never lands between two keys of one burst. A completion shows the moment it arrives,
+about 0.35 s after it is asked for on an M4 Pro. At the end of a sentence it is asked for alongside the
+model's repair and shows as soon as the repair leaves the sentence as it is. While a completion shows,
+the one that would follow it is asked for, so taking it whole shows the next at once; text the model
+already answered (after ⌫, the caret coming back, or typing the start of an earlier completion) gets
+its completion back as soon as the sentence checks clean, with no pause and no model. The model answers one request at a time for the whole
+system: a request the writer types past is cancelled, and a session is prewarmed only once the model
+has been idle for 5 s.
 
 The mark is `accent` mixed into `surface` at 18 % (24 % dark; 28 % and 34 % with Increase Contrast),
 peaking at 34 % (44 % dark), a radius-2 mark reaching 2 pt past the glyphs without moving them. Keys in
@@ -1626,8 +1674,10 @@ on screen whole), and it goes with any edit, click or caret move. While a menu o
 nothing is checked and the models are asked nothing; when it closes without an edit (Esc), the sentence
 at the caret is checked again. Tab keeps its own meanings — indent a
 list item, move between table cells, choose in a menu — whenever nothing is shown, and an open menu
-takes the keys first. Check Spelling While Typing also sets the page's `spellcheck`, so WebKit's own
-spelling marks follow it. Edit › Check Document Now (⌘;) checks the sentence before the caret at once,
+takes the keys first. Check Spelling While Typing and Check Grammar While Typing also turn WebKit's own
+spelling and grammar marks in the page on and off (and set its `spellcheck`), as the text view's are in
+Source, so a mistake the writer types past keeps its underline and its suggestions in the context menu;
+WebKit's automatic spelling correction stays off, as in Source. Edit › Check Document Now (⌘;) checks the sentence before the caret at once,
 as though it were finished; Edit › Show Writing Tools (⌃⌘R) switches to Source and opens them there,
 because Writing Tools rewrite text in place and the page changes only through source patches.
 

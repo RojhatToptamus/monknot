@@ -228,7 +228,7 @@ final class SentenceRepairCoordinatorTests: FlowEditorTestCase {
     }
 
     func testNonEnglishOrthographyUsesLocaleAwareSentenceModelReview() async {
-        let source = "Je suis ecritng clairement"
+        let source = "Je suis ecrit clairement"
         let corrected = "Je suis écrit clairement."
         let box = EditorTextBox(source)
         let diagnostics = FlowDiagnosticEventBox()
@@ -253,7 +253,7 @@ final class SentenceRepairCoordinatorTests: FlowEditorTestCase {
                 }
                 completion([
                     NSTextCheckingResult.correctionCheckingResult(
-                        range: (checkedText as NSString).range(of: "ecritng"),
+                        range: (checkedText as NSString).range(of: "ecrit"),
                         replacementString: ""
                     ),
                 ], french)
@@ -420,7 +420,8 @@ final class SentenceRepairCoordinatorTests: FlowEditorTestCase {
             text: Binding(get: { box.value }, set: { box.value = $0 }),
             flowProseCompletionService: prose.service,
             flowProseCompletionDelayNanoseconds: 0,
-            flowProseOfferDelayNanoseconds: 0,
+            flowSentenceRepairDelayNanoseconds: 0,
+            flowFixDelayNanoseconds: 0,
             protectedRangeProvider: { text, mode in
                 provider.protectedRanges(in: text, mode: mode)
             },
@@ -439,12 +440,12 @@ final class SentenceRepairCoordinatorTests: FlowEditorTestCase {
         let refreshBlocked = await waitUntil { provider.isCallBlocked }
         XCTAssertTrue(refreshBlocked)
         try? await Task.sleep(nanoseconds: 40_000_000)
-        XCTAssertEqual(prose.requestCount, 0)
+        XCTAssertEqual(prose.typedRequestCount, 0)
         XCTAssertEqual(textView.inlinePredictionType, .no)
 
         provider.resumeBlockedCall()
         let suggestionReady = await waitUntil(timeout: 3) {
-            prose.requestCount == 1 && textView.flowProseSuggestion != nil
+            textView.flowProseSuggestion != nil
         }
         XCTAssertTrue(suggestionReady)
         _ = await assertSingleDiagnosticAttempt(
@@ -452,7 +453,12 @@ final class SentenceRepairCoordinatorTests: FlowEditorTestCase {
             owner: .autocomplete,
             reason: .visibleAutocomplete
         )
-        XCTAssertEqual(prose.requestCount, 1)
+        // The text typed was sent once; the only other request is for the text after the
+        // completion shown, asked for while it shows.
+        XCTAssertEqual(prose.requests.filter { $0.context == source + " " }.count, 1)
+        XCTAssertTrue(prose.requests.allSatisfy {
+            $0.context == source + " " || $0.context == source + " clearer prose."
+        })
     }
 
     func testPendingProtectedRangeRetryExpiryTerminatesOnceAndReleasesNativeState() async {
@@ -465,7 +471,8 @@ final class SentenceRepairCoordinatorTests: FlowEditorTestCase {
             text: Binding(get: { box.value }, set: { box.value = $0 }),
             flowProseCompletionService: prose.service,
             flowProseCompletionDelayNanoseconds: 0,
-            flowProseOfferDelayNanoseconds: 0,
+            flowSentenceRepairDelayNanoseconds: 0,
+            flowFixDelayNanoseconds: 0,
             protectedRangeProvider: { text, mode in
                 provider.protectedRanges(in: text, mode: mode)
             },
@@ -498,7 +505,7 @@ final class SentenceRepairCoordinatorTests: FlowEditorTestCase {
             reason: .protected
         )
         XCTAssertTrue(terminal?.nativeFallbackRestored == true)
-        XCTAssertEqual(prose.requestCount, 0)
+        XCTAssertEqual(prose.typedRequestCount, 0)
         XCTAssertNil(textView.flowProseSuggestion)
         XCTAssertEqual(textView.inlinePredictionType, .default)
 
@@ -508,7 +515,7 @@ final class SentenceRepairCoordinatorTests: FlowEditorTestCase {
         }
         XCTAssertTrue(released)
         XCTAssertEqual(textView.inlinePredictionType, .default)
-        XCTAssertEqual(prose.requestCount, 0)
+        XCTAssertEqual(prose.typedRequestCount, 0)
         XCTAssertNil(textView.flowProseSuggestion)
     }
 
@@ -521,7 +528,8 @@ final class SentenceRepairCoordinatorTests: FlowEditorTestCase {
             text: Binding(get: { box.value }, set: { box.value = $0 }),
             flowProseCompletionService: prose.service,
             flowProseCompletionDelayNanoseconds: 0,
-            flowProseOfferDelayNanoseconds: 0,
+            flowSentenceRepairDelayNanoseconds: 0,
+            flowFixDelayNanoseconds: 0,
             protectedRangeProvider: { text, mode in
                 provider.protectedRanges(in: text, mode: mode)
             },
@@ -549,7 +557,7 @@ final class SentenceRepairCoordinatorTests: FlowEditorTestCase {
         XCTAssertTrue(refreshFinished)
         try? await Task.sleep(nanoseconds: 80_000_000)
 
-        XCTAssertEqual(prose.requestCount, 0)
+        XCTAssertEqual(prose.typedRequestCount, 0)
         XCTAssertNil(textView.flowProseSuggestion)
     }
 
@@ -1061,16 +1069,16 @@ final class SentenceRepairCoordinatorTests: FlowEditorTestCase {
         textView.insertText(" ", replacementRange: textView.selectedRange())
         let repairCheckStarted = await waitUntil { requestBox.completion != nil }
         XCTAssertTrue(repairCheckStarted)
-        XCTAssertEqual(prose.requestCount, 0)
+        XCTAssertEqual(prose.typedRequestCount, 0)
         XCTAssertNil(textView.flowProseSuggestion)
         XCTAssertEqual(textView.inlinePredictionType, .no)
 
         try XCTUnwrap(requestBox.completion)([], nil)
         let autocompleteReleased = await waitUntil {
-            textView.inlinePredictionType == .default && prose.requestCount == 1
+            textView.inlinePredictionType == .default && prose.typedRequestCount == 1
         }
         XCTAssertTrue(autocompleteReleased)
-        XCTAssertEqual(prose.requestCount, 1)
+        XCTAssertEqual(prose.typedRequestCount, 1)
         XCTAssertNil(textView.flowSuggestion)
         XCTAssertNil(textView.flowProseSuggestion)
     }
@@ -1161,9 +1169,9 @@ final class SentenceRepairCoordinatorTests: FlowEditorTestCase {
     }
 
     func testAppleCleanCompletedSentenceUsesEnabledOnDeviceRepair() async throws {
-        let source = "Could u snd the route"
+        let source = "She go to school every day"
         let completedSource = source + "?"
-        let candidate = "Could you send the route?"
+        let candidate = "She goes to school every day?"
         let box = EditorTextBox(source)
         let modelRequestCount = EditorIntBox()
         let sentenceRepair = FlowSentenceRepairService(
@@ -1210,8 +1218,8 @@ final class SentenceRepairCoordinatorTests: FlowEditorTestCase {
     }
 
     func testUndefinedCheckerLanguageUsesCurrentLocaleForOnDeviceRepair() async throws {
-        let source = "Could u snd the route"
-        let candidate = "Could you send the route?"
+        let source = "He go to school every day"
+        let candidate = "He goes to school every day?"
         let box = EditorTextBox(source)
         let requestedLocale = EditorTextBox("")
         let undefinedOrthography = NSOrthography(
@@ -1259,8 +1267,11 @@ final class SentenceRepairCoordinatorTests: FlowEditorTestCase {
     }
 
     func testAppleCleanRunOnTextReachesMultiSentenceModelReviewAfterReturn() async throws {
-        let source = "hey did the parcel arive yesturday was the box damagd can we call the shop tomorow qzpt"
-        let candidate = "Hey, did the parcel arrive yesterday? Was the box damaged? Can we call the shop tomorrow?"
+        let source = "hey did the parcel arive yesturday was the box damagd can we call the shop tomorow"
+        // The model's misspelling fixes are reviewed; how the writer splits and punctuates the run-on
+        // stays theirs (EditorFlowModelEditFilter): the answer's capitals and question marks are left out.
+        let answer = "Hey, did the parcel arrive yesterday? Was the box damaged? Can we call the shop tomorrow?"
+        let candidate = "Hey did the parcel arrive yesterday was the box damaged can we call the shop tomorrow"
         let box = EditorTextBox(source)
         let modelRequestCount = EditorIntBox()
         let coordinator = makeCoordinator(
@@ -1272,7 +1283,7 @@ final class SentenceRepairCoordinatorTests: FlowEditorTestCase {
                 isAvailable: { _ in true },
                 client: { _, _ in
                     modelRequestCount.value += 1
-                    return candidate
+                    return answer
                 }
             )
         )
@@ -1412,6 +1423,8 @@ final class SentenceRepairCoordinatorTests: FlowEditorTestCase {
         let incomplete = "My ankle did nt improve overnight after the new exercises the swelling look worse and the clinic have not replyed yet"
         let original = incomplete + "."
         let candidate = "My ankle did not improve overnight after the new exercises; the swelling looks worse, and the clinic has not replied yet."
+        // The writer's punctuation stays theirs: the review fixes the words.
+        let fixed = "My ankle did not improve overnight after the new exercises the swelling looks worse and the clinic has not replied yet."
         let box = EditorTextBox(incomplete)
         let sentenceRepair = FlowSentenceRepairService(
             isAvailable: { _ in true },
@@ -1420,7 +1433,7 @@ final class SentenceRepairCoordinatorTests: FlowEditorTestCase {
         let coordinator = makeCoordinator(
             box,
             flowCheckingClient: EditorFlowCheckingClient { checkedText, _, _, _, completion in
-                if checkedText == candidate {
+                if checkedText == candidate || checkedText == fixed {
                     completion([], self.englishOrthography())
                     return
                 }
@@ -1478,7 +1491,7 @@ final class SentenceRepairCoordinatorTests: FlowEditorTestCase {
         let suggestion = try XCTUnwrap(textView.flowSuggestion)
         XCTAssertEqual(suggestion.source, .ai)
         XCTAssertEqual(suggestion.originalSentence, original)
-        XCTAssertEqual(suggestion.correctedSentence, candidate)
+        XCTAssertEqual(suggestion.correctedSentence, fixed)
         XCTAssertEqual(suggestion.acceptance, .reviewOnly)
         textView.undoManager?.removeAllActions()
         await renderFlowSuggestion(in: textView, window: window)
@@ -1490,8 +1503,8 @@ final class SentenceRepairCoordinatorTests: FlowEditorTestCase {
         )))
 
         XCTAssertFalse(textView.isFlowReviewPreviewShown)
-        XCTAssertEqual(textView.string, candidate)
-        XCTAssertEqual(box.value, candidate)
+        XCTAssertEqual(textView.string, fixed)
+        XCTAssertEqual(box.value, fixed)
         XCTAssertTrue(textView.undoManager?.canUndo == true)
         textView.undoManager?.undo()
         XCTAssertEqual(textView.string, original)
@@ -1685,6 +1698,8 @@ final class SentenceRepairCoordinatorTests: FlowEditorTestCase {
         let box = EditorTextBox(source)
         let requestBox = FlowCheckingRequestBox()
         let checkerRequested = expectation(description: "Native checker requested")
+        // The sentence is checked again once the writer pauses after the edit the test makes.
+        checkerRequested.assertForOverFulfill = false
         requestBox.onRequest = { checkerRequested.fulfill() }
         let coordinator = MarkdownTextEditor.Coordinator(
             text: Binding(
@@ -1729,6 +1744,8 @@ final class SentenceRepairCoordinatorTests: FlowEditorTestCase {
         let box = EditorTextBox(source)
         let requestBox = FlowCheckingRequestBox()
         let checkerRequested = expectation(description: "Native checker requested")
+        // The sentence is checked again once the writer pauses after the edit the test makes.
+        checkerRequested.assertForOverFulfill = false
         requestBox.onRequest = { checkerRequested.fulfill() }
         let coordinator = MarkdownTextEditor.Coordinator(
             text: Binding(get: { box.value }, set: { box.value = $0 }),
@@ -2000,20 +2017,19 @@ final class SentenceRepairCoordinatorTests: FlowEditorTestCase {
         XCTAssertEqual(checkerCount.value, 1)
         XCTAssertNil(textView.flowSuggestion)
         XCTAssertNil(textView.flowProseSuggestion)
-        XCTAssertEqual(prose.requestCount, 0)
+        XCTAssertEqual(prose.typedRequestCount, 0)
         XCTAssertEqual(textView.inlinePredictionType, .no)
         XCTAssertEqual(textView.string, source + "l")
         XCTAssertEqual(box.value, source + "l")
     }
 
-    func testRapidTypingKeepsCheckerSilentBeforeIdleDebounce() async {
+    func testRapidTypingKeepsCheckerSilentUntilTheWriterPauses() async {
         let box = EditorTextBox("")
-        let checkerRequested = expectation(description: "Native checker stays silent")
-        checkerRequested.isInverted = true
+        var checkedTexts: [String] = []
         let coordinator = MarkdownTextEditor.Coordinator(
             text: Binding(get: { box.value }, set: { box.value = $0 }),
-            flowCheckingClient: EditorFlowCheckingClient { _, _, _, _, _ in
-                checkerRequested.fulfill()
+            flowCheckingClient: EditorFlowCheckingClient { text, _, _, _, _ in
+                checkedTexts.append(text)
             },
             flowFocusValidator: { _ in true }
         )
@@ -2028,8 +2044,15 @@ final class SentenceRepairCoordinatorTests: FlowEditorTestCase {
         textView.insertText("e", replacementRange: textView.selectedRange())
         textView.insertText("h", replacementRange: textView.selectedRange())
 
-        await fulfillment(of: [checkerRequested], timeout: 0.2)
+        // No pause is shorter than the shortest check pause, whatever the cadence.
+        try? await Task.sleep(nanoseconds: UInt64(EditorFlowTiming.checkPauseRange.lowerBound * 0.8 * 1_000_000_000))
+        XCTAssertEqual(checkedTexts, [], "Nothing is checked between keys")
         XCTAssertNil(textView.flowSuggestion)
+
+        // Once the writer pauses, the word they typed is checked once.
+        let checked = await waitUntil(timeout: 1) { checkedTexts == ["teh"] }
+        XCTAssertTrue(checked)
+        XCTAssertEqual(checkedTexts, ["teh"])
     }
 
     func testVisibleFlowCorrectionKeepsPriorityOverMarkdownListIndentation() async throws {
@@ -3134,7 +3157,7 @@ final class SentenceRepairCoordinatorTests: FlowEditorTestCase {
         let source = "They is ready"
         let box = EditorTextBox(source)
         var requestedTexts: [String] = []
-        var heldValidation: EditorFlowCheckingClient.Completion?
+        var heldValidations: [EditorFlowCheckingClient.Completion] = []
         let coordinator = makeCoordinator(
             box,
             flowCheckingClient: EditorFlowCheckingClient { checkedText, _, _, _, completion in
@@ -3148,7 +3171,7 @@ final class SentenceRepairCoordinatorTests: FlowEditorTestCase {
                         ),
                     ], nil)
                 } else {
-                    heldValidation = completion
+                    heldValidations.append(completion)
                 }
             }
         )
@@ -3166,16 +3189,19 @@ final class SentenceRepairCoordinatorTests: FlowEditorTestCase {
         XCTAssertTrue(rangesReady)
 
         textView.insertText(".", replacementRange: textView.selectedRange())
-        let validationStarted = await waitUntil { heldValidation != nil }
+        // Every alternative is checked at once.
+        let validationStarted = await waitUntil { heldValidations.count == 2 }
         XCTAssertTrue(validationStarted)
-        XCTAssertEqual(requestedTexts, ["They is ready.", "They are ready."])
+        XCTAssertEqual(requestedTexts, ["They is ready.", "They are ready.", "They were ready."])
 
         coordinator.cancelFlowForFocusLoss()
-        heldValidation?([], nil)
+        for validation in heldValidations {
+            validation([], nil)
+        }
         try? await Task.sleep(nanoseconds: 80_000_000)
 
         XCTAssertNil(textView.flowSuggestion)
-        XCTAssertEqual(requestedTexts.count, 2)
+        XCTAssertEqual(requestedTexts.count, 3, "Answers after the cancellation start nothing")
         XCTAssertEqual(textView.string, "They is ready.")
         XCTAssertEqual(box.value, "They is ready.")
     }

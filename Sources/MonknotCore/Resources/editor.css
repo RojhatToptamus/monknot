@@ -1162,6 +1162,11 @@
   animation: mk-flow-reveal 180ms ease-out;
 }
 
+/* The rest of a completion the writer is typing out does not fade in again. */
+.mk-editing .mk-flow-ghost.mk-flow-carried {
+  animation: none;
+}
+
 @keyframes mk-flow-reveal {
   from {
     opacity: 0.3;

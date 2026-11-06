@@ -409,6 +409,30 @@ final class MarkdownEditorWebView: PaneTransitionWebView {
         }
     }
 
+    /// WebKit's own spelling and grammar marks in the page follow Check Spelling While Typing and
+    /// Check Grammar While Typing, as the text view's do in Source, so a mistake the writer types
+    /// past keeps its underline and its suggestions in the context menu. A web view starts with
+    /// WebKit's continuous checking off (WebKit reads `WebContinuousSpellCheckingEnabled`, which
+    /// nothing set), so before this the page marked nothing; the page's `spellcheck` attribute only
+    /// chooses where the marks may go. WebKit's automatic spelling correction stays off, as in
+    /// Source: only Flow changes the text, through source patches. WebKit keeps one setting for
+    /// the app, changed here through the actions the Edit menu's Spelling items send.
+    func applyNativeTextChecking(spelling: Bool, grammar: Bool) {
+        setWebKitChecking("toggleAutomaticSpellingCorrection:", to: false)
+        setWebKitChecking("toggleContinuousSpellChecking:", to: spelling)
+        setWebKitChecking("toggleGrammarChecking:", to: grammar)
+    }
+
+    private func setWebKitChecking(_ action: String, to enabled: Bool) {
+        let selector = NSSelectorFromString(action)
+        guard responds(to: selector) else { return }
+        let item = NSMenuItem(title: "", action: selector, keyEquivalent: "")
+        guard validateUserInterfaceItem(item) else { return }
+        if (item.state == .on) != enabled {
+            perform(selector, with: nil)
+        }
+    }
+
     @objc private func ignoreSpelling(_ item: NSMenuItem) {
         // WebKit reads which command this is from the item's tag and title, both unchanged.
         NSApp.sendAction(Self.webKitMenuAction, to: webKitMenuTarget, from: item)

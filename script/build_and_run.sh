@@ -388,6 +388,7 @@ APP_SOURCES=(
   "Sources/Monknot/Models/WorkspaceQuickOpenState.swift"
   "Sources/Monknot/Models/WorkspaceSearchState.swift"
   "Sources/Monknot/Models/MarkdownLinkInspectionState.swift"
+  "Sources/Monknot/Services/FlowModelSessions.swift"
   "Sources/Monknot/Services/FlowProseCompletionService.swift"
   "Sources/Monknot/Services/FlowSentenceRepairService.swift"
   "Sources/Monknot/Services/ImageMarkupDocument.swift"

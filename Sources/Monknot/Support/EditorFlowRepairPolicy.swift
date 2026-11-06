@@ -3,18 +3,109 @@ import MonknotCore
 
 /// The pauses and limits writing assistance keeps the same in Source and in Preview.
 enum EditorFlowTiming {
-    /// The pause after typing before Apple's on-device model is asked for a completion.
-    static let proseCompletionDelayNanoseconds: UInt64 = 360_000_000
-    /// A completion never shows sooner than this after it was asked for.
-    static let proseOfferDelayNanoseconds: UInt64 = 420_000_000
     /// How long Apple's checker may take before the sentence is left to the system.
     static let checkingTimeoutNanoseconds: UInt64 = 2_000_000_000
-    /// The pause after an edit before the protected Markdown is scanned again.
-    static let protectedRangesDelayNanoseconds: UInt64 = 140_000_000
+    /// The pause after an edit before the protected Markdown is scanned again: shorter than the
+    /// shortest check pause, so a check rarely waits for the scan.
+    static let protectedRangesDelayNanoseconds: UInt64 = 40_000_000
     /// How long a completion waits for that scan before it is dropped.
     static let protectedRangesRetryNanoseconds: UInt64 = 1_000_000_000
     /// How long a model that failed is left alone (`EditorFlowModelCooldown`).
     static let modelFailureCooldown: TimeInterval = 30
+    /// How long the on-device model may take to choose among Apple's fixes for a sentence before
+    /// Apple's own fix shows: about four of its usual answers.
+    static let modelChoiceTimeoutNanoseconds: UInt64 = 1_500_000_000
+
+    /// The pause before the sentence is checked, for a typist the editor has not timed yet, and
+    /// its bounds once it has (`EditorFlowTypingCadence`).
+    static let defaultCheckPause: TimeInterval = 0.18
+    static let checkPauseRange: ClosedRange<TimeInterval> = 0.1...0.3
+    /// The pause before the on-device model is asked for a completion or a repair, likewise.
+    static let defaultModelPause: TimeInterval = 0.22
+    static let modelPauseRange: ClosedRange<TimeInterval> = 0.14...0.4
+    /// The pause before a fix is applied or shown, likewise: long enough that an automatic edit
+    /// does not land while the writer is still typing.
+    static let defaultFixPause: TimeInterval = 0.45
+    static let fixPauseRange: ClosedRange<TimeInterval> = 0.3...0.6
+
+    static func nanoseconds(_ interval: TimeInterval) -> UInt64 {
+        UInt64((max(0, interval) * 1_000_000_000).rounded())
+    }
+}
+
+/// How fast the user types, so writing assistance can tell a pause from the gap between two keys:
+/// the sentence is checked once a pause outlasts the user's usual gap, and the on-device model is
+/// asked once it clearly does. A fast typist gets answers sooner; a slow one is not interrupted
+/// between keys. Gaps longer than a second are pauses, not typing, and are not counted.
+struct EditorFlowTypingCadence {
+    static let maximumTypingGap: TimeInterval = 1
+    static let sampleCount = 24
+    static let minimumSampleCount = 6
+
+    private var lastKeyAt: TimeInterval?
+    private var gaps: [TimeInterval] = []
+
+    /// A key that typed text, at `time` (seconds on a monotonic clock).
+    mutating func noteKey(at time: TimeInterval = ProcessInfo.processInfo.systemUptime) {
+        if let lastKeyAt {
+            let gap = time - lastKeyAt
+            if gap > 0, gap <= Self.maximumTypingGap {
+                gaps.append(gap)
+                if gaps.count > Self.sampleCount {
+                    gaps.removeFirst(gaps.count - Self.sampleCount)
+                }
+            }
+        }
+        lastKeyAt = time
+    }
+
+    /// The median gap between recent keys, or nil until enough have been typed.
+    var typicalGap: TimeInterval? {
+        guard gaps.count >= Self.minimumSampleCount else { return nil }
+        return gaps.sorted()[gaps.count / 2]
+    }
+
+    /// How long the user has not typed, at `time`; nil before the first key.
+    func idleTime(at time: TimeInterval = ProcessInfo.processInfo.systemUptime) -> TimeInterval? {
+        lastKeyAt.map { max(0, time - $0) }
+    }
+
+    /// The pause before the sentence at the caret is checked.
+    var checkPause: TimeInterval {
+        guard let typicalGap else { return EditorFlowTiming.defaultCheckPause }
+        return Self.clamped(typicalGap * 1.25, to: EditorFlowTiming.checkPauseRange)
+    }
+
+    /// The pause before the on-device model is asked: half again the usual gap, which a typist
+    /// seldom leaves between keys of the same word. A request the user types past is cancelled
+    /// within milliseconds, so asking early costs little.
+    var modelPause: TimeInterval {
+        guard let typicalGap else { return EditorFlowTiming.defaultModelPause }
+        return Self.clamped(typicalGap * 1.5, to: EditorFlowTiming.modelPauseRange)
+    }
+
+    /// The pause before a fix is applied or shown: a beat longer than the model's, so a fix never
+    /// lands between two keys of the same burst.
+    var fixPause: TimeInterval {
+        guard let typicalGap else { return EditorFlowTiming.defaultFixPause }
+        return Self.clamped(typicalGap * 2.5, to: EditorFlowTiming.fixPauseRange)
+    }
+
+    /// What is left of the model's pause at `time`; zero once the user has paused that long.
+    func remainingModelPause(at time: TimeInterval = ProcessInfo.processInfo.systemUptime) -> TimeInterval {
+        guard let idle = idleTime(at: time) else { return 0 }
+        return max(0, modelPause - idle)
+    }
+
+    /// What is left of the fix pause at `time`; zero once the user has paused that long.
+    func remainingFixPause(at time: TimeInterval = ProcessInfo.processInfo.systemUptime) -> TimeInterval {
+        guard let idle = idleTime(at: time) else { return 0 }
+        return max(0, fixPause - idle)
+    }
+
+    private static func clamped(_ value: TimeInterval, to range: ClosedRange<TimeInterval>) -> TimeInterval {
+        min(max(value, range.lowerBound), range.upperBound)
+    }
 }
 
 /// The pause after one of Apple's on-device models failed: no completion is asked for at all, and
@@ -89,6 +180,82 @@ enum EditorFlowCandidateStep: Equatable {
     )
     /// Present these fixes, if they resolve into a suggestion.
     case present([EditorFlowCorrectionCandidate])
+    /// Present these fixes for review: each of several misspelled words takes the fix Apple's
+    /// autocorrection would make, which another of its guesses may beat.
+    case presentForReview([EditorFlowCorrectionCandidate])
+}
+
+/// What Apple's checker found in a sentence: each flagged word or phrase, with Apple's suggestions
+/// for it, best first. The on-device model reads them as hints, and `EditorFlowModelEditFilter`
+/// lets the model fix a flagged word where it would not change a word Apple accepted.
+struct EditorFlowAppleFindings: Equatable {
+    var flags: [EditorFlowModelEditFilter.Flag] = []
+
+    static let none = EditorFlowAppleFindings()
+
+    /// Apple's grammar issues with their corrections, and its own spelling corrections, in a
+    /// check's results; misspelled words without a correction join once their guesses are in.
+    static func flags(
+        in results: [NSTextCheckingResult],
+        checkedText: String
+    ) -> [EditorFlowModelEditFilter.Flag] {
+        let length = (checkedText as NSString).length
+        var flags: [EditorFlowModelEditFilter.Flag] = []
+        for result in results {
+            guard result.range.location != NSNotFound, NSMaxRange(result.range) <= length else { continue }
+            switch result.resultType {
+            case .correction:
+                if let replacement = result.replacementString, !replacement.isEmpty {
+                    flags.append(EditorFlowModelEditFilter.Flag(range: result.range, kind: .spelling, suggestions: [replacement]))
+                }
+            case .grammar:
+                for detail in result.grammarDetails ?? [] {
+                    var range = result.range
+                    if let value = detail[NSGrammarRange] as? NSValue {
+                        let local = value.rangeValue
+                        guard local.location != NSNotFound, NSMaxRange(local) <= result.range.length else { continue }
+                        range = NSRange(location: result.range.location + local.location, length: local.length)
+                    }
+                    let corrections = (detail[NSGrammarCorrections] as? [String]) ?? []
+                    flags.append(EditorFlowModelEditFilter.Flag(
+                        range: range,
+                        kind: .grammar,
+                        suggestions: Array(corrections.prefix(EditorFlowCorrectionResolver.maximumValidatedAlternatives))
+                    ))
+                }
+            default:
+                continue
+            }
+        }
+        return flags
+    }
+
+    /// Adds a misspelled word with Apple's suggestions for it, unless the word is flagged already.
+    mutating func addSpelling(_ range: NSRange, suggestions: [String]) {
+        if let index = flags.firstIndex(where: { $0.range == range && $0.kind == .spelling }) {
+            var merged = flags[index].suggestions
+            for suggestion in suggestions where !merged.contains(suggestion) {
+                merged.append(suggestion)
+            }
+            flags[index] = EditorFlowModelEditFilter.Flag(range: range, kind: .spelling, suggestions: merged)
+        } else {
+            flags.append(EditorFlowModelEditFilter.Flag(range: range, kind: .spelling, suggestions: suggestions))
+        }
+        flags.sort { $0.range.location < $1.range.location }
+    }
+
+    /// What the model reads about `sentence`, in its order.
+    func hints(in sentence: String) -> [FlowSentenceRepairHint] {
+        let source = sentence as NSString
+        return flags.compactMap { flag in
+            guard flag.range.location >= 0, NSMaxRange(flag.range) <= source.length else { return nil }
+            return FlowSentenceRepairHint(
+                text: source.substring(with: flag.range),
+                suggestions: Array(flag.suggestions.prefix(4)),
+                isGrammar: flag.kind == .grammar
+            )
+        }
+    }
 }
 
 /// Why there is no model answer to show (the model was not asked, is not there, or failed), and
@@ -234,9 +401,84 @@ enum EditorFlowRepairPolicy {
         return EditorFlowAlternativeCandidate(range: lookup.range, replacementTexts: replacements, kind: .spelling)
     }
 
+    /// What Apple has for one misspelled word: the fix it is sure of, and the guesses a review
+    /// offers, best first. The word's own correction result comes first, then the word AppKit's
+    /// autocorrection would choose (`autocorrection`), then Apple's guesses in its order, which is
+    /// a touch bar's and often puts a worse word first ("carefully" for "carefull"). A word whose
+    /// only guess is autocorrection's choice is a certain fix. A capitalized word past the start of
+    /// the sentence is most often a name ("Riak", which autocorrection makes "Rain"): Flow leaves
+    /// it to the on-device model, which reads the sentence, and otherwise alone. Guesses spelled
+    /// far from the word ("cupping" for "cpuinfo") are not offered.
+    static func spellingResolution(
+        for lookup: EditorFlowSpellingCandidateLookup,
+        autocorrection: String?,
+        candidateResults: [NSTextCheckingResult],
+        in checkedText: String
+    ) -> (certain: EditorFlowCorrectionCandidate?, alternative: EditorFlowAlternativeCandidate?) {
+        let source = checkedText as NSString
+        guard lookup.range.location >= 0, NSMaxRange(lookup.range) <= source.length else { return (nil, nil) }
+        let original = source.substring(with: lookup.range)
+        if lookup.primaryReplacement == nil, isLikelyName(lookup.range, in: checkedText) {
+            return (nil, nil)
+        }
+        let usableAutocorrection = autocorrection.flatMap {
+            $0.isEmpty || $0 == original ? nil : $0
+        }
+        let primary = lookup.primaryReplacement ?? usableAutocorrection
+        var replacements = EditorFlowCorrectionResolver.spellingReviewReplacements(
+            in: checkedText,
+            lookup: EditorFlowSpellingCandidateLookup(range: lookup.range, primaryReplacement: primary),
+            candidateResults: candidateResults
+        )
+        guard let primary else {
+            let word = Array(original.lowercased())
+            replacements = replacements.filter { guess in
+                let distance = EditorFlowModelEditFilter.damerauLevenshtein(word, Array(guess.lowercased()))
+                return distance <= 2 && distance * 3 <= max(word.count, 3)
+            }
+            return (
+                nil,
+                replacements.isEmpty
+                    ? nil
+                    : EditorFlowAlternativeCandidate(range: lookup.range, replacementTexts: replacements, kind: .spelling)
+            )
+        }
+        // Autocorrection's choice is certain only for a slip of one letter (a letter missing,
+        // added, changed, or two swapped): further than that, or split into two words, it is often
+        // a word the checker does not know ("graphic" for "graphql", "ethereal" for "ethereum",
+        // "heat map" for "heatmap"), so it waits for review.
+        let isSlip = !primary.contains(" ") && EditorFlowModelEditFilter.damerauLevenshtein(
+            Array(original.lowercased()),
+            Array(primary.lowercased())
+        ) <= 1
+        let certain = lookup.primaryReplacement == nil
+            ? EditorFlowCorrectionCandidate(range: lookup.range, replacementText: primary, kind: .spelling)
+            : nil
+        let hasOtherGuess = replacements.contains(where: { $0 != primary })
+        let alternative = hasOtherGuess || certain != nil && !isSlip
+            ? EditorFlowAlternativeCandidate(
+                range: lookup.range,
+                replacementTexts: replacements.isEmpty ? [primary] : replacements,
+                kind: .spelling
+            )
+            : nil
+        return (certain, alternative)
+    }
+
+    /// Whether the flagged word at `range` is most likely a name: capitalized, past the start of
+    /// the sentence ("Riak", "Shiftr").
+    static func isLikelyName(_ range: NSRange, in checkedText: String) -> Bool {
+        let source = checkedText as NSString
+        guard range.location >= 0, range.length > 0, NSMaxRange(range) <= source.length else { return false }
+        let startsSentence = EditorFlowModelEditFilter.wordRanges(in: checkedText).first?.location == range.location
+        return !startsSentence && source.substring(with: range).first?.isUppercase == true
+    }
+
     /// What a sentence's fixes and alternatives lead to. Exactly one issue with alternatives has
-    /// them checked first, and a spelling one always waits for review; with more than one, nothing
-    /// is presented and the sentence goes to the model.
+    /// them checked first, and a spelling one always waits for review. With more than one, each
+    /// misspelled word takes the fix autocorrection would make, for review, and a word it would
+    /// leave alone stays as it is; without such a fix for each, nothing is presented and the
+    /// sentence goes to the model.
     static func step(
         concreteCandidates: [EditorFlowCorrectionCandidate],
         alternatives: [EditorFlowAlternativeCandidate],
@@ -260,6 +502,14 @@ enum EditorFlowRepairPolicy {
                 return .validate(candidate, concreteCandidates: remaining, forcesReview: candidate.kind == .spelling)
             }
         }
+        if alternatives.count > 1,
+           alternatives.allSatisfy({ alternative in
+               alternative.kind == .spelling && concreteCandidates.contains {
+                   $0.range == alternative.range && $0.kind == .spelling
+               }
+           }) {
+            return .presentForReview(concreteCandidates)
+        }
         return .present(alternatives.isEmpty ? concreteCandidates : [])
     }
 
@@ -279,10 +529,14 @@ enum EditorFlowRepairPolicy {
     // MARK: - The on-device model's repairs
 
     /// What the model's answer leads to. A repair must keep every protected fragment as it was and
-    /// pass `EditorFlowAIRepairValidator`, or the model counts as failing.
+    /// pass `EditorFlowAIRepairValidator`, or the model counts as failing. Of its edits, only those
+    /// `EditorFlowModelEditFilter` keeps are offered; an answer with none of them (one that only
+    /// restyles the sentence, or rewrites a phrase) counts as failing too.
     static func modelRepairAnswer(
         _ outcome: FlowModelOutcome,
-        snapshot: EditorFlowCheckSnapshot
+        snapshot: EditorFlowCheckSnapshot,
+        findings: EditorFlowAppleFindings = .none,
+        language: String? = nil
     ) -> EditorFlowModelRepairAnswer {
         if let failure = EditorFlowModelFailure(outcome) { return .failure(failure) }
         guard case let .success(sentence) = outcome, sentence != snapshot.checkedText else { return .unchanged }
@@ -291,9 +545,75 @@ enum EditorFlowRepairPolicy {
               let edits = EditorFlowAIRepairValidator.edits(
                 originalSentence: snapshot.checkedText,
                 candidateSentence: sentence
+              ),
+              let kept = EditorFlowModelEditFilter.acceptedEdits(
+                edits,
+                in: snapshot.checkedText,
+                flags: findings.flags,
+                language: language
               )
         else { return .failure(EditorFlowModelFailure(.validationRejected, startsCooldown: true)) }
-        return .candidate(sentence: sentence, edits: edits)
+        // An answer that changed the sentence only in ways Flow leaves to the writer is no more
+        // usable than one it refused: the same sentence is not asked again for a while.
+        guard !kept.isEmpty,
+              let corrected = applying(kept, to: snapshot.checkedText, sentenceRange: NSRange(
+                location: 0,
+                length: (snapshot.checkedText as NSString).length
+              ))
+        else { return .failure(EditorFlowModelFailure(.validationRejected, startsCooldown: true)) }
+        return .candidate(sentence: corrected, edits: kept)
+    }
+
+    /// The fix Apple's checker made for review, with the choice the model made for its one word
+    /// that has alternatives shown first, when the model's edits are Apple's but for that choice.
+    /// nil when the model chose something else, which is then offered as the model's own fix.
+    static func preferringModelChoice(
+        _ modelEdits: [EditorFlowCorrectionEdit],
+        in fallback: EditorFlowSuggestion
+    ) -> EditorFlowSuggestion? {
+        guard modelEdits.count == fallback.edits.count else { return nil }
+        let differing = zip(modelEdits, fallback.edits).filter {
+            $0.0.range != $0.1.range || $0.0.replacementText != $0.1.replacementText
+        }
+        if differing.isEmpty { return fallback }
+        guard differing.count == 1,
+              let (modelEdit, appleEdit) = differing.first,
+              modelEdit.range == appleEdit.range,
+              let alternatives = fallback.reviewAlternatives,
+              alternatives.absoluteRange == appleEdit.range,
+              alternatives.replacementTexts.contains(modelEdit.replacementText)
+        else { return nil }
+        let edits = fallback.edits.map { edit in
+            edit.range == appleEdit.range
+                ? EditorFlowCorrectionEdit(
+                    range: edit.range,
+                    originalText: edit.originalText,
+                    replacementText: modelEdit.replacementText,
+                    kind: edit.kind
+                )
+                : edit
+        }
+        guard let corrected = applying(edits, to: fallback.originalSentence, sentenceRange: fallback.sentenceRange) else {
+            return nil
+        }
+        return EditorFlowSuggestion(
+            documentID: fallback.documentID,
+            revision: fallback.revision,
+            selectedRange: fallback.selectedRange,
+            caretUTF16Offset: fallback.caretUTF16Offset,
+            sentenceRange: fallback.sentenceRange,
+            originalSentence: fallback.originalSentence,
+            correctedSentence: corrected,
+            source: fallback.source,
+            acceptance: fallback.acceptance,
+            edits: edits,
+            reviewAlternatives: EditorFlowReviewAlternatives(
+                absoluteRange: alternatives.absoluteRange,
+                replacementTexts: [modelEdit.replacementText]
+                    + alternatives.replacementTexts.filter { $0 != modelEdit.replacementText },
+                kind: alternatives.kind
+            )
+        )
     }
 
     /// How a sentence ends when the model gives no repair for it: Apple's issues are left to the
@@ -313,9 +633,10 @@ enum EditorFlowRepairPolicy {
         appleFoundIssues ? .unresolved(.validationRejected) : .clear(.clean)
     }
 
-    /// The model's repair once Apple has checked its sentence: shown for review only when the
-    /// sentence checks clean, the user has not already turned down exactly these edits, and no edit
-    /// touches protected Markdown.
+    /// The model's repair once Apple has checked its sentence: shown for review only when Apple
+    /// finds nothing wrong with a word the model wrote (a name it kept as it was may still be
+    /// flagged), the user has not already turned down exactly these edits, and no edit touches
+    /// protected Markdown.
     static func modelSuggestion(
         sentence: String,
         edits: [EditorFlowCorrectionEdit],
@@ -326,7 +647,7 @@ enum EditorFlowRepairPolicy {
         protectedRanges: [NSRange],
         suppression: EditorFlowSuggestionSuppression?
     ) -> EditorFlowModelSuggestion {
-        guard orthography != nil, allCheckingResultsAreClean(checkResults) else {
+        guard orthography != nil, !checkingResults(checkResults, flag: edits, inCorrectedSentence: sentence) else {
             let outcome = end(
                 withoutModelRepair: EditorFlowModelFailure(.validationRejected, startsCooldown: true),
                 appleFoundIssues: appleFoundIssues
@@ -813,13 +1134,36 @@ enum EditorFlowRepairPolicy {
         }
     }
 
-    private static func allCheckingResultsAreClean(
-        _ results: [NSTextCheckingResult]
+    /// Whether Apple's results for a corrected sentence flag a word one of `edits` wrote.
+    private static func checkingResults(
+        _ results: [NSTextCheckingResult],
+        flag edits: [EditorFlowCorrectionEdit],
+        inCorrectedSentence sentence: String
     ) -> Bool {
-        !results.contains {
-            $0.resultType == .grammar
-                || $0.resultType == .spelling
-                || $0.resultType == .correction
+        var written: [NSRange] = []
+        var delta = 0
+        for edit in edits.sorted(by: { $0.range.location < $1.range.location }) {
+            let length = (edit.replacementText as NSString).length
+            written.append(NSRange(location: edit.range.location + delta, length: length))
+            delta += length - edit.range.length
+        }
+        return results.contains { result in
+            guard result.resultType == .grammar
+                    || result.resultType == .spelling
+                    || result.resultType == .correction
+            else { return false }
+            var ranges = [result.range]
+            if result.resultType == .grammar {
+                ranges = (result.grammarDetails ?? []).compactMap { detail in
+                    (detail[NSGrammarRange] as? NSValue).map {
+                        NSRange(location: result.range.location + $0.rangeValue.location, length: $0.rangeValue.length)
+                    }
+                }
+                if ranges.isEmpty { ranges = [result.range] }
+            }
+            return ranges.contains { range in
+                written.contains { NSIntersectionRange($0, range).length > 0 || $0.length == 0 && NSLocationInRange($0.location, range) }
+            }
         }
     }
 

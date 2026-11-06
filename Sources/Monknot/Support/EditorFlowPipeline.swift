@@ -125,12 +125,18 @@ final class EditorFlowPipeline {
         var protectedRangeProvider: @Sendable (String, FlowSourceMode) -> [NSRange] = { text, mode in
             FlowProtectedRangeService().protectedRanges(in: text, mode: mode)
         }
-        /// Replaces the planner's pause before a check.
+        /// Replaces the typing cadence's pause before a check.
         var checkDelayNanoseconds: UInt64?
-        var proseCompletionDelayNanoseconds = EditorFlowTiming.proseCompletionDelayNanoseconds
-        var proseOfferDelayNanoseconds = EditorFlowTiming.proseOfferDelayNanoseconds
+        /// Replaces the typing cadence's pause before the model is asked for a completion.
+        var proseCompletionDelayNanoseconds: UInt64?
+        /// Replaces the typing cadence's pause before the model is asked to repair a sentence.
+        var sentenceRepairDelayNanoseconds: UInt64?
+        /// Replaces the typing cadence's pause before a fix is applied or shown.
+        var fixDelayNanoseconds: UInt64?
         var checkingTimeoutNanoseconds = EditorFlowTiming.checkingTimeoutNanoseconds
         var protectedRangesDelayNanoseconds = EditorFlowTiming.protectedRangesDelayNanoseconds
+        /// How long the model may take to choose among Apple's fixes before Apple's own shows.
+        var modelChoiceTimeoutNanoseconds = EditorFlowTiming.modelChoiceTimeoutNanoseconds
     }
 
     private struct PendingProtectedRangesRetry {
@@ -169,6 +175,15 @@ final class EditorFlowPipeline {
         let expiresAt: Date
     }
 
+    /// A completion the model gave while it was still repairing the sentence before the caret:
+    /// shown as soon as the repair leaves the sentence as it is.
+    private struct ReadyProseCompletion {
+        let outcome: FlowModelOutcome
+        let continuesTypedText: Bool
+        let snapshot: ProseCompletionSnapshot
+        let token: Int
+    }
+
     weak var host: EditorFlowPipelineHost?
     let configuration: Configuration
     var gate = EditorFlowRepairGate.blocked
@@ -178,13 +193,28 @@ final class EditorFlowPipeline {
     private var requestToken = 0
     private var checkTask: Task<Void, Never>?
     private var repairTask: Task<Void, Never>?
+    /// A fix found before the user had paused long enough for it to be shown.
+    private var fixPresentationTask: Task<Void, Never>?
     private var pendingProtectedRangesRetry: PendingProtectedRangesRetry?
     private var proseRequestToken = 0
     private var proseCompletionTask: Task<Void, Never>?
     private var pendingProseCompletionRetry: PendingProseCompletionRetry?
     private var pendingProseRemainder: EditorFlowPendingProseRemainder?
+    private var readyProseCompletion: ReadyProseCompletion?
+    /// The completion request that runs while the model repairs the sentence before the caret.
+    private var proseAheadOfRepairToken: Int?
+    /// The completion that would follow the one on screen, asked for while the user reads it.
+    private var prefetchTask: Task<Void, Never>?
+    private var prefetchRequest: FlowProseCompletionRequest?
+    /// The user just took a whole completion: the next is asked for as soon as the sentence
+    /// checks clean, without waiting for a pause.
+    private var chainsNextCompletion = false
+    /// The check that follows a completion the user took, whose clean end asks for the next one
+    /// at once.
+    private var chainedCheckToken: Int?
     private var proseCompletionCooldown = EditorFlowModelCooldown()
     private var sentenceRepairCooldown = EditorFlowModelCooldown()
+    private var cadence = EditorFlowTypingCadence()
     private var protectedRangesSnapshot: ProtectedRangesSnapshot?
     private var protectedRangesTask: Task<Void, Never>?
     private var protectedRangesGeneration = 0
@@ -195,17 +225,62 @@ final class EditorFlowPipeline {
         protectedRangesDelayNanoseconds = configuration.protectedRangesDelayNanoseconds
     }
 
-    /// Whether the on-device model is being asked for a completion, or waits to be.
+    /// Whether the on-device model is being asked for a completion, waits to be, or has given one
+    /// that waits for the sentence's repair.
     var isRequestingProseCompletion: Bool {
-        proseCompletionTask != nil
+        proseCompletionTask != nil || readyProseCompletion != nil
+    }
+
+    /// The pause before the sentence is checked: the editor's own, or the typing cadence's.
+    private var checkPauseNanoseconds: UInt64 {
+        configuration.checkDelayNanoseconds ?? EditorFlowTiming.nanoseconds(cadence.checkPause)
+    }
+
+    /// What is left of the pause before the model is asked for a completion: none right after the
+    /// user took one, since they are reading on.
+    private var proseCompletionPauseNanoseconds: UInt64 {
+        if chainsNextCompletion || chainedCheckToken == requestToken { return 0 }
+        return configuration.proseCompletionDelayNanoseconds
+            ?? EditorFlowTiming.nanoseconds(cadence.remainingModelPause())
+    }
+
+    /// What is left of the pause before the model is asked to repair the sentence.
+    private var sentenceRepairPauseNanoseconds: UInt64 {
+        configuration.sentenceRepairDelayNanoseconds
+            ?? EditorFlowTiming.nanoseconds(cadence.remainingModelPause())
+    }
+
+    /// What is left of the pause before a fix is applied or shown.
+    private var fixPauseNanoseconds: UInt64 {
+        configuration.fixDelayNanoseconds
+            ?? EditorFlowTiming.nanoseconds(cadence.remainingFixPause())
+    }
+
+    /// Readies the on-device model while the user types, so the first request after a pause does
+    /// not wait for it to load. One session is enough: the model they share loads for both, and
+    /// each prewarm takes a turn on it.
+    private func prewarmModels(for options: EditorTextCheckingOptions) {
+        guard options.onDeviceProseCompletions else { return }
+        if options.inlinePredictions {
+            configuration.proseCompletionService.prewarm(for: .current)
+        } else if options.checksSpelling || options.checksGrammar {
+            configuration.sentenceRepairService.prewarm(for: .current)
+        }
     }
 
     /// Forgets which fixes the user took or turned down and which models failed: the editor
     /// shows another document, or the settings changed.
     func forgetDecisions() {
         suppression = nil
+        chainsNextCompletion = false
         proseCompletionCooldown.end()
         sentenceRepairCooldown.end()
+    }
+
+    /// The user took a whole completion, or its last word: the next is asked for as soon as the
+    /// sentence it ends checks clean, without the pause that tells a writer has stopped.
+    func noteCompletionTaken() {
+        chainsNextCompletion = true
     }
 
     /// Drops the suppressed fix once its sentence and corrected words are gone from the text.
@@ -239,6 +314,8 @@ final class EditorFlowPipeline {
         checkTask = nil
         repairTask?.cancel()
         repairTask = nil
+        fixPresentationTask?.cancel()
+        fixPresentationTask = nil
         pendingProtectedRangesRetry = nil
     }
 
@@ -248,11 +325,14 @@ final class EditorFlowPipeline {
         let hadCompletion = proseCompletionTask != nil
             || pendingProseCompletionRetry != nil
             || pendingProseRemainder != nil
+            || readyProseCompletion != nil
         proseRequestToken &+= 1
         proseCompletionTask?.cancel()
         proseCompletionTask = nil
         pendingProseCompletionRetry = nil
         pendingProseRemainder = nil
+        readyProseCompletion = nil
+        proseAheadOfRepairToken = nil
         let hadPresentation = host?.flowWithdrawCompletion() == true
         attemptEnded(.autocomplete, reason)
         return hadCompletion || hadPresentation
@@ -260,14 +340,21 @@ final class EditorFlowPipeline {
 
     // MARK: - Sentence checks
 
-    /// Checks the sentence at the caret after the planner's pause, or the one ending at
-    /// `endOffset` as finished. `immediate` checks at once (Check Document Now).
+    /// Checks the sentence at the caret once the user pauses (`EditorFlowTypingCadence`), or the
+    /// one ending at `endOffset` as finished. `requestsAutocompleteAfterClear` says a key typed
+    /// text, which also times the user's typing; `immediate` checks at once (Check Document Now).
     func scheduleCheck(
         completedSentenceEndingAt endOffset: Int? = nil,
         requestsAutocompleteAfterClear: Bool = false,
         immediate: Bool = false
     ) {
         guard let host else { return }
+        let chains = chainsNextCompletion
+        chainsNextCompletion = false
+        chainedCheckToken = nil
+        if requestsAutocompleteAfterClear || endOffset != nil {
+            cadence.noteKey()
+        }
         let hold = host.flowHold
         if hold.contains(.suspended) { return }
         if hold.contains(.paused) {
@@ -276,10 +363,17 @@ final class EditorFlowPipeline {
             return
         }
         let options = host.flowOptions
+        let requestsAutocomplete = requestsAutocompleteAfterClear || chains
+        if requestsAutocomplete {
+            prewarmModels(for: options)
+        }
         guard let mode = host.flowSourceMode,
               options.checksSpelling || options.checksGrammar
         else {
-            finishSentenceRepairClear(requestsAutocomplete: requestsAutocompleteAfterClear)
+            // Nothing to check: the completion follows at once after one was taken whole.
+            chainsNextCompletion = chains
+            finishSentenceRepairClear(requestsAutocomplete: requestsAutocomplete)
+            chainsNextCompletion = false
             return
         }
         let text = host.flowText
@@ -315,9 +409,12 @@ final class EditorFlowPipeline {
             coversWholeCurrentSentence: plan.coversWholeCurrentSentence,
             offersSentenceBatch: offersSentenceBatch,
             checksCompletedStructuralSentence: endOffset != nil,
-            requestsAutocompleteAfterClear: requestsAutocompleteAfterClear
+            requestsAutocompleteAfterClear: requestsAutocomplete
         )
-        let delayNanoseconds = immediate ? 0 : configuration.checkDelayNanoseconds ?? plan.delayNanoseconds
+        if chains {
+            chainedCheckToken = token
+        }
+        let delayNanoseconds = immediate || chains ? 0 : checkPauseNanoseconds
         checkTask = Task { @MainActor [weak self] in
             do {
                 try await Task.sleep(nanoseconds: delayNanoseconds)
@@ -424,6 +521,9 @@ final class EditorFlowPipeline {
             detectedIssues = issues
         }
         let candidates = EditorFlowRepairPolicy.appleCandidates(in: results, snapshot: snapshot)
+        let findings = EditorFlowAppleFindings(
+            flags: EditorFlowAppleFindings.flags(in: results, checkedText: snapshot.checkedText)
+        )
         guard !candidates.spellingLookups.isEmpty else {
             finishAppleCandidateResolution(
                 concreteCandidates: candidates.concrete,
@@ -433,77 +533,113 @@ final class EditorFlowPipeline {
                 token: token,
                 documentTag: documentTag,
                 repairLocale: repairLocale,
-                protectedRanges: ranges
+                protectedRanges: ranges,
+                findings: findings
             )
             return
         }
         armCheckingDeadline(snapshot: snapshot, token: token)
         requestSpellingCandidates(
             candidates,
-            nextIndex: 0,
-            spellingAlternatives: [],
             detectedIssues: detectedIssues,
             snapshot: snapshot,
             token: token,
             documentTag: documentTag,
             repairLocale: repairLocale,
-            protectedRanges: ranges
+            protectedRanges: ranges,
+            findings: findings
         )
     }
 
+    /// Asks Apple, for every misspelled word at once, for its guesses and for the word its
+    /// autocorrection would choose, and goes on once all have answered, with the alternatives in
+    /// the order of the words (`EditorFlowRepairPolicy.spellingResolution`). A word Flow leaves
+    /// alone, most often a name, is no longer an issue to fix, but the model still reads it.
     private func requestSpellingCandidates(
         _ candidates: EditorFlowAppleCandidates,
-        nextIndex: Int,
-        spellingAlternatives: [EditorFlowAlternativeCandidate],
         detectedIssues: [EditorFlowDetectedIssue],
         snapshot: EditorFlowCheckSnapshot,
         token: Int,
         documentTag: Int,
         repairLocale: Locale,
-        protectedRanges: [NSRange]
+        protectedRanges: [NSRange],
+        findings: EditorFlowAppleFindings
     ) {
         guard isCurrent(snapshot, token: token) else { return }
-        guard nextIndex < candidates.spellingLookups.count else {
-            finishAppleCandidateResolution(
-                concreteCandidates: candidates.concrete,
-                alternativeCandidates: spellingAlternatives + candidates.alternatives,
-                detectedIssues: detectedIssues,
+        let lookups = candidates.spellingLookups
+        let language = repairLocale.identifier
+        // Each word has two answers: the client's candidates (2 × index) and Apple's
+        // autocorrection with its spelling guesses (+ 1).
+        let answers = EditorFlowParallelAnswers<EditorFlowSpellingAnswer>(count: lookups.count * 2)
+        let finish: ([EditorFlowSpellingAnswer]) -> Void = { [weak self] all in
+            guard let self, self.isCurrent(snapshot, token: token) else { return }
+            var concrete = candidates.concrete
+            var alternatives: [EditorFlowAlternativeCandidate] = []
+            var leftAlone: [NSRange] = []
+            var findings = findings
+            for (index, lookup) in lookups.enumerated() {
+                guard case let .guesses(clientCandidates) = all[2 * index],
+                      case let .suggestions(suggestions) = all[2 * index + 1]
+                else { continue }
+                let guesses = suggestions.guesses.map {
+                    NSTextCheckingResult.correctionCheckingResult(range: lookup.range, replacementString: $0)
+                }
+                let resolution = EditorFlowRepairPolicy.spellingResolution(
+                    for: lookup,
+                    autocorrection: suggestions.autocorrection,
+                    candidateResults: guesses + clientCandidates,
+                    in: snapshot.checkedText
+                )
+                if let certain = resolution.certain {
+                    concrete.append(certain)
+                }
+                if let alternative = resolution.alternative {
+                    alternatives.append(alternative)
+                }
+                if resolution.certain == nil, resolution.alternative == nil, lookup.primaryReplacement == nil,
+                   EditorFlowRepairPolicy.isLikelyName(lookup.range, in: snapshot.checkedText) {
+                    leftAlone.append(lookup.range)
+                }
+                findings.addSpelling(
+                    lookup.range,
+                    suggestions: resolution.alternative?.replacementTexts
+                        ?? [resolution.certain?.replacementText ?? lookup.primaryReplacement].compactMap { $0 }
+                )
+            }
+            self.finishAppleCandidateResolution(
+                concreteCandidates: concrete,
+                alternativeCandidates: alternatives + candidates.alternatives,
+                detectedIssues: detectedIssues.filter { issue in
+                    !(issue.kind == .spelling && leftAlone.contains(issue.range))
+                },
                 snapshot: snapshot,
                 token: token,
                 documentTag: documentTag,
                 repairLocale: repairLocale,
-                protectedRanges: protectedRanges
+                protectedRanges: protectedRanges,
+                findings: findings
             )
-            return
         }
-        let lookup = candidates.spellingLookups[nextIndex]
-        configuration.checkingClient.requestCandidates(
-            snapshot.checkedText,
-            lookup.range,
-            EditorFlowCheckingTypes.spellingCandidates,
-            documentTag
-        ) { [weak self] candidateResults in
-            DispatchQueue.main.async { [weak self] in
-                guard let self, self.isCurrent(snapshot, token: token) else { return }
-                var nextAlternatives = spellingAlternatives
-                if let alternative = EditorFlowRepairPolicy.spellingAlternative(
-                    for: lookup,
-                    candidateResults: candidateResults,
-                    in: snapshot.checkedText
-                ) {
-                    nextAlternatives.append(alternative)
+        for (index, lookup) in lookups.enumerated() {
+            configuration.checkingClient.requestCandidates(
+                snapshot.checkedText,
+                lookup.range,
+                EditorFlowCheckingTypes.spellingCandidates,
+                documentTag
+            ) { candidateResults in
+                DispatchQueue.main.async {
+                    if let all = answers.record(.guesses(candidateResults), at: 2 * index) { finish(all) }
                 }
-                self.requestSpellingCandidates(
-                    candidates,
-                    nextIndex: nextIndex + 1,
-                    spellingAlternatives: nextAlternatives,
-                    detectedIssues: detectedIssues,
-                    snapshot: snapshot,
-                    token: token,
-                    documentTag: documentTag,
-                    repairLocale: repairLocale,
-                    protectedRanges: protectedRanges
-                )
+            }
+            configuration.checkingClient.requestCorrection(
+                snapshot.checkedText,
+                lookup.range,
+                language,
+                documentTag
+            ) { suggestions in
+                DispatchQueue.main.async {
+                    if let all = answers.record(.suggestions(suggestions), at: 2 * index + 1) { finish(all) }
+                }
             }
         }
     }
@@ -516,9 +652,53 @@ final class EditorFlowPipeline {
         token: Int,
         documentTag: Int,
         repairLocale: Locale,
-        protectedRanges: [NSRange]
+        protectedRanges: [NSRange],
+        findings: EditorFlowAppleFindings
     ) {
         guard let host, isCurrent(snapshot, token: token) else { return }
+        guard !detectedIssues.isEmpty else {
+            // Apple flagged only words Flow leaves alone, most often names: the sentence is as
+            // clean as one Apple found clean.
+            checkTask?.cancel()
+            checkTask = nil
+            if snapshot.offersSentenceBatch, snapshot.options.onDeviceProseCompletions {
+                attemptModelRepair(
+                    appleFoundIssues: false,
+                    snapshot: snapshot,
+                    token: token,
+                    documentTag: documentTag,
+                    locale: repairLocale,
+                    findings: findings
+                )
+            } else {
+                finish(.clear(.clean), snapshot: snapshot)
+            }
+            return
+        }
+        func presentAppleCandidates(_ candidates: [EditorFlowCorrectionCandidate], forcesReview: Bool) {
+            checkTask?.cancel()
+            checkTask = nil
+            if !presentCandidates(
+                candidates,
+                detectedIssues: detectedIssues,
+                snapshot: snapshot,
+                token: token,
+                documentTag: documentTag,
+                repairLocale: repairLocale,
+                findings: findings,
+                forcesReview: forcesReview
+            ) {
+                finishAppleCandidatesUnresolved(
+                    candidates,
+                    snapshot: snapshot,
+                    token: token,
+                    documentTag: documentTag,
+                    repairLocale: repairLocale,
+                    findings: findings
+                )
+            }
+        }
+
         switch EditorFlowRepairPolicy.step(
             concreteCandidates: concreteCandidates,
             alternatives: alternativeCandidates,
@@ -533,26 +713,65 @@ final class EditorFlowPipeline {
             }
             validateAlternatives(
                 candidate,
-                nextIndex: 0,
-                cleanReplacements: [],
                 concreteCandidates: remainingCandidates,
                 detectedIssues: detectedIssues,
                 snapshot: snapshot,
                 token: token,
                 documentTag: documentTag,
                 repairLocale: repairLocale,
-                forcesReview: forcesReview
+                forcesReview: forcesReview,
+                findings: findings
             )
         case let .present(candidates):
-            checkTask?.cancel()
-            checkTask = nil
-            if !presentCandidates(candidates, detectedIssues: detectedIssues, snapshot: snapshot, token: token) {
-                finishAppleCandidatesUnresolved(
-                    candidates,
+            presentAppleCandidates(candidates, forcesReview: false)
+        case let .presentForReview(candidates):
+            // Autocorrection's choice for a word with other guesses is right about half the time
+            // in a sentence with several misspellings ("rich" for "dich"). The model chooses for
+            // each word when it can, with the fixes Apple is sure of as the fallback; without it,
+            // only those are fixed, and the other words keep the system's underline.
+            let unsure = Set(alternativeCandidates.map(\.range))
+            let sure = candidates.filter { !unsure.contains($0.range) }
+            let sureIssues = detectedIssues.filter { !($0.kind == .spelling && unsure.contains($0.range)) }
+            if modelCanReadSentence(snapshot, locale: repairLocale) {
+                checkTask?.cancel()
+                checkTask = nil
+                attemptModelRepair(
+                    appleFoundIssues: true,
                     snapshot: snapshot,
                     token: token,
                     documentTag: documentTag,
-                    repairLocale: repairLocale
+                    locale: repairLocale,
+                    findings: findings,
+                    fallback: sure.isEmpty
+                        ? nil
+                        : deterministicSuggestion(sure, detectedIssues: sureIssues, snapshot: snapshot)
+                            .flatMap { $0.acceptance == .direct ? $0 : nil },
+                    choosesAmongAppleFixes: true
+                )
+                return
+            }
+            guard !sure.isEmpty else {
+                presentAppleCandidates([], forcesReview: false)
+                return
+            }
+            checkTask?.cancel()
+            checkTask = nil
+            if !presentCandidates(
+                sure,
+                detectedIssues: sureIssues,
+                snapshot: snapshot,
+                token: token,
+                documentTag: documentTag,
+                repairLocale: repairLocale,
+                findings: findings
+            ) {
+                finishAppleCandidatesUnresolved(
+                    sure,
+                    snapshot: snapshot,
+                    token: token,
+                    documentTag: documentTag,
+                    repairLocale: repairLocale,
+                    findings: findings
                 )
             }
         }
@@ -563,7 +782,8 @@ final class EditorFlowPipeline {
         snapshot: EditorFlowCheckSnapshot,
         token: Int,
         documentTag: Int,
-        repairLocale: Locale
+        repairLocale: Locale,
+        findings: EditorFlowAppleFindings
     ) {
         guard gate != .nativeFallback else { return }
         if let end = EditorFlowRepairPolicy.end(
@@ -578,20 +798,28 @@ final class EditorFlowPipeline {
                 snapshot: snapshot,
                 token: token,
                 documentTag: documentTag,
-                locale: repairLocale
+                locale: repairLocale,
+                findings: findings
             )
         }
     }
 
-    /// Shows the fix Apple's results make, or applies it when it is certain. False when there is
-    /// none to show, it is out of view, or the editor did not show it.
+    /// Shows the fix Apple's results make, or applies it when it is certain. A fix that waits for
+    /// review goes to the on-device model first when it is on: the model reads the sentence and
+    /// chooses among Apple's suggestions ("asking" for "asing" in "When asing a question", where
+    /// autocorrection chooses "using"), and Apple's fix shows if the model gives nothing usable.
+    /// False when there is none to show, it is out of view, or the editor did not show it.
     private func presentCandidates(
         _ localCandidates: [EditorFlowCorrectionCandidate],
         detectedIssues: [EditorFlowDetectedIssue],
         snapshot: EditorFlowCheckSnapshot,
         token: Int,
+        documentTag: Int,
+        repairLocale: Locale,
+        findings: EditorFlowAppleFindings,
         reviewAlternatives: EditorFlowReviewAlternatives? = nil,
-        forcesReview: Bool = false
+        forcesReview: Bool = false,
+        unsureRanges: Set<NSRange> = []
     ) -> Bool {
         guard let host,
               isCurrent(snapshot, token: token),
@@ -613,13 +841,149 @@ final class EditorFlowPipeline {
                 selectedRange: snapshot.selectedRange
               )
         else { return false }
-        guard host.flowRepairIsVisible(suggestion) else {
-            finishSentenceRepairUnresolved()
+        if suggestion.acceptance == .reviewOnly, modelCanReadSentence(snapshot, locale: repairLocale) {
+            guard host.flowRepairIsVisible(suggestion) else {
+                finishSentenceRepairUnresolved(reason: .unresolvedAppleResult)
+                return false
+            }
+            // If the model gives nothing usable, only what Apple would fix by itself shows: a fix
+            // without the words it was unsure of, and only if it would apply without review.
+            let sure = localCandidates.filter { !unsureRanges.contains($0.range) }
+            let sureFix = sure.isEmpty ? nil : deterministicSuggestion(
+                sure,
+                detectedIssues: detectedIssues.filter { !unsureRanges.contains($0.range) },
+                snapshot: snapshot
+            )
+            attemptModelRepair(
+                appleFoundIssues: true,
+                snapshot: snapshot,
+                token: token,
+                documentTag: documentTag,
+                locale: repairLocale,
+                findings: findings,
+                fallback: sureFix?.acceptance == .direct ? sureFix : nil,
+                appleReview: suggestion
+            )
+            return true
+        }
+        return presentRepairOncePaused(
+            suggestion,
+            snapshot: snapshot,
+            token: token,
+            reason: .visibleDeterministicRepair,
+            unresolvedReason: .unresolvedAppleResult
+        )
+    }
+
+    /// The fix Apple's results make of `candidates`, as `presentCandidates` would show it, or nil.
+    private func deterministicSuggestion(
+        _ candidates: [EditorFlowCorrectionCandidate],
+        detectedIssues: [EditorFlowDetectedIssue],
+        snapshot: EditorFlowCheckSnapshot
+    ) -> EditorFlowSuggestion? {
+        guard let host,
+              let ranges = currentProtectedRanges,
+              let suggestion = EditorFlowRepairPolicy.deterministicSuggestion(
+                candidates: candidates,
+                detectedIssues: detectedIssues,
+                snapshot: snapshot,
+                protectedRanges: ranges,
+                sourceUTF16Length: (host.flowText as NSString).length,
+                suppression: suppression
+              ),
+              suggestion.matches(
+                documentID: snapshot.documentID,
+                revision: snapshot.revision,
+                text: host.flowText,
+                selectedRange: snapshot.selectedRange
+              )
+        else { return nil }
+        return suggestion
+    }
+
+    /// Whether the on-device model can read the sentence now: it is on and available for the
+    /// language, it has not just failed on this sentence, and the sentence is one it takes.
+    private func modelCanReadSentence(_ snapshot: EditorFlowCheckSnapshot, locale: Locale) -> Bool {
+        snapshot.offersSentenceBatch
+            && snapshot.options.onDeviceProseCompletions
+            && host?.flowOptions.onDeviceProseCompletions == true
+            && !sentenceRepairCooldown.applies(to: snapshot.checkedText)
+            && FlowSentenceRepairRequest(sentence: snapshot.checkedText, locale: locale) != nil
+            && configuration.sentenceRepairService.isAvailable(for: locale)
+    }
+
+    /// Shows a fix, or applies a direct one, once the writer has paused for the cadence's fix pause,
+    /// so an automatic edit never lands between two keys of the same burst. A key before then makes
+    /// the check stale and cancels this. False when the fix cannot be shown now; a fix that cannot
+    /// be shown once the pause is over leaves the sentence to the system, as one that cannot be
+    /// shown at once does.
+    private func presentRepairOncePaused(
+        _ suggestion: EditorFlowSuggestion,
+        snapshot: EditorFlowCheckSnapshot,
+        token: Int,
+        reason: EditorFlowTerminalReason,
+        unresolvedReason: EditorFlowTerminalReason,
+        willPresent: (() -> Void)? = nil
+    ) -> Bool {
+        let pause = fixPauseNanoseconds
+        guard pause > 0 else {
+            return presentRepair(
+                suggestion,
+                reason: reason,
+                unresolvedReason: unresolvedReason,
+                willPresent: willPresent
+            )
+        }
+        guard host?.flowRepairIsVisible(suggestion) == true else {
+            finishSentenceRepairUnresolved(reason: unresolvedReason)
             return false
         }
+        fixPresentationTask?.cancel()
+        fixPresentationTask = Task { @MainActor [weak self] in
+            do {
+                try await Task.sleep(nanoseconds: pause)
+            } catch {
+                return
+            }
+            guard let self, !Task.isCancelled else { return }
+            self.fixPresentationTask = nil
+            guard self.isCurrent(snapshot, token: token),
+                  let host = self.host,
+                  suggestion.matches(
+                    documentID: snapshot.documentID,
+                    revision: snapshot.revision,
+                    text: host.flowText,
+                    selectedRange: snapshot.selectedRange
+                  )
+            else {
+                self.attemptEnded(.sentenceRepair, .stale, token: token)
+                return
+            }
+            _ = self.presentRepair(
+                suggestion,
+                reason: reason,
+                unresolvedReason: unresolvedReason,
+                willPresent: willPresent
+            )
+        }
+        return true
+    }
+
+    private func presentRepair(
+        _ suggestion: EditorFlowSuggestion,
+        reason: EditorFlowTerminalReason,
+        unresolvedReason: EditorFlowTerminalReason,
+        willPresent: (() -> Void)?
+    ) -> Bool {
+        guard let host else { return false }
+        guard host.flowRepairIsVisible(suggestion) else {
+            finishSentenceRepairUnresolved(reason: unresolvedReason)
+            return false
+        }
+        willPresent?()
         cancelProseCompletion()
         gate = .blocked
-        attemptEnded(.sentenceRepair, .visibleDeterministicRepair)
+        attemptEnded(.sentenceRepair, reason)
         guard host.flowPresentRepair(suggestion) else {
             gate = .nativeFallback
             host.flowAvailabilityDidChange()
@@ -629,24 +993,33 @@ final class EditorFlowPipeline {
         return true
     }
 
+    /// Checks the sentence with each of one issue's alternatives in it, all at once, and goes on
+    /// once every check has answered, with the clean alternatives in their original order.
     private func validateAlternatives(
         _ candidate: EditorFlowAlternativeCandidate,
-        nextIndex: Int,
-        cleanReplacements: [String],
         concreteCandidates: [EditorFlowCorrectionCandidate],
         detectedIssues: [EditorFlowDetectedIssue],
         snapshot: EditorFlowCheckSnapshot,
         token: Int,
         documentTag: Int,
         repairLocale: Locale,
-        forcesReview: Bool
+        forcesReview: Bool,
+        findings: EditorFlowAppleFindings
     ) {
         guard isCurrent(snapshot, token: token) else {
             attemptEnded(.sentenceRepair, .stale, token: token)
             return
         }
-        if nextIndex >= candidate.replacementTexts.count {
-            finishAlternativeValidation(
+        let validations = candidate.replacementTexts.compactMap { replacement in
+            EditorFlowRepairPolicy.validationSentence(
+                snapshot.checkedText,
+                alternativeCandidate: candidate,
+                alternativeReplacement: replacement,
+                concreteCandidates: concreteCandidates
+            ).map { (replacement: replacement, validation: $0) }
+        }
+        let finish: ([String]) -> Void = { [weak self] cleanReplacements in
+            self?.finishAlternativeValidation(
                 candidate,
                 cleanReplacements: cleanReplacements,
                 concreteCandidates: concreteCandidates,
@@ -655,62 +1028,40 @@ final class EditorFlowPipeline {
                 token: token,
                 documentTag: documentTag,
                 repairLocale: repairLocale,
-                forcesReview: forcesReview
+                forcesReview: forcesReview,
+                findings: findings
             )
+        }
+        guard !validations.isEmpty else {
+            finish([])
             return
         }
-        let replacement = candidate.replacementTexts[nextIndex]
-        guard let validation = EditorFlowRepairPolicy.validationSentence(
-            snapshot.checkedText,
-            alternativeCandidate: candidate,
-            alternativeReplacement: replacement,
-            concreteCandidates: concreteCandidates
-        ) else {
-            validateAlternatives(
-                candidate,
-                nextIndex: nextIndex + 1,
-                cleanReplacements: cleanReplacements,
-                concreteCandidates: concreteCandidates,
-                detectedIssues: detectedIssues,
-                snapshot: snapshot,
-                token: token,
-                documentTag: documentTag,
-                repairLocale: repairLocale,
-                forcesReview: forcesReview
-            )
-            return
-        }
-        configuration.checkingClient.request(
-            validation.text,
-            NSRange(location: 0, length: (validation.text as NSString).length),
-            EditorFlowCheckingTypes.validation,
-            documentTag
-        ) { [weak self] results, orthography in
-            DispatchQueue.main.async { [weak self] in
-                guard let self, self.isCurrent(snapshot, token: token) else { return }
-                var nextCleanReplacements = cleanReplacements
-                if EditorFlowRepairPolicy.checkingValidationIsClean(
-                       results,
-                       orthography: orthography,
-                       options: snapshot.options,
-                       requiredSpellingRange: validation.replacementRange,
-                       checkedUTF16Length: (validation.text as NSString).length
-                   ),
-                   !nextCleanReplacements.contains(replacement) {
-                    nextCleanReplacements.append(replacement)
+        let answers = EditorFlowParallelAnswers<Bool>(count: validations.count)
+        for (index, item) in validations.enumerated() {
+            let validation = item.validation
+            configuration.checkingClient.request(
+                validation.text,
+                NSRange(location: 0, length: (validation.text as NSString).length),
+                EditorFlowCheckingTypes.validation,
+                documentTag
+            ) { [weak self] results, orthography in
+                DispatchQueue.main.async { [weak self] in
+                    guard let self, self.isCurrent(snapshot, token: token) else { return }
+                    let isClean = EditorFlowRepairPolicy.checkingValidationIsClean(
+                        results,
+                        orthography: orthography,
+                        options: snapshot.options,
+                        requiredSpellingRange: validation.replacementRange,
+                        checkedUTF16Length: (validation.text as NSString).length
+                    )
+                    guard let all = answers.record(isClean, at: index) else { return }
+                    var cleanReplacements: [String] = []
+                    for (isClean, item) in zip(all, validations)
+                    where isClean && !cleanReplacements.contains(item.replacement) {
+                        cleanReplacements.append(item.replacement)
+                    }
+                    finish(cleanReplacements)
                 }
-                self.validateAlternatives(
-                    candidate,
-                    nextIndex: nextIndex + 1,
-                    cleanReplacements: nextCleanReplacements,
-                    concreteCandidates: concreteCandidates,
-                    detectedIssues: detectedIssues,
-                    snapshot: snapshot,
-                    token: token,
-                    documentTag: documentTag,
-                    repairLocale: repairLocale,
-                    forcesReview: forcesReview
-                )
             }
         }
     }
@@ -724,7 +1075,8 @@ final class EditorFlowPipeline {
         token: Int,
         documentTag: Int,
         repairLocale: Locale,
-        forcesReview: Bool
+        forcesReview: Bool,
+        findings: EditorFlowAppleFindings
     ) {
         guard isCurrent(snapshot, token: token) else {
             attemptEnded(.sentenceRepair, .stale, token: token)
@@ -743,15 +1095,20 @@ final class EditorFlowPipeline {
             detectedIssues: detectedIssues,
             snapshot: snapshot,
             token: token,
+            documentTag: documentTag,
+            repairLocale: repairLocale,
+            findings: findings,
             reviewAlternatives: reviewAlternatives,
-            forcesReview: forcesReview
+            forcesReview: forcesReview,
+            unsureRanges: [candidate.range]
         ) {
             finishAppleCandidatesUnresolved(
                 resolvedCandidates,
                 snapshot: snapshot,
                 token: token,
                 documentTag: documentTag,
-                repairLocale: repairLocale
+                repairLocale: repairLocale,
+                findings: findings
             )
         }
     }
@@ -795,11 +1152,15 @@ final class EditorFlowPipeline {
         attemptEnded(.sentenceRepair, reason)
         if pendingProseRemainder != nil {
             if presentPendingProseRemainderIfReady() {
+                readyProseCompletion = nil
                 return
             }
             pendingProseRemainder = nil
         }
         host?.flowAvailabilityDidChange()
+        // A completion the model gave while it repaired the sentence shows now; one it is still
+        // writing shows when it arrives.
+        if presentReadyProseCompletion() || proseCompletionTask != nil { return }
         if requestsAutocomplete {
             scheduleProseCompletion()
         }
@@ -837,18 +1198,32 @@ final class EditorFlowPipeline {
 
     // MARK: - The on-device model's repairs
 
+    /// Asks the on-device model to repair the sentence, with what Apple's checker found in it
+    /// (`findings`) as hints. `appleReview` is Apple's own fix for review: when the model chose
+    /// among its alternatives, that review shows with the model's choice first. Nothing shows when
+    /// the model keeps the sentence as it is. `fallback`, the part of Apple's fix it is sure of,
+    /// shows when the model gives nothing usable or does not answer within
+    /// `modelChoiceTimeoutNanoseconds`: an answer the model could not give is no reason to trust
+    /// Apple's guesses ("boss" for "jboss") more than it would.
     private func attemptModelRepair(
         appleFoundIssues: Bool,
         snapshot: EditorFlowCheckSnapshot,
         token: Int,
         documentTag: Int,
-        locale: Locale
+        locale: Locale,
+        findings: EditorFlowAppleFindings = .none,
+        fallback: EditorFlowSuggestion? = nil,
+        appleReview: EditorFlowSuggestion? = nil,
+        choosesAmongAppleFixes: Bool = false
     ) {
+        let choosesAmongAppleFixes = choosesAmongAppleFixes || fallback != nil || appleReview != nil
         guard !sentenceRepairCooldown.applies(to: snapshot.checkedText) else {
             finishWithoutModelRepair(
                 EditorFlowModelFailure(.retryCoolingDown),
                 appleFoundIssues: appleFoundIssues,
-                snapshot: snapshot
+                snapshot: snapshot,
+                token: token,
+                fallback: fallback
             )
             return
         }
@@ -856,12 +1231,18 @@ final class EditorFlowPipeline {
               host?.flowOptions.onDeviceProseCompletions == true,
               isCurrent(snapshot, token: token),
               currentProtectedRanges != nil,
-              let request = FlowSentenceRepairRequest(sentence: snapshot.checkedText, locale: locale)
+              let request = FlowSentenceRepairRequest(
+                sentence: snapshot.checkedText,
+                locale: locale,
+                hints: findings.hints(in: snapshot.checkedText)
+              )
         else {
             finishWithoutModelRepair(
                 EditorFlowModelFailure(.unresolvedAppleResult),
                 appleFoundIssues: appleFoundIssues,
-                snapshot: snapshot
+                snapshot: snapshot,
+                token: token,
+                fallback: fallback
             )
             return
         }
@@ -869,7 +1250,9 @@ final class EditorFlowPipeline {
             finishWithoutModelRepair(
                 EditorFlowModelFailure(.modelUnavailable),
                 appleFoundIssues: appleFoundIssues,
-                snapshot: snapshot
+                snapshot: snapshot,
+                token: token,
+                fallback: fallback
             )
             return
         }
@@ -878,16 +1261,54 @@ final class EditorFlowPipeline {
         cancelProseCompletion()
         repairTask?.cancel()
         let service = configuration.sentenceRepairService
+        // The model is asked only once the writer has paused, not between two keys. When it
+        // chooses among Apple's fixes, Apple's checker has already found something to fix, so it is
+        // asked at once, and Flow gives up on it sooner.
+        let pause = choosesAmongAppleFixes ? 0 : sentenceRepairPauseNanoseconds
+        let choiceTimeout = choosesAmongAppleFixes ? configuration.modelChoiceTimeoutNanoseconds : nil
+        let language = locale.language.languageCode?.identifier
         repairTask = Task { @MainActor [weak self] in
-            let outcome = await service.repair(for: request)
+            if pause > 0 {
+                do {
+                    try await Task.sleep(nanoseconds: pause)
+                } catch {
+                    return
+                }
+            }
+            guard !Task.isCancelled else { return }
+            let outcome: FlowModelOutcome
+            if let choiceTimeout {
+                outcome = await withTaskGroup(of: FlowModelOutcome.self) { group in
+                    group.addTask { await service.repair(for: request) }
+                    group.addTask {
+                        try? await Task.sleep(nanoseconds: choiceTimeout)
+                        return .timedOut
+                    }
+                    let first = await group.next() ?? .timedOut
+                    group.cancelAll()
+                    return first
+                }
+            } else {
+                outcome = await service.repair(for: request)
+            }
             guard !Task.isCancelled else { return }
             self?.receiveModelRepair(
                 outcome,
                 appleFoundIssues: appleFoundIssues,
                 snapshot: snapshot,
                 token: token,
-                documentTag: documentTag
+                documentTag: documentTag,
+                findings: findings,
+                language: language,
+                fallback: fallback,
+                appleReview: appleReview
             )
+        }
+        // Apple found the sentence clean, so the completion after it need not wait for the
+        // model's repair: it is asked for alongside, and shown if the repair leaves the sentence
+        // as it is.
+        if !appleFoundIssues, snapshot.requestsAutocompleteAfterClear {
+            scheduleProseCompletion(aheadOfRepair: true)
         }
         host?.flowAvailabilityDidChange()
     }
@@ -897,7 +1318,11 @@ final class EditorFlowPipeline {
         appleFoundIssues: Bool,
         snapshot: EditorFlowCheckSnapshot,
         token: Int,
-        documentTag: Int
+        documentTag: Int,
+        findings: EditorFlowAppleFindings,
+        language: String?,
+        fallback: EditorFlowSuggestion?,
+        appleReview: EditorFlowSuggestion?
     ) {
         guard isCurrent(snapshot, token: token) else {
             attemptEnded(.sentenceRepair, .stale, token: token)
@@ -906,11 +1331,25 @@ final class EditorFlowPipeline {
         repairTask = nil
         let candidateSentence: String
         let validatedEdits: [EditorFlowCorrectionEdit]
-        switch EditorFlowRepairPolicy.modelRepairAnswer(outcome, snapshot: snapshot) {
+        switch EditorFlowRepairPolicy.modelRepairAnswer(
+            outcome,
+            snapshot: snapshot,
+            findings: findings,
+            language: language
+        ) {
         case let .failure(failure):
-            finishWithoutModelRepair(failure, appleFoundIssues: appleFoundIssues, snapshot: snapshot)
+            finishWithoutModelRepair(
+                failure,
+                appleFoundIssues: appleFoundIssues,
+                snapshot: snapshot,
+                token: token,
+                fallback: fallback
+            )
             return
         case .unchanged:
+            // The model read the sentence and kept it: Apple's doubtful fix does not show either,
+            // and a word Apple flagged keeps the system's underline. Measured on real writing,
+            // showing Apple's fix here was wrong more often than right ("freezer" for "freezed").
             sentenceRepairCooldown.end()
             finish(
                 EditorFlowRepairPolicy.end(forUnchangedSentenceAfterAppleFoundIssues: appleFoundIssues),
@@ -921,7 +1360,7 @@ final class EditorFlowPipeline {
             candidateSentence = sentence
             validatedEdits = edits
         }
-        // The model's sentence must check clean with Apple's checker before anyone sees it.
+        // No word the model wrote may be flagged by Apple's checker before anyone sees it.
         armCheckingDeadline(snapshot: snapshot, token: token, recordsModelFailureCooldown: true)
         configuration.checkingClient.request(
             candidateSentence,
@@ -937,7 +1376,9 @@ final class EditorFlowPipeline {
                     results: results,
                     orthography: orthography,
                     snapshot: snapshot,
-                    token: token
+                    token: token,
+                    fallback: fallback,
+                    appleReview: appleReview
                 )
             }
         }
@@ -950,7 +1391,9 @@ final class EditorFlowPipeline {
         results: [NSTextCheckingResult],
         orthography: NSOrthography?,
         snapshot: EditorFlowCheckSnapshot,
-        token: Int
+        token: Int,
+        fallback: EditorFlowSuggestion?,
+        appleReview: EditorFlowSuggestion?
     ) {
         guard isCurrent(snapshot, token: token) else {
             attemptEnded(.sentenceRepair, .stale, token: token)
@@ -958,15 +1401,17 @@ final class EditorFlowPipeline {
         }
         checkTask?.cancel()
         checkTask = nil
-        guard let host, let protectedRanges = currentProtectedRanges else {
+        guard host != nil, let protectedRanges = currentProtectedRanges else {
             finishWithoutModelRepair(
                 EditorFlowModelFailure(.validationRejected, startsCooldown: true),
                 appleFoundIssues: appleFoundIssues,
-                snapshot: snapshot
+                snapshot: snapshot,
+                token: token,
+                fallback: fallback
             )
             return
         }
-        let suggestion: EditorFlowSuggestion
+        var suggestion: EditorFlowSuggestion
         switch EditorFlowRepairPolicy.modelSuggestion(
             sentence: candidateSentence,
             edits: validatedEdits,
@@ -981,34 +1426,71 @@ final class EditorFlowPipeline {
             if startsCooldown {
                 sentenceRepairCooldown.start(for: snapshot.checkedText)
             }
+            if let fallback {
+                presentFallback(fallback, snapshot: snapshot, token: token)
+                return
+            }
             finish(end, snapshot: snapshot)
             return
         case let .review(value):
             suggestion = value
         }
-        guard host.flowRepairIsVisible(suggestion) else {
-            finishSentenceRepairUnresolved(reason: .stale)
+        var reason = EditorFlowTerminalReason.visibleAIReviewOnlyRepair
+        if let appleReview,
+           let merged = EditorFlowRepairPolicy.preferringModelChoice(suggestion.edits, in: appleReview) {
+            // The model chose among Apple's own fixes: Apple's review, the model's choice first.
+            suggestion = merged
+            reason = .visibleDeterministicRepair
+        }
+        _ = presentRepairOncePaused(
+            suggestion,
+            snapshot: snapshot,
+            token: token,
+            reason: reason,
+            unresolvedReason: .stale,
+            willPresent: { [weak self] in
+                self?.sentenceRepairCooldown.end()
+            }
+        )
+    }
+
+    /// Shows Apple's own fix for review, after the model gave nothing better.
+    private func presentFallback(_ fallback: EditorFlowSuggestion, snapshot: EditorFlowCheckSnapshot, token: Int) {
+        guard let host,
+              isCurrent(snapshot, token: token),
+              fallback.matches(
+                documentID: snapshot.documentID,
+                revision: snapshot.revision,
+                text: host.flowText,
+                selectedRange: snapshot.selectedRange
+              )
+        else {
+            attemptEnded(.sentenceRepair, .stale, token: token)
             return
         }
-        sentenceRepairCooldown.end()
-        gate = .blocked
-        attemptEnded(.sentenceRepair, .visibleAIReviewOnlyRepair)
-        guard host.flowPresentRepair(suggestion) else {
-            gate = .nativeFallback
-            host.flowAvailabilityDidChange()
-            return
-        }
-        host.flowAvailabilityDidChange()
+        _ = presentRepairOncePaused(
+            fallback,
+            snapshot: snapshot,
+            token: token,
+            reason: .visibleDeterministicRepair,
+            unresolvedReason: .unresolvedAppleResult
+        )
     }
 
     private func finishWithoutModelRepair(
         _ failure: EditorFlowModelFailure,
         appleFoundIssues: Bool,
-        snapshot: EditorFlowCheckSnapshot
+        snapshot: EditorFlowCheckSnapshot,
+        token: Int,
+        fallback: EditorFlowSuggestion? = nil
     ) {
         let outcome = EditorFlowRepairPolicy.end(withoutModelRepair: failure, appleFoundIssues: appleFoundIssues)
         if outcome.startsCooldown {
             sentenceRepairCooldown.start(for: snapshot.checkedText)
+        }
+        if let fallback {
+            presentFallback(fallback, snapshot: snapshot, token: token)
+            return
         }
         finish(outcome.end, snapshot: snapshot)
     }
@@ -1022,13 +1504,41 @@ final class EditorFlowPipeline {
             && configuration.proseCompletionService.isAvailable(for: .current)
     }
 
-    /// Asks the on-device model for a completion after the pause, once the protected ranges are
-    /// known; `reusingToken` resumes a request that waited for them. False when nothing was asked.
+    private var repairIsRunning: Bool {
+        repairTask != nil
+    }
+
+    /// Whether the service already holds the model's answer for the text before the caret.
+    private func hasCachedCompletion(in host: EditorFlowPipelineHost, at selection: NSRange) -> Bool {
+        guard let protectedRanges = currentProtectedRanges,
+              let context = EditorFlowProseContextPlanner.context(
+                in: host.flowText,
+                selectedRange: selection,
+                protectedRanges: protectedRanges
+              ),
+              let request = FlowProseCompletionRequest(context: context.text, locale: .current)
+        else { return false }
+        return configuration.proseCompletionService.cachedCompletion(for: request) != nil
+    }
+
+    /// Asks the on-device model for a completion after `delayNanoseconds` (by default what is left
+    /// of the typing cadence's pause), once the protected ranges are known; `reusingToken` resumes
+    /// a request that waited for them. `aheadOfRepair` asks while the model still repairs the
+    /// sentence before the caret: the completion waits for that repair and shows only if it leaves
+    /// the sentence as it is. A completion the model already gave for the same text, or for the
+    /// text before what the user typed of it, comes from the service's cache without asking again
+    /// and without the pause. False when nothing was asked.
     @discardableResult
-    func scheduleProseCompletion(delayNanoseconds: UInt64? = nil, reusingToken: Int? = nil) -> Bool {
+    func scheduleProseCompletion(
+        delayNanoseconds: UInt64? = nil,
+        reusingToken: Int? = nil,
+        aheadOfRepair: Bool = false
+    ) -> Bool {
+        let runsAheadOfRepair = aheadOfRepair
+            || reusingToken != nil && reusingToken == proseAheadOfRepairToken
         guard onDeviceProseCompletionIsAvailable,
               !proseCompletionCooldown.applies(),
-              gate.allowsAutocomplete,
+              gate.allowsAutocomplete || runsAheadOfRepair && gate == .blocked && repairIsRunning,
               let host,
               host.flowHold.isEmpty,
               let selection = host.flowSelection,
@@ -1047,14 +1557,20 @@ final class EditorFlowPipeline {
             proseRequestToken &+= 1
             token = proseRequestToken
         }
-        let delay = delayNanoseconds ?? configuration.proseCompletionDelayNanoseconds
+        // An answer already known for this text needs no pause: the model is not asked.
+        let delay = delayNanoseconds
+            ?? (hasCachedCompletion(in: host, at: selection) ? 0 : proseCompletionPauseNanoseconds)
+        proseAheadOfRepairToken = runsAheadOfRepair ? token : nil
+        chainsNextCompletion = false
         proseCompletionTask?.cancel()
         pendingProseCompletionRetry = nil
         proseCompletionTask = Task { @MainActor [weak self] in
-            do {
-                try await Task.sleep(nanoseconds: delay)
-            } catch {
-                return
+            if delay > 0 {
+                do {
+                    try await Task.sleep(nanoseconds: delay)
+                } catch {
+                    return
+                }
             }
             guard !Task.isCancelled else { return }
             self?.host?.flowAttemptDidStart(.autocomplete, token: token)
@@ -1071,21 +1587,49 @@ final class EditorFlowPipeline {
                 self.finishProseCompletionAttempt(token: token, reason: reason)
                 return
             }
-            let requestStartedAt = Date()
-            let outcome = await prepared.service.completion(for: prepared.request)
-            guard !Task.isCancelled else { return }
-            // A completion never appears sooner than this after it was asked for.
-            let elapsed = Date().timeIntervalSince(requestStartedAt)
-            let offerDelay = Double(self.configuration.proseOfferDelayNanoseconds) / 1_000_000_000
-            if elapsed < offerDelay {
-                do {
-                    try await Task.sleep(nanoseconds: UInt64((offerDelay - elapsed) * 1_000_000_000))
-                } catch {
-                    return
+            // The completion that would follow the one on screen may already be on its way:
+            // wait for it rather than ask again. Any other request the model is writing gives way.
+            if let prefetch = self.prefetchTask {
+                if self.prefetchRequest == prepared.request {
+                    await prefetch.value
+                    guard !Task.isCancelled else { return }
+                } else {
+                    prefetch.cancel()
+                }
+                if self.prefetchTask == prefetch {
+                    self.prefetchTask = nil
+                    self.prefetchRequest = nil
                 }
             }
+            let service = prepared.service
+            switch service.cachedCompletion(for: prepared.request) {
+            case let .completion(continuation, continuesTypedText):
+                self.receiveProseCompletion(
+                    .success(continuation),
+                    continuesTypedText: continuesTypedText,
+                    snapshot: prepared.snapshot,
+                    token: token
+                )
+                return
+            case .nothing:
+                self.receiveProseCompletion(
+                    .validationRejected,
+                    continuesTypedText: false,
+                    snapshot: prepared.snapshot,
+                    token: token
+                )
+                return
+            case nil:
+                break
+            }
+            let outcome = await service.completion(for: prepared.request)
             guard !Task.isCancelled else { return }
-            self.receiveProseCompletion(outcome, snapshot: prepared.snapshot, token: token)
+            self.receiveProseCompletion(
+                outcome,
+                continuesTypedText: false,
+                snapshot: prepared.snapshot,
+                token: token
+            )
         }
         host.flowAvailabilityDidChange()
         return true
@@ -1144,7 +1688,8 @@ final class EditorFlowPipeline {
         guard hold.isDisjoint(with: [.suspended, .paused, .completionsDeferred]) else {
             return .terminal(.userCancelled)
         }
-        guard gate.allowsAutocomplete else { return .terminal(.unresolvedAppleResult) }
+        let aheadOfRepair = proseAheadOfRepairToken == token && gate == .blocked && repairIsRunning
+        guard gate.allowsAutocomplete || aheadOfRepair else { return .terminal(.unresolvedAppleResult) }
         guard let documentID = host.flowDocumentID,
               let mode = host.flowSourceMode,
               let selectedRange = host.flowSelection
@@ -1186,6 +1731,7 @@ final class EditorFlowPipeline {
 
     private func receiveProseCompletion(
         _ outcome: FlowModelOutcome,
+        continuesTypedText: Bool,
         snapshot: ProseCompletionSnapshot,
         token: Int
     ) {
@@ -1194,13 +1740,31 @@ final class EditorFlowPipeline {
             return
         }
         proseCompletionTask = nil
+        if proseAheadOfRepairToken == token,
+           gate == .blocked,
+           repairIsRunning,
+           isCurrent(snapshot, aheadOfRepair: true) {
+            // The repair of the sentence before the caret decides whether this shows.
+            readyProseCompletion = ReadyProseCompletion(
+                outcome: outcome,
+                continuesTypedText: continuesTypedText,
+                snapshot: snapshot,
+                token: token
+            )
+            host?.flowAvailabilityDidChange()
+            return
+        }
+        proseAheadOfRepairToken = nil
         guard isCurrent(snapshot) else {
             attemptEnded(.autocomplete, .stale, token: token)
             host?.flowAvailabilityDidChange()
             return
         }
         if let failure = EditorFlowModelFailure(outcome) {
-            if failure.startsCooldown {
+            // An answer Flow cannot show says nothing about the model, and the service remembers
+            // it for this text: only the model failing or running out of time keeps completions
+            // off for a while.
+            if failure.startsCooldown, outcome != .validationRejected {
                 proseCompletionCooldown.start()
             }
             attemptEndedAfterRefresh(.autocomplete, failure.reason)
@@ -1223,18 +1787,61 @@ final class EditorFlowPipeline {
             return
         }
         proseCompletionCooldown.end()
-        host.flowPresentCompletion(
-            EditorFlowProseSuggestion(
-                documentID: snapshot.documentID,
-                revision: snapshot.revision,
-                sourceUTF16Length: snapshot.sourceUTF16Length,
-                selectedRange: snapshot.selectedRange,
-                continuation: visibleContinuation
-            ),
-            alreadyShown: false
+        let suggestion = EditorFlowProseSuggestion(
+            documentID: snapshot.documentID,
+            revision: snapshot.revision,
+            sourceUTF16Length: snapshot.sourceUTF16Length,
+            selectedRange: snapshot.selectedRange,
+            continuation: visibleContinuation,
+            continuesTypedText: continuesTypedText
         )
+        host.flowPresentCompletion(suggestion, alreadyShown: false)
         attemptEnded(.autocomplete, .visibleAutocomplete)
         host.flowAvailabilityDidChange()
+        prefetchFollowingCompletion(after: snapshot, shown: suggestion)
+    }
+
+    /// Shows the completion the model gave while it repaired the sentence before the caret, now
+    /// that the repair left that sentence as it is. False when there was none.
+    private func presentReadyProseCompletion() -> Bool {
+        guard let ready = readyProseCompletion else { return false }
+        readyProseCompletion = nil
+        proseAheadOfRepairToken = nil
+        receiveProseCompletion(
+            ready.outcome,
+            continuesTypedText: ready.continuesTypedText,
+            snapshot: ready.snapshot,
+            token: ready.token
+        )
+        return true
+    }
+
+    /// Asks, while the user reads a completion, for the one that would follow it once taken, so
+    /// taking it whole (or typing it out) shows the next at once. The answer only fills the
+    /// service's cache; a request the user's own pause makes goes first.
+    private func prefetchFollowingCompletion(
+        after snapshot: ProseCompletionSnapshot,
+        shown suggestion: EditorFlowProseSuggestion
+    ) {
+        let taken = suggestion.continuesTypedText
+            ? suggestion.continuation
+            : FlowProseCompletionSanitizer.insertionReadyContinuation(
+                suggestion.continuation,
+                after: snapshot.context.text
+            ) ?? suggestion.continuation
+        let service = configuration.proseCompletionService
+        guard let request = FlowProseCompletionRequest(
+                context: snapshot.context.text + taken,
+                locale: .current
+              ),
+              request != prefetchRequest,
+              service.cachedCompletion(for: request) == nil
+        else { return }
+        prefetchTask?.cancel()
+        prefetchRequest = request
+        prefetchTask = Task {
+            _ = await service.completion(for: request)
+        }
     }
 
     private func finishProseCompletionAttempt(token: Int, reason: EditorFlowTerminalReason) {
@@ -1243,8 +1850,10 @@ final class EditorFlowPipeline {
         attemptEndedAfterRefresh(.autocomplete, reason)
     }
 
-    private func isCurrent(_ snapshot: ProseCompletionSnapshot) -> Bool {
-        guard gate.allowsAutocomplete,
+    /// Whether a completion asked for `snapshot` still fits the editor; `aheadOfRepair` also
+    /// accepts the gate the model's repair of the sentence before the caret holds closed.
+    private func isCurrent(_ snapshot: ProseCompletionSnapshot, aheadOfRepair: Bool = false) -> Bool {
+        guard gate.allowsAutocomplete || aheadOfRepair && gate == .blocked,
               let host,
               host.flowHold.isEmpty,
               host.flowDocumentID == snapshot.documentID,
@@ -1264,11 +1873,18 @@ final class EditorFlowPipeline {
             ) == snapshot.context
     }
 
-    /// Shows the rest of a completion whose next word was just taken, now or once the sentence
-    /// checks clear.
+    /// Shows the rest of a completion whose next word was just taken. It stays on screen at once,
+    /// as when the user types the word: the sentence is not checked again while the rest shows.
+    /// When it cannot be shown now, it waits for the check the edit started.
     func showProseRemainder(_ remainder: EditorFlowPendingProseRemainder) {
         pendingProseRemainder = remainder
-        presentPendingProseRemainderIfReady()
+        let previousGate = gate
+        gate = .clear
+        if presentPendingProseRemainderIfReady() {
+            cancelChecks()
+        } else {
+            gate = previousGate
+        }
     }
 
     @discardableResult
@@ -1342,11 +1958,14 @@ final class EditorFlowPipeline {
         protectedRangesSnapshot = nil
     }
 
-    /// Stops scanning for good, as the editor goes away.
+    /// Stops scanning for good, as the editor goes away, and drops the completion asked for ahead.
     func stopProtectedRangeScan() {
         protectedRangesTask?.cancel()
         protectedRangesTask = nil
         protectedRangesSnapshot = nil
+        prefetchTask?.cancel()
+        prefetchTask = nil
+        prefetchRequest = nil
     }
 
     private var canScanProtectedRanges: Bool {
@@ -1442,5 +2061,35 @@ final class EditorFlowPipeline {
         token: Int? = nil
     ) {
         host?.flowAttemptDidEnd(owner, reason: reason, token: token, refreshingAvailability: true)
+    }
+}
+
+/// Answers to requests sent to Apple's checker together, gathered in the order they were sent.
+@MainActor
+/// One of Apple's two answers for a misspelled word.
+private enum EditorFlowSpellingAnswer {
+    case guesses([NSTextCheckingResult])
+    case suggestions(EditorFlowSpellingSuggestions)
+}
+
+private final class EditorFlowParallelAnswers<Value> {
+    private var values: [Value?]
+    private var answered: [Bool]
+    private var remaining: Int
+
+    init(count: Int) {
+        values = Array(repeating: nil, count: count)
+        answered = Array(repeating: false, count: count)
+        remaining = count
+    }
+
+    /// Records the answer to request `index`; returns every answer, in order, once the last is in.
+    func record(_ value: Value, at index: Int) -> [Value]? {
+        guard values.indices.contains(index), !answered[index] else { return nil }
+        answered[index] = true
+        values[index] = value
+        remaining -= 1
+        guard remaining == 0 else { return nil }
+        return values.map { $0! }
     }
 }

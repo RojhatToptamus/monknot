@@ -305,8 +305,9 @@ class FlowEditorTestCase: XCTestCase {
         XCTAssertEqual(protectedCount, shard.includesNonAI ? 10 : 0)
         XCTAssertEqual(cleanCount, shard.includesNonAI ? 6 : 0)
         XCTAssertEqual(aiDirectCount, 0)
-        XCTAssertEqual(aiReviewCount, aiCases.count)
-        XCTAssertEqual(aiRejectedCount, 0)
+        // Each case is reviewed with the edits Flow keeps of the model's answer, or refused when it
+        // keeps none; `runFrozenAICorpusCase` checks which.
+        XCTAssertEqual(aiReviewCount + aiRejectedCount, aiCases.count)
         XCTAssertEqual(
             markdownCount + plainTextCount,
             coordinatorCases.count + aiCases.count
@@ -514,6 +515,9 @@ class FlowEditorTestCase: XCTestCase {
         let box = EditorTextBox("")
         let diagnostics = FlowDiagnosticEventBox()
         let validation = FlowCorrectionEditsBox()
+        // The sentence the review offers: the model's answer cut to the edits Flow keeps
+        // (`EditorFlowModelEditFilter`), never its commas, reordering or added words.
+        let expectedSentence = EditorTextBox("")
         let trigger = FrozenCorpusTrigger()
         let candidate = testCase.conservativeCandidateFixture ?? testCase.referenceText
         let sentenceRepair = FlowSentenceRepairService(
@@ -529,7 +533,7 @@ class FlowEditorTestCase: XCTestCase {
                     completion([], self.englishOrthography())
                     return
                 }
-                if checkedText == candidate {
+                if checkedText == candidate || checkedText == expectedSentence.value {
                     completion([], self.englishOrthography())
                     return
                 }
@@ -543,10 +547,29 @@ class FlowEditorTestCase: XCTestCase {
                     issueRanges: issueRanges,
                     testCase: testCase
                 )
-                validation.capture(EditorFlowAIRepairValidator.edits(
-                    originalSentence: checkedText,
-                    candidateSentence: candidate
-                ))
+                if !validation.wasCaptured {
+                    let kept = EditorFlowAIRepairValidator.edits(
+                        originalSentence: checkedText,
+                        candidateSentence: candidate
+                    ).flatMap {
+                        EditorFlowModelEditFilter.acceptedEdits(
+                            $0,
+                            in: checkedText,
+                            flags: detectedIssues.map {
+                                EditorFlowModelEditFilter.Flag(range: $0.range, kind: $0.kind)
+                            },
+                            language: "en"
+                        )
+                    }.flatMap { $0.isEmpty ? nil : $0 }
+                    validation.capture(kept)
+                    if let kept {
+                        let sentence = NSMutableString(string: checkedText)
+                        for edit in kept.reversed() {
+                            sentence.replaceCharacters(in: edit.range, with: edit.replacementText)
+                        }
+                        expectedSentence.value = sentence as String
+                    }
+                }
                 completion(
                     self.corpusCheckingResults(
                         in: checkedText,
@@ -617,9 +640,8 @@ class FlowEditorTestCase: XCTestCase {
         }
 
         guard let expectedEdits = validation.value else {
-            XCTFail(
-                "AI review fixture failed structural validation: \(testCase.id)"
-            )
+            // Nothing in the answer is a fix Flow offers (a reordered phrase, punctuation alone):
+            // the model counts as failing for the sentence, and nothing is shown.
             let rejected = await waitUntil(timeout: 3) {
                 diagnostics.events.contains {
                     $0.owner == .sentenceRepair && $0.reason == .validationRejected
@@ -634,7 +656,14 @@ class FlowEditorTestCase: XCTestCase {
                 owner: .sentenceRepair,
                 reason: .validationRejected
             )
-            XCTAssertTrue(terminal?.nativeFallbackRestored == true)
+            // AppKit's own predictions come back after a refused repair only where they are on;
+            // this corpus runs with them off.
+            XCTAssertEqual(
+                terminal?.nativeFallbackRestored,
+                options.inlinePredictions,
+                "System predictions after the refusal for \(testCase.id) via \(inputPath): "
+                    + diagnostics.events.map { "\($0.owner.rawValue):\($0.reason.rawValue)" }.joined(separator: ",")
+            )
             XCTAssertNil(textView.flowSuggestion)
             XCTAssertEqual(textView.string, triggeredDocument)
             XCTAssertEqual(box.value, triggeredDocument)
@@ -655,7 +684,7 @@ class FlowEditorTestCase: XCTestCase {
         XCTAssertEqual(suggestion.source, .ai)
         XCTAssertEqual(suggestion.acceptance, .reviewOnly)
         XCTAssertEqual(suggestion.edits, expectedEdits)
-        XCTAssertEqual(suggestion.correctedSentence, candidate)
+        XCTAssertEqual(suggestion.correctedSentence, expectedSentence.value)
         let terminalEvent = await assertSingleDiagnosticAttempt(
             diagnostics,
             owner: .sentenceRepair,
@@ -684,7 +713,7 @@ class FlowEditorTestCase: XCTestCase {
         )
         expectedDocument.replaceCharacters(
             in: suggestion.sentenceRange,
-            with: candidate
+            with: expectedSentence.value
         )
         let acceptedDocument = expectedDocument as String
         textView.undoManager?.removeAllActions()
@@ -1508,6 +1537,8 @@ class FlowEditorTestCase: XCTestCase {
                 get: { box.value },
                 set: { box.value = $0 }
             ),
+            flowSentenceRepairDelayNanoseconds: 0,
+            flowFixDelayNanoseconds: 0,
             flowCheckDelayNanoseconds: nil
         )
     }
@@ -1523,6 +1554,8 @@ class FlowEditorTestCase: XCTestCase {
                 set: { box.value = $0 }
             ),
             flowCheckingClient: flowCheckingClient,
+            flowSentenceRepairDelayNanoseconds: 0,
+            flowFixDelayNanoseconds: 0,
             flowCheckDelayNanoseconds: flowCheckDelayNanoseconds,
             flowFocusValidator: { _ in true }
         )
@@ -1541,6 +1574,8 @@ class FlowEditorTestCase: XCTestCase {
             ),
             flowCheckingClient: flowCheckingClient,
             flowSentenceRepairService: sentenceRepair,
+            flowSentenceRepairDelayNanoseconds: 0,
+            flowFixDelayNanoseconds: 0,
             flowCheckDelayNanoseconds: flowCheckDelayNanoseconds,
             flowFocusValidator: { _ in true }
         )
@@ -1562,8 +1597,11 @@ class FlowEditorTestCase: XCTestCase {
             ),
             flowCheckingClient: flowCheckingClient,
             flowProseCompletionService: proseCompletion,
+            // Completion tests never reach Apple's real model through a sentence repair.
+            flowSentenceRepairService: FlowSentenceRepairService(isAvailable: { _ in false }) { _, _ in nil },
             flowProseCompletionDelayNanoseconds: proseCompletionDelayNanoseconds,
-            flowProseOfferDelayNanoseconds: 0,
+            flowSentenceRepairDelayNanoseconds: 0,
+            flowFixDelayNanoseconds: 0,
             flowCheckDelayNanoseconds: flowCheckDelayNanoseconds,
             flowFocusValidator: { _ in true }
         )
@@ -1647,14 +1685,16 @@ class FlowEditorTestCase: XCTestCase {
         window: NSWindow,
         expectedText: String
     ) async throws -> Bool {
+        let heldSuggestion = textView.flowProseSuggestion
         textView.keyDown(with: try XCTUnwrap(keyEvent(
             characters: "\t",
             modifiers: [],
             keyCode: 48,
             windowNumber: window.windowNumber
         )))
+        // The completion taken goes; the next one may already show after it.
         let accepted = await waitUntil(timeout: 1.5) {
-            textView.string == expectedText && textView.flowProseSuggestion == nil
+            textView.string == expectedText && textView.flowProseSuggestion != heldSuggestion
         }
         textView.keyUp(with: try XCTUnwrap(keyEvent(
             type: .keyUp,
@@ -1999,6 +2039,19 @@ final class FlowProseCompletionSpy: @unchecked Sendable {
 
     var requests: [FlowProseCompletionRequest] {
         lock.withLock { storedRequests }
+    }
+
+    /// The requests for text the user typed: Flow also asks, while a completion shows, for the one
+    /// that would follow it, whose text ends with the spy's own answer.
+    var typedRequests: [FlowProseCompletionRequest] {
+        guard let answer = result?.trimmingCharacters(in: .whitespaces), !answer.isEmpty else {
+            return requests
+        }
+        return requests.filter { !$0.context.hasSuffix(answer) }
+    }
+
+    var typedRequestCount: Int {
+        typedRequests.count
     }
 
     var service: FlowProseCompletionService {

@@ -19,7 +19,7 @@ final class ProseCompletionEditorTests: FlowEditorTestCase {
         textView.insertText(" ", replacementRange: textView.selectedRange())
         try? await Task.sleep(nanoseconds: 80_000_000)
 
-        XCTAssertEqual(prose.requestCount, 0)
+        XCTAssertEqual(prose.typedRequestCount, 0)
         XCTAssertNil(textView.flowProseSuggestion)
         XCTAssertEqual(textView.inlinePredictionType, .default)
     }
@@ -39,7 +39,11 @@ final class ProseCompletionEditorTests: FlowEditorTestCase {
         XCTAssertTrue(suggestionReady)
         XCTAssertEqual(textView.flowProseSuggestion?.continuation, "clearer prose.")
         XCTAssertEqual(textView.inlinePredictionType, .no)
-        XCTAssertEqual(prose.requests.map(\.context), ["We can write "])
+        XCTAssertEqual(prose.requests.map(\.context).first, "We can write ")
+        let followingRequested = await waitUntil {
+            prose.requests.map(\.context) == ["We can write ", "We can write clearer prose."]
+        }
+        XCTAssertTrue(followingRequested, "The completion after this one is asked for while it shows")
 
         await renderFlowSuggestion(in: textView, window: window)
         let fullAcceptanceReady = try await holdTabUntilAccepted(
@@ -171,7 +175,7 @@ final class ProseCompletionEditorTests: FlowEditorTestCase {
         XCTAssertNil(textView.flowProseSuggestion)
     }
 
-    func testDefaultChecksDelayThenRestoreTappedTabCompletionRemainder() async throws {
+    func testTappedTabKeepsTheRestOnScreenAndTakingAllChecksTheSentenceAtOnce() async throws {
         let source = "We can write"
         let box = EditorTextBox(source)
         let prose = FlowProseCompletionSpy(result: "clearly, with confidence.")
@@ -230,24 +234,19 @@ final class ProseCompletionEditorTests: FlowEditorTestCase {
             windowNumber: window.windowNumber
         )))
         XCTAssertEqual(textView.string, "We can write clearly, ")
-        XCTAssertNil(textView.flowProseSuggestion)
+        // The rest of the completion the user already saw stays on screen, as when they type its
+        // word, and nothing checks the sentence between two words.
+        XCTAssertEqual(textView.flowProseSuggestion?.continuation, "with confidence.")
         XCTAssertEqual(textView.inlinePredictionType, .no)
-
-        let partialCheckStarted = await waitUntil { completions.count == 2 }
-        XCTAssertTrue(partialCheckStarted)
-        XCTAssertEqual(checkedTexts.last, "We can write clearly,")
-        XCTAssertNil(textView.flowProseSuggestion)
-        completions[1]([], englishOrthography())
-        let remainderRestored = await waitUntil {
-            textView.flowProseSuggestion?.continuation == "with confidence."
-        }
-        XCTAssertTrue(remainderRestored)
         let alreadySeenRemainder = try XCTUnwrap(textView.flowProseSuggestion)
-        XCTAssertTrue(textView.canDirectlyAcceptFlowProseSuggestion(alreadySeenRemainder))
+        XCTAssertTrue(
+            textView.canDirectlyAcceptFlowProseSuggestion(alreadySeenRemainder),
+            "The next Tab takes the rest without waiting for another paint"
+        )
+        try await Task.sleep(nanoseconds: 120_000_000)
+        XCTAssertEqual(completions.count, 1, "No check runs while the rest shows")
+        XCTAssertEqual(textView.flowProseSuggestion?.continuation, "with confidence.")
 
-        // The remainder was part of the ghost the user already saw. The clean
-        // repair check may gate its reappearance, but must not require a second
-        // paint before the immediately following hardware Tab can accept it.
         let fullAcceptanceReady = try await holdTabUntilAccepted(
             in: textView,
             window: window,
@@ -257,6 +256,11 @@ final class ProseCompletionEditorTests: FlowEditorTestCase {
         XCTAssertEqual(textView.string, "We can write clearly, with confidence.")
         XCTAssertEqual(box.value, "We can write clearly, with confidence.")
         XCTAssertNil(textView.flowProseSuggestion)
+
+        // Taking all of it checks the sentence at once, so the next completion can follow it.
+        let chainedCheckStarted = await waitUntil(timeout: 0.15) { completions.count == 2 }
+        XCTAssertTrue(chainedCheckStarted)
+        XCTAssertEqual(checkedTexts.last, "We can write clearly, with confidence.")
     }
 
     func testNilOnDeviceCompletionFallsBackToNativeAndUsesCooldown() async {
@@ -271,14 +275,14 @@ final class ProseCompletionEditorTests: FlowEditorTestCase {
 
         textView.insertText(" ", replacementRange: textView.selectedRange())
         let firstRequestFinished = await waitUntil {
-            prose.requestCount == 1 && textView.inlinePredictionType == .default
+            prose.typedRequestCount == 1 && textView.inlinePredictionType == .default
         }
         XCTAssertTrue(firstRequestFinished)
         XCTAssertNil(textView.flowProseSuggestion)
 
         textView.insertText("x", replacementRange: textView.selectedRange())
         try? await Task.sleep(nanoseconds: 150_000_000)
-        XCTAssertEqual(prose.requestCount, 1)
+        XCTAssertEqual(prose.typedRequestCount, 1)
         XCTAssertNil(textView.flowProseSuggestion)
         XCTAssertEqual(textView.inlinePredictionType, .default)
     }
@@ -422,7 +426,7 @@ final class ProseCompletionEditorTests: FlowEditorTestCase {
         XCTAssertTrue(rangesReady)
 
         textView.insertText(" ", replacementRange: textView.selectedRange())
-        let requestStarted = await waitUntil { prose.requestCount == 1 }
+        let requestStarted = await waitUntil { prose.typedRequestCount == 1 }
         XCTAssertTrue(requestStarted)
         window.makeFirstResponder(nil)
         window.makeFirstResponder(textView)
@@ -472,7 +476,7 @@ final class ProseCompletionEditorTests: FlowEditorTestCase {
             try? await Task.sleep(nanoseconds: 60_000_000)
             dismantleHostedTextView(window, scrollView: scrollView, coordinator: coordinator)
         }
-        XCTAssertEqual(prose.requestCount, 0)
+        XCTAssertEqual(prose.typedRequestCount, 0)
 
         let source = "Secret prefix `private token` Continue this"
         let box = EditorTextBox(source)
@@ -482,7 +486,9 @@ final class ProseCompletionEditorTests: FlowEditorTestCase {
         let rangesReady = await prepareProseCompletion(coordinator, textView: textView)
         XCTAssertTrue(rangesReady)
         textView.insertText(" ", replacementRange: textView.selectedRange())
-        let requestArrived = await waitUntil { prose.requestCount == 1 }
+        // The first request is the one for the text typed; one for the text after its completion
+        // may follow it.
+        let requestArrived = await waitUntil { prose.typedRequestCount >= 1 }
         XCTAssertTrue(requestArrived)
 
         guard let request = prose.requests.first else {
@@ -510,7 +516,7 @@ final class ProseCompletionEditorTests: FlowEditorTestCase {
         textView.insertText(" ", replacementRange: textView.selectedRange())
         try? await Task.sleep(nanoseconds: 80_000_000)
 
-        XCTAssertEqual(prose.requestCount, 0)
+        XCTAssertEqual(prose.typedRequestCount, 0)
         XCTAssertNil(textView.flowProseSuggestion)
         XCTAssertEqual(textView.inlinePredictionType, .no)
     }

@@ -6,7 +6,7 @@ import XCTest
 
 @MainActor
 final class FlowPresentationTests: FlowEditorTestCase {
-    func testPendingTappedTabRemainderWrapsWhenReleasedIntoANarrowViewport() async throws {
+    func testTappedTabRemainderStaysOnScreenAndWrapsWhenTheViewportNarrows() async throws {
         let source = "We can write"
         let box = EditorTextBox(source)
         let prose = FlowProseCompletionSpy(result: "clearly, with confidence.")
@@ -62,20 +62,21 @@ final class FlowPresentationTests: FlowEditorTestCase {
             windowNumber: window.windowNumber
         )))
         XCTAssertEqual(textView.string, "We can write clearly, ")
-        XCTAssertNil(textView.flowProseSuggestion)
-        let partialCheckStarted = await waitUntil { completions.count == 2 }
-        XCTAssertTrue(partialCheckStarted)
+        // The rest stays on screen at once, with no check between the two words.
+        XCTAssertEqual(textView.flowProseSuggestion?.continuation, "with confidence.")
+        XCTAssertEqual(completions.count, 1)
 
         window.setContentSize(NSSize(width: 150, height: 260))
         scrollView.frame = window.contentView!.bounds
         textView.frame = scrollView.bounds
         textView.refreshContentWidthLayout()
-        completions[1]([], englishOrthography())
+        await nextMainRunLoopTurn()
 
-        let remainderReturned = await waitUntil {
-            textView.flowProseSuggestion?.continuation == "with confidence."
-        }
-        XCTAssertTrue(remainderReturned)
+        XCTAssertEqual(
+            textView.flowProseSuggestion?.continuation,
+            "with confidence.",
+            "The rest wraps in the narrow column rather than going away"
+        )
         XCTAssertEqual(textView.inlinePredictionType, .no)
         XCTAssertEqual(textView.string, "We can write clearly, ")
         XCTAssertEqual(box.value, "We can write clearly, ")
@@ -103,7 +104,7 @@ final class FlowPresentationTests: FlowEditorTestCase {
 
         textView.insertText(" ", replacementRange: textView.selectedRange())
         let cleanGateReady = await waitUntil {
-            prose.requestCount == 1 && textView.inlinePredictionType == .default
+            prose.typedRequestCount == 1 && textView.inlinePredictionType == .default
         }
         XCTAssertTrue(cleanGateReady)
         let unchangedText = source + " "
@@ -170,6 +171,51 @@ final class FlowPresentationTests: FlowEditorTestCase {
         XCTAssertGreaterThan(textView.selectedRange().location, caret)
     }
 
+    func testACompletionInALongNoteIsLaidOutWhereItsTextWouldGoAtTheCostOfOneParagraph() async throws {
+        let paragraph = "Notes on the release plan keep growing as the team adds detail to every step"
+        let earlier = (0..<1_500).map { "\(paragraph) \($0)." }.joined(separator: "\n\n")
+        let source = earlier + "\n\nWe can write"
+        let box = EditorTextBox(source)
+        let coordinator = makeCoordinator(box)
+        let (window, scrollView, textView) = makeHostedTextView(coordinator: coordinator, text: source)
+        defer { dismantleHostedTextView(window, scrollView: scrollView, coordinator: coordinator) }
+        let caret = (source as NSString).length
+        textView.setSelectedRange(NSRange(location: caret, length: 0))
+        textView.scrollRangeToVisible(textView.selectedRange())
+        let continuation = " clearly, with a steady hand and room to spare for every reader of it"
+        let suggestion = EditorFlowProseSuggestion(
+            documentID: "note.md",
+            revision: coordinator.revision,
+            sourceUTF16Length: caret,
+            selectedRange: NSRange(location: caret, length: 0),
+            continuation: continuation
+        )
+
+        // Measuring it lays out its own paragraph, not the 1,500 above it, on every frame it draws.
+        let budget: Duration = ProcessInfo.processInfo.environment["CI"] == nil
+            ? .milliseconds(25)
+            : .milliseconds(100)
+        _ = textView.flowProseSuggestionBounds(suggestion)
+        let started = ContinuousClock.now
+        let bounds = try XCTUnwrap(textView.flowProseSuggestionBounds(suggestion))
+        XCTAssertLessThan(started.duration(to: .now), budget)
+
+        // Typed for real, the same text lands exactly where the completion was drawn.
+        textView.insertText(continuation, replacementRange: textView.selectedRange())
+        let layoutManager = try XCTUnwrap(textView.layoutManager)
+        let container = try XCTUnwrap(textView.textContainer)
+        let typed = NSRange(location: caret, length: (continuation as NSString).length)
+        layoutManager.ensureLayout(forCharacterRange: typed)
+        let glyphs = layoutManager.glyphRange(forCharacterRange: typed, actualCharacterRange: nil)
+        let real = layoutManager.boundingRect(forGlyphRange: glyphs, in: container)
+            .offsetBy(dx: textView.textContainerOrigin.x, dy: textView.textContainerOrigin.y)
+        XCTAssertGreaterThan(real.height, textView.font?.pointSize ?? 1, "The completion wraps onto a second line")
+        XCTAssertEqual(bounds.minX, real.minX, accuracy: 0.5)
+        XCTAssertEqual(bounds.minY, real.minY, accuracy: 0.5)
+        XCTAssertEqual(bounds.width, real.width, accuracy: 0.5)
+        XCTAssertEqual(bounds.height, real.height, accuracy: 0.5)
+    }
+
     func testLongCompletionWrapsInNarrowViewportWithoutStartingFailureCooldown() async throws {
         let source = "We can write"
         let box = EditorTextBox(source)
@@ -186,7 +232,7 @@ final class FlowPresentationTests: FlowEditorTestCase {
 
         textView.insertText(" ", replacementRange: textView.selectedRange())
         let firstAttemptFinished = await waitUntil {
-            prose.requestCount == 1 && textView.flowProseSuggestion != nil
+            prose.typedRequestCount == 1 && textView.flowProseSuggestion != nil
         }
         XCTAssertTrue(firstAttemptFinished)
         XCTAssertEqual(textView.flowProseSuggestion?.continuation, "extraordinarilylongword")
@@ -207,7 +253,7 @@ final class FlowPresentationTests: FlowEditorTestCase {
         textView.insertText("x", replacementRange: textView.selectedRange())
         // The spy counts a request when it starts, so wait for the suggestion as well.
         let secondAttemptFinished = await waitUntil {
-            prose.requestCount == 2 && textView.flowProseSuggestion != nil
+            prose.typedRequestCount == 2 && textView.flowProseSuggestion != nil
         }
         XCTAssertTrue(secondAttemptFinished)
     }
@@ -223,7 +269,7 @@ final class FlowPresentationTests: FlowEditorTestCase {
         XCTAssertTrue(rangesReady)
 
         textView.insertText(" ", replacementRange: textView.selectedRange())
-        let requestArrived = await waitUntil { prose.requestCount == 1 }
+        let requestArrived = await waitUntil { prose.typedRequestCount == 1 }
         XCTAssertTrue(requestArrived)
         guard let context = prose.requests.first?.context else {
             return XCTFail("Expected a prose-completion request")
@@ -271,7 +317,7 @@ final class FlowPresentationTests: FlowEditorTestCase {
 
             textView.insertText(testCase.inserted, replacementRange: textView.selectedRange())
             let requestFinished = await waitUntil {
-                prose.requestCount == 1
+                prose.typedRequestCount == 1
                     && textView.inlinePredictionType == .default
                     && textView.flowProseSuggestion == nil
             }
@@ -626,6 +672,8 @@ final class FlowPresentationTests: FlowEditorTestCase {
         let box = EditorTextBox(source)
         let requestBox = FlowCheckingRequestBox()
         let checkerRequested = expectation(description: "Native checker requested")
+        // The sentence is checked again once the writer pauses after the edit the test makes.
+        checkerRequested.assertForOverFulfill = false
         requestBox.onRequest = { checkerRequested.fulfill() }
         let coordinator = MarkdownTextEditor.Coordinator(
             text: Binding(get: { box.value }, set: { box.value = $0 }),

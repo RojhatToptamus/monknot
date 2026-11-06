@@ -9041,8 +9041,13 @@
         target.at = pending.at + pending.text.length;
         target.v = version;
         target.text = pending.remainder;
+        // The rest of a completion being typed out was on screen already: it stays as it was,
+        // with no fade, and Tab takes it at once, as in Source.
+        const wasRendered = target.rendered;
         target.rendered = false;
-        presented(target, drawGhost(target));
+        const drawn = drawGhost(target);
+        if (drawn && target.element) target.element.classList.add("mk-flow-carried");
+        if (presented(target, drawn) && wasRendered) target.rendered = true;
         return;
       }
       if (pending && pending.kind === "review" && review && review.serial === pending.serial

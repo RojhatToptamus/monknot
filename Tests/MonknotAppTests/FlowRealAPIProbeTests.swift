@@ -145,6 +145,86 @@ final class FlowRealAPIProbeTests: XCTestCase {
         XCTAssertGreaterThan(orthographyResponseCount, 0, "NSSpellChecker returned no orthography for the fixed corpus")
     }
 
+    func testOptInFoundationModelsCompletionsAnswerWithinOneRequestAndComeBackFromTheCache() async throws {
+        guard ProcessInfo.processInfo.environment["MONKNOT_RUN_FOUNDATION_MODELS"] == "1" else {
+            throw XCTSkip("Set MONKNOT_RUN_FOUNDATION_MODELS=1 on a supported Mac to run the real model probe.")
+        }
+        let locale = Locale(identifier: "en_US")
+        let service = FlowProseCompletionService.system
+        guard service.isAvailable(for: locale) else {
+            throw XCTSkip("Foundation Models is not available for en_US.")
+        }
+        let contexts = [
+            "The release notes are ready, so the support team can",
+            "We moved the meeting to Thursday because most of the designers",
+            "After the migration finished, the database was faster and the",
+            "She opened the window, looked at the rain, and decided to",
+            "Our onboarding guide explains how new contributors should",
+        ]
+        var answered = 0
+        for context in contexts {
+            let request = try XCTUnwrap(FlowProseCompletionRequest(context: context, locale: locale))
+            let started = ContinuousClock.now
+            let outcome = await service.completion(for: request)
+            let elapsed = elapsedMilliseconds(started.duration(to: .now))
+            XCTAssertLessThan(elapsed, 3_500, "A completion stays within its deadline")
+            if case .success = outcome { answered += 1 }
+
+            // The same text again: answered from the cache, without the model.
+            let cachedStarted = ContinuousClock.now
+            let cached = service.cachedCompletion(for: request)
+            let cachedElapsed = elapsedMilliseconds(cachedStarted.duration(to: .now))
+            switch outcome {
+            case let .success(continuation):
+                XCTAssertEqual(cached, .completion(continuation: continuation, continuesTypedText: false))
+            case .validationRejected:
+                XCTAssertEqual(cached, .nothing)
+            case .unavailable, .failed, .timedOut:
+                XCTAssertNil(cached)
+            }
+            XCTAssertLessThan(cachedElapsed, 5)
+            print(
+                "FLOW_REAL_COMPLETION context=\(String(reflecting: context)) "
+                    + "outcome=\(label(for: outcome)) elapsedMs=\(String(format: "%.1f", elapsed)) "
+                    + "cacheMs=\(String(format: "%.3f", cachedElapsed)) "
+                    + "completion=\(String(reflecting: { if case let .success(value) = outcome { return value }; return "" }()))"
+            )
+        }
+        XCTAssertGreaterThan(answered, 0, "The model gave no usable completion")
+    }
+
+    func testOptInFoundationModelsCancelledCompletionIsNotCachedAndFreesTheModel() async throws {
+        guard ProcessInfo.processInfo.environment["MONKNOT_RUN_FOUNDATION_MODELS"] == "1" else {
+            throw XCTSkip("Set MONKNOT_RUN_FOUNDATION_MODELS=1 on a supported Mac to run the real model probe.")
+        }
+        let locale = Locale(identifier: "en_US")
+        let service = FlowProseCompletionService.system
+        guard service.isAvailable(for: locale) else {
+            throw XCTSkip("Foundation Models is not available for en_US.")
+        }
+        let request = try XCTUnwrap(FlowProseCompletionRequest(
+            context: "The garden was quiet in the early morning, and the old gardener",
+            locale: locale
+        ))
+        let task = Task { await service.completion(for: request) }
+        try await Task.sleep(nanoseconds: 60_000_000)
+        task.cancel()
+        let cancelledOutcome = await task.value
+        XCTAssertNotEqual(cancelledOutcome, .timedOut)
+        XCTAssertNil(service.cachedCompletion(for: request), "A cut-off answer is never remembered")
+
+        let next = try XCTUnwrap(FlowProseCompletionRequest(
+            context: "The train left the station on time, and every passenger",
+            locale: locale
+        ))
+        let started = ContinuousClock.now
+        let outcome = await service.completion(for: next)
+        let elapsed = elapsedMilliseconds(started.duration(to: .now))
+        XCTAssertNotEqual(outcome, .unavailable, "The cancelled request no longer holds the model")
+        XCTAssertLessThan(elapsed, 3_500)
+        print("FLOW_REAL_COMPLETION_AFTER_CANCEL outcome=\(label(for: outcome)) elapsedMs=\(String(format: "%.1f", elapsed))")
+    }
+
     private func label(for outcome: FlowModelOutcome) -> String {
         switch outcome {
         case .success:
