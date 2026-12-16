@@ -442,6 +442,9 @@ code {
   color: var(--code-fg);
   font-family: var(--code-font);
   font-size: 0.875em;
+  /* Code that wraps keeps its padding and its corners on every line. */
+  -webkit-box-decoration-break: clone;
+  box-decoration-break: clone;
 }
 
 pre {

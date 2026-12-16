@@ -577,6 +577,8 @@
 .mk-floating {
   position: absolute;
   box-sizing: border-box;
+  /* A surface wider than a narrow page would make the page scroll sideways, even while hidden. */
+  max-width: calc(100vw - 16px);
   border-radius: calc(12px * var(--mk-z));
   background: var(--mk-floating);
   box-shadow: inset 0 0 0 1px var(--mk-ring), var(--mk-shadow);

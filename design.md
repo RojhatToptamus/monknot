@@ -830,7 +830,7 @@ neither changes the control or glyph-column geometry.
 
 ### 8.7 The set
 
-`sidebar.left` · `arrow.left` / `arrow.right` (back and forward) · `chevron.right` / `chevron.down`
+`sidebar.left` (the workspace sidebar, and nothing else) · `rectangle.grid.1x2` (the PDF navigator) · `arrow.left` / `arrow.right` (back and forward) · `chevron.right` / `chevron.down`
 (disclosure) · `text.alignleft` (source) · `eye` (preview) · `sidebar.right` · `folder` (a workspace)
 · `terminal` · `arrow.up.left.and.arrow.down.right` (terminal fullscreen) · `xmark` · `plus` ·
 `square.and.pencil` (New Markdown, New File) · `character.cursor.ibeam` (Rename, Preview's Edit
@@ -1061,7 +1061,7 @@ never appear or disappear between file kinds — the toolbar must not reflow.
 switching view mode never moves the document. Preview formats from surfaces that float over the text
 it acts on (§10.10); Source formats from the keyboard (⌘B ⌘I ⌘E ⌘K ⇧⌘7 ⇧⌘8). The word count sits in
 the editor's bottom-trailing corner: 12 `ink3`, tabular digits, on a `surface` capsule, inset 14 × 10;
-its help text gives lines and words.
+its help text gives lines and words. An empty note shows none.
 
 ### 10.3 Tab strip — hug, cap, scroll
 
@@ -1486,7 +1486,8 @@ AVKit's control bar, 360 × 48 with radius 8.
 Nothing plays on its own. Space plays and pauses while the player has focus. The player belongs to
 the visible tab: switching or closing the tab, or closing the window, stops playback and releases
 the file. A file that is missing or cannot be played shows the empty-state layout (§5.7) with a
-warning glyph, the way a damaged PDF or image does. AVI and other containers AVFoundation does not
+warning glyph, the way a damaged PDF or image does, with the buttons of a file that opens elsewhere
+(Open in its app, Reveal in Finder) and no bar above it, since nothing in a bar works on it. AVI and other containers AVFoundation does not
 reliably play are not listed.
 
 ### 10.9a HTML pages

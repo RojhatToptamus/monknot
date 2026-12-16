@@ -804,8 +804,11 @@ private final class NotebookMarkdownCache {
 
 /// A file Monknot lists but does not show (an archive, an Office document, a binary file), or one
 /// whose bytes could not be read as text: it opens in the app macOS uses for it.
-private struct UnsupportedDocumentView: View {
+struct UnsupportedDocumentView: View {
     let document: WorkspaceDocument
+    /// The file's name and "can't show" unless the caller says what went wrong.
+    var systemImage = "doc"
+    var title: String?
     var detail = "Monknot can't show this kind of file."
     let theme: AppTheme
     let zoomScale: Double
@@ -826,8 +829,8 @@ private struct UnsupportedDocumentView: View {
 
     var body: some View {
         MonknotEmptyState(
-            systemImage: "doc",
-            title: document.displayName,
+            systemImage: systemImage,
+            title: title ?? document.displayName,
             detail: detail,
             theme: theme,
             zoomScale: zoomScale

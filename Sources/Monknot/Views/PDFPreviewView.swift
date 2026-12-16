@@ -59,33 +59,36 @@ struct PDFPreviewView: View {
 
     var body: some View {
         VStack(spacing: 0) {
-            PDFAnnotationToolbar(
-                isImage: isImage,
-                isMarkupSupported: loadState.isMarkupSupported,
-                interactionMode: $interactionMode,
-                selectedColor: $selectedColor,
-                strokeWidth: $strokeWidth,
-                saveState: saveState,
-                canUndo: canUndo,
-                canRedo: canRedo,
-                isDocumentAvailable: loadState.isLoaded,
-                theme: theme,
-                zoomScale: zoomScale,
-                runMarkup: runMarkup(_:),
-                undo: runUndo,
-                redo: runRedo,
-                pageStatus: pageStatus,
-                zoomStatus: zoomStatus,
-                runZoom: runZoom(_:),
-                pageAppearance: $pageAppearance,
-                previewedPageAppearance: $previewedPageAppearance,
-                saveDocument: saveDocument,
-                isNavigatorPresented: isNavigatorPresented,
-                toggleNavigator: toggleNavigator,
-                selectedFreeTextFormatting: selectedFreeTextFormatting,
-                addFreeText: addFreeTextBox,
-                updateFreeTextFormatting: updateFreeTextFormatting(_:)
-            )
+            // Nothing in the bar works on a file that did not open.
+            if loadState != .failed {
+                PDFAnnotationToolbar(
+                    isImage: isImage,
+                    isMarkupSupported: loadState.isMarkupSupported,
+                    interactionMode: $interactionMode,
+                    selectedColor: $selectedColor,
+                    strokeWidth: $strokeWidth,
+                    saveState: saveState,
+                    canUndo: canUndo,
+                    canRedo: canRedo,
+                    isDocumentAvailable: loadState.isLoaded,
+                    theme: theme,
+                    zoomScale: zoomScale,
+                    runMarkup: runMarkup(_:),
+                    undo: runUndo,
+                    redo: runRedo,
+                    pageStatus: pageStatus,
+                    zoomStatus: zoomStatus,
+                    runZoom: runZoom(_:),
+                    pageAppearance: $pageAppearance,
+                    previewedPageAppearance: $previewedPageAppearance,
+                    saveDocument: saveDocument,
+                    isNavigatorPresented: isNavigatorPresented,
+                    toggleNavigator: toggleNavigator,
+                    selectedFreeTextFormatting: selectedFreeTextFormatting,
+                    addFreeText: addFreeTextBox,
+                    updateFreeTextFormatting: updateFreeTextFormatting(_:)
+                )
+            }
 
             ZStack {
                 PDFKitPreviewRepresentable(
@@ -141,6 +144,7 @@ struct PDFPreviewView: View {
             }
         }
         .background(theme.surfaceColor)
+        .focusedSceneValue(\.monknotPDFNavigatorIsPresented, isNavigatorPresented)
         .onChange(of: document.id) { _, _ in
             loadState = .loading
             markupHint = nil
@@ -279,15 +283,14 @@ struct PDFPreviewView: View {
         case .loaded:
             EmptyView()
         case .failed:
-            MonknotEmptyState(
+            UnsupportedDocumentView(
+                document: document,
                 systemImage: "exclamationmark.triangle",
                 title: isImage ? "Unable to open image" : "Unable to open PDF",
                 detail: "The file may be damaged, incomplete, or unavailable.",
                 theme: theme,
                 zoomScale: zoomScale
-            ) {
-                EmptyView()
-            }
+            )
         }
     }
 
@@ -879,7 +882,7 @@ private struct PDFAnnotationToolbar: View {
     private var navigatorButton: some View {
         // A panel toggle: the open navigator shows its own state, so the button never lights up.
         MonknotIconButton(
-            systemImage: "sidebar.left",
+            systemImage: MonknotWorkspaceIcons.pdfNavigator,
             label: isNavigatorPresented ? "Hide PDF Navigator" : "Show PDF Navigator",
             theme: theme,
             zoomScale: zoomScale,

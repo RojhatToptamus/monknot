@@ -83,15 +83,14 @@ struct MediaPlayerView: View {
         case .ready:
             EmptyView()
         case .failed:
-            MonknotEmptyState(
+            UnsupportedDocumentView(
+                document: document,
                 systemImage: "exclamationmark.triangle",
                 title: isVideo ? "Unable to play video" : "Unable to play audio",
                 detail: "The file may be damaged, incomplete, unavailable, or in a format macOS can't play.",
                 theme: theme,
                 zoomScale: zoomScale
-            ) {
-                EmptyView()
-            }
+            )
         }
     }
 

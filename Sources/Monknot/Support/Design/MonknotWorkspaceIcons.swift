@@ -32,5 +32,7 @@ enum MonknotWorkspaceIcons {
     static let settings = "gearshape"
     static let terminal = "terminal"
     static let sidebarLeft = "sidebar.left"
+    /// A PDF's pages and headings beside it: pages in a column, never the workspace sidebar's glyph.
+    static let pdfNavigator = "rectangle.grid.1x2"
     static let sidebarRight = "sidebar.right"
 }
