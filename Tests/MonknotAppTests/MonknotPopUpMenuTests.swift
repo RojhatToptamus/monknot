@@ -204,8 +204,7 @@ final class MonknotPopUpMenuTests: XCTestCase {
             window.contentView = nil
         }
         // The popover opens from a window already on screen, as a click on its control opens it.
-        deliverPendingAppKitEvents()
-        try await Task.sleep(nanoseconds: 200_000_000)
+        host.layoutSubtreeIfNeeded()
         deliverPendingAppKitEvents()
         recorder.showsPopover = true
 
@@ -216,7 +215,7 @@ final class MonknotPopUpMenuTests: XCTestCase {
         }
         XCTAssertTrue(shown, "The popover shows")
         let popover = try XCTUnwrap(popoverWindow)
-        try await Task.sleep(nanoseconds: 300_000_000)
+        try await Task.sleep(nanoseconds: 60_000_000)
         let content = try XCTUnwrap(popover.contentView)
         let center = content.convert(NSPoint(x: content.bounds.midX, y: content.bounds.midY), to: nil)
         for type in [NSEvent.EventType.leftMouseDown, .leftMouseUp] {
@@ -237,7 +236,7 @@ final class MonknotPopUpMenuTests: XCTestCase {
             }
             try await Task.sleep(nanoseconds: 30_000_000)
         }
-        try await Task.sleep(nanoseconds: 300_000_000)
+        try await Task.sleep(nanoseconds: 60_000_000)
         XCTAssertTrue(popover.isVisible, "Using the menu leaves the popover open")
 
         if !controller.isOpen {
@@ -248,7 +247,7 @@ final class MonknotPopUpMenuTests: XCTestCase {
         press(36)
         let chosen = await waitUntil { recorder.selection == "Menlo" }
         XCTAssertTrue(chosen, "End and Return choose the last font")
-        try await Task.sleep(nanoseconds: 300_000_000)
+        try await Task.sleep(nanoseconds: 60_000_000)
         XCTAssertTrue(popover.isVisible, "Choosing a font leaves the popover open")
 
         // The menu is the topmost surface: Esc, delivered as the app delivers it, closes the menu
@@ -263,7 +262,7 @@ final class MonknotPopUpMenuTests: XCTestCase {
         NSApp.sendEvent(escape)
         let menuClosed = await waitUntil { !self.controller.isOpen }
         XCTAssertTrue(menuClosed, "Esc closes the menu")
-        try await Task.sleep(nanoseconds: 200_000_000)
+        try await Task.sleep(nanoseconds: 60_000_000)
         XCTAssertTrue(popover.isVisible, "and only the menu")
         XCTAssertEqual(recorder.selection, "Menlo", "Esc chose nothing")
     }

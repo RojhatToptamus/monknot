@@ -38,12 +38,11 @@ final class SidebarDocumentFocusTests: FileOperationsTestCase {
             let recorded = await waitUntil(timeout: 3) { store.recentDocuments().contains { $0.documentID == id } }
             XCTAssertTrue(recorded)
         }
-        try await Task.sleep(nanoseconds: 300_000_000)
         let tree = try XCTUnwrap(h.treeFrameInWindow())
         await h.click(at: NSPoint(x: tree.midX, y: tree.minY - 16))
-        try await Task.sleep(nanoseconds: 400_000_000)
+        let listed = await waitUntil { h.recentsRowPoints().count == 2 }
+        XCTAssertTrue(listed, "Recents lists both notes")
         let rows = h.recentsRowPoints()
-        XCTAssertEqual(rows.count, 2, "Recents lists both notes")
 
         XCTAssertTrue(h.window.makeFirstResponder(nil))
         await h.click(at: try XCTUnwrap(rows.last))

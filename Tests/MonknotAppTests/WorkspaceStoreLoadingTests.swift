@@ -211,7 +211,8 @@ final class WorkspaceStoreLoadingTests: WorkspaceStoreConflictTestCase {
         // The size check fails while the file is being selected, before Recents is scheduled.
         XCTAssertTrue(store.selectDocument(id: hugeURL.standardizedFileURL.path))
         _ = await waitUntil { store.documentLoadFailure != nil }
-        try await Task.sleep(nanoseconds: 700_000_000)
+        // Recents is written 350 ms after a file opens.
+        try await Task.sleep(nanoseconds: 450_000_000)
         XCTAssertFalse(store.recentDocuments().contains { $0.documentID == hugeURL.standardizedFileURL.path })
 
         XCTAssertTrue(store.selectDocument(id: smallURL.standardizedFileURL.path))

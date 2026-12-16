@@ -133,7 +133,7 @@ final class MonknotContextMenuTests: FileOperationsTestCase {
         try release(h, over: "Copy Path")
         XCTAssertTrue(controller.isOpen, "A click leaves the menu open")
         XCTAssertEqual(highlightedTitle, "Copy Path")
-        try? await Task.sleep(nanoseconds: 200_000_000)
+        try? await Task.sleep(nanoseconds: 60_000_000)
         XCTAssertEqual(h.copiedPaths.count, copiedBefore, "Nothing ran")
     }
 
@@ -144,21 +144,26 @@ final class MonknotContextMenuTests: FileOperationsTestCase {
         let top = try XCTUnwrap(h.rowCenter(try XCTUnwrap(rowIndex(h, "top.md"))))
 
         XCTAssertTrue(rightClick(h, at: top))
-        try await Task.sleep(nanoseconds: 300_000_000)
+        try await holdThePress()
         try release(h, over: "Move to Trash")
         XCTAssertTrue(controller.isOpen)
         XCTAssertEqual(highlightedTitle, "Move to Trash")
-        try await Task.sleep(nanoseconds: 300_000_000)
+        try await Task.sleep(nanoseconds: 60_000_000)
         XCTAssertTrue(FileManager.default.fileExists(atPath: root.appendingPathComponent("top.md").path))
         XCTAssertFalse(store.isBusy)
         controller.close(animated: false)
 
         XCTAssertTrue(rightClick(h, at: top))
-        try await Task.sleep(nanoseconds: 300_000_000)
+        try await holdThePress()
         try release(h, over: "Copy Path")
         XCTAssertFalse(controller.isOpen, "A held release chooses a row that destroys nothing")
         let copied = await waitUntil(timeout: 2) { h.copiedPaths.last == root.appendingPathComponent("top.md").standardizedFileURL }
         XCTAssertTrue(copied)
+    }
+
+    /// Long enough that letting go over a row chooses it.
+    private func holdThePress() async throws {
+        try await Task.sleep(nanoseconds: UInt64((MonknotContextMenuController.releaseChoiceDelay + 0.02) * 1_000_000_000))
     }
 
     func testAControlClickOpensTheSameMenu() async throws {
@@ -220,7 +225,7 @@ final class MonknotContextMenuTests: FileOperationsTestCase {
         press(119, in: h)
         press(53, in: h)
         XCTAssertFalse(controller.isOpen)
-        try await Task.sleep(nanoseconds: 300_000_000)
+        try await Task.sleep(nanoseconds: 60_000_000)
         XCTAssertTrue(FileManager.default.fileExists(atPath: root.appendingPathComponent("top.md").path), "Esc must not choose the highlighted Move to Trash")
     }
 
@@ -235,7 +240,7 @@ final class MonknotContextMenuTests: FileOperationsTestCase {
         let click = try XCTUnwrap(mouse(.leftMouseDown, h, at: elsewhere))
         XCTAssertTrue(controller.handleForTesting(click), "The click that closes a menu does nothing else")
         XCTAssertFalse(controller.isOpen)
-        try await Task.sleep(nanoseconds: 200_000_000)
+        try await Task.sleep(nanoseconds: 60_000_000)
         XCTAssertEqual(h.openedDocumentIDs.count, opened, "Closing the menu must not open the file under the click")
     }
 

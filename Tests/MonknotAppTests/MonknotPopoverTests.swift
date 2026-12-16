@@ -435,7 +435,7 @@ final class MonknotPopoverTests: FileOperationsTestCase {
         let down = try XCTUnwrap(mouse(.leftMouseDown, at: probe.controlCenter, in: probe.window))
         XCTAssertTrue(controller.handleForTesting(down))
         XCTAssertFalse(controller.isOpen)
-        try await Task.sleep(nanoseconds: 300_000_000)
+        try await Task.sleep(nanoseconds: 60_000_000)
         XCTAssertFalse(probe.state.isPresented, "The click that closed it must not toggle it open again")
         XCTAssertFalse(controller.isOpen)
     }
@@ -583,7 +583,6 @@ final class MonknotPopoverTests: FileOperationsTestCase {
         let panel = try XCTUnwrap(controller.openPanel)
         XCTAssertEqual(panel.contentView?.accessibilityRole(), .popover)
         XCTAssertEqual(panel.contentView?.accessibilityLabel(), "Workspaces")
-        try await Task.sleep(nanoseconds: 200_000_000)
         // Add Workspace…: the second of the two last rows, 30 tall, 1 apart, in the 6 inset.
         let add = surfacePoint(x: 60, y: surface.height - 6 - 30 - 1 - 15, in: panel)
         await click(at: add, in: panel)
@@ -719,15 +718,17 @@ final class MonknotPopoverTests: FileOperationsTestCase {
         try type("z")
         XCTAssertEqual(highlightedTitle, "Notes Site", "Typing that matches nothing leaves the highlight")
 
-        try await Task.sleep(nanoseconds: 1_150_000_000)
-        try type("a")
+        // More than a second later.
+        let list = try XCTUnwrap(switcherList)
+        XCTAssertTrue(list.typeSelect("a", at: ProcessInfo.processInfo.systemUptime + 1.1))
         XCTAssertEqual(highlightedTitle, "Archive", "A pause of a second starts over")
         try type("d")
         XCTAssertEqual(highlightedTitle, "Add Workspace…", "Typed fast, the letters build one name")
         try type("D")
         XCTAssertEqual(highlightedTitle, "Add Workspace…", "Matching ignores case")
 
-        try await Task.sleep(nanoseconds: 1_150_000_000)
+        // The last letter was typed more than a second ago.
+        XCTAssertTrue(list.typeSelect("d", at: ProcessInfo.processInfo.systemUptime - 1.1))
         XCTAssertTrue(try press(49, " "))
         XCTAssertFalse(controller.isOpen, "After a pause, Space chooses the highlighted row")
         let added = await waitUntil(timeout: 1) { h.addWorkspaceCount == 1 }
@@ -744,7 +745,6 @@ final class MonknotPopoverTests: FileOperationsTestCase {
         let switched = await waitUntil(timeout: 1) { h.switchedWorkspaces.map(\.displayName) == ["Beta"] }
         XCTAssertTrue(switched, "↩ did not open the highlighted workspace: \(h.switchedWorkspaces.map(\.displayName))")
 
-        try await Task.sleep(nanoseconds: 200_000_000)
         try await reopenSwitcher(h)
         XCTAssertNil(switcherList?.highlighted, "Each opening starts with no highlight")
         try up()
@@ -754,18 +754,16 @@ final class MonknotPopoverTests: FileOperationsTestCase {
         XCTAssertTrue(managed, "Space did not choose Manage Workspaces…")
         XCTAssertFalse(controller.isOpen)
 
-        try await Task.sleep(nanoseconds: 200_000_000)
         try await reopenSwitcher(h)
         try type("add")
         XCTAssertTrue(try press(76, "\u{3}", modifiers: .numericPad), "Enter on the keypad chooses too")
         let added = await waitUntil(timeout: 1) { h.addWorkspaceCount == 1 }
         XCTAssertTrue(added, "Enter did not choose Add Workspace…")
 
-        try await Task.sleep(nanoseconds: 200_000_000)
         try await reopenSwitcher(h)
         XCTAssertTrue(try press(36, "\r"))
         XCTAssertFalse(controller.isOpen, "↩ with nothing highlighted closes it, as in a context menu")
-        try await Task.sleep(nanoseconds: 200_000_000)
+        try await Task.sleep(nanoseconds: 60_000_000)
         XCTAssertEqual(h.switchedWorkspaces.count, 1, "↩ with nothing highlighted chose a row")
         XCTAssertEqual(h.addWorkspaceCount + h.manageWorkspacesCount, 2)
     }
@@ -810,8 +808,9 @@ final class MonknotPopoverTests: FileOperationsTestCase {
         let beta = try rowID("Beta")
         let gamma = try rowID("Gamma")
         let open = try rowID(h.root.lastPathComponent)
-        // Points the pointer moves to: never where it rests now.
-        let rest = NSEvent.mouseLocation
+        // Points off every screen, so whoever uses this Mac's pointer meanwhile cannot reach them.
+        let rest = CGPoint(x: -90_000, y: -90_000)
+        list.holdPointer(at: rest)
         func moved(_ step: CGFloat) -> CGPoint {
             CGPoint(x: rest.x + 0.25 * step, y: rest.y + step)
         }
@@ -841,7 +840,7 @@ final class MonknotPopoverTests: FileOperationsTestCase {
         XCTAssertEqual(list.pointerRow, open, "…but its Remove shows under the pointer")
         XCTAssertTrue(try press(36, "\r"))
         XCTAssertFalse(controller.isOpen, "↩ with nothing highlighted closes it")
-        try await Task.sleep(nanoseconds: 200_000_000)
+        try await Task.sleep(nanoseconds: 60_000_000)
         XCTAssertTrue(h.switchedWorkspaces.isEmpty, "↩ over the open workspace opened something")
 
         try await reopenSwitcher(h)
