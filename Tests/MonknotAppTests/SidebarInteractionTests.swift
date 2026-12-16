@@ -403,7 +403,6 @@ final class SidebarInteractionTests: WorkspaceStoreTestCase {
         let defaultsSuiteName = "Monknot.SidebarDrag.\(UUID().uuidString)"
         let defaults = UserDefaults(suiteName: defaultsSuiteName)!
         let newItemRequest = NewItemRequestBox()
-        let openLog = OpenedDocumentLog()
         let library = WorkspaceLibraryStore(userDefaults: defaults)
         let search = WorkspaceSearchState()
         let view = SidebarFixtureRoot(requests: newItemRequest) { newItemRequest in
@@ -420,10 +419,7 @@ final class SidebarInteractionTests: WorkspaceStoreTestCase {
                 manageWorkspaces: {},
                 newMarkdown: {},
                 exportPDF: { _ in },
-                openDocument: { id, focus in
-                    openLog.entries.append((id, focus))
-                    _ = store.selectDocument(id: id)
-                },
+                openDocument: { id, _ in _ = store.selectDocument(id: id) },
                 openWorkspaceSearchResult: { _ in },
                 showWorkspaceSearch: {},
                 dismissWorkspaceSearch: {},
@@ -459,7 +455,6 @@ final class SidebarInteractionTests: WorkspaceStoreTestCase {
             store: store,
             workspaceURL: root,
             newItemRequest: newItemRequest,
-            openLog: openLog,
             defaultsSuiteName: defaultsSuiteName
         )
         var lastFrame = NSRect.null
@@ -476,12 +471,6 @@ final class SidebarInteractionTests: WorkspaceStoreTestCase {
 @MainActor
 private final class NewItemRequestBox: ObservableObject {
     @Published var value: SidebarNewItemRequest?
-}
-
-/// The documents the sidebar opened, with where it asked keyboard focus to go.
-@MainActor
-private final class OpenedDocumentLog {
-    var entries: [(id: String, focus: SidebarDocumentOpenFocus)] = []
 }
 
 /// Hosts the sidebar with its New File and New Folder request bound to `requests`.
@@ -502,12 +491,7 @@ private struct SidebarFixture {
     let store: WorkspaceStore
     let workspaceURL: URL
     let newItemRequest: NewItemRequestBox
-    let openLog: OpenedDocumentLog
     let defaultsSuiteName: String
-
-    var openedDocuments: [(id: String, focus: SidebarDocumentOpenFocus)] {
-        openLog.entries
-    }
 
     func close() {
         if let sheet = window.attachedSheet {

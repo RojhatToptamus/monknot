@@ -30,13 +30,6 @@ class WorkspaceStoreConflictTestCase: WorkspaceStoreTestCase {
         }
         return (store, sourceURL)
     }
-
-    func waitForSave(_ store: WorkspaceStore) async -> Bool {
-        let didStart = await waitUntil { store.isSaving }
-        guard didStart else { return false }
-        return await waitUntil { !store.isSaving }
-    }
-
 }
 
 final class BlockingWorkspaceScanner: WorkspaceDocumentScanning, @unchecked Sendable {

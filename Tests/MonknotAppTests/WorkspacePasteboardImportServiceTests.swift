@@ -46,8 +46,8 @@ final class WorkspacePasteboardImportServiceTests: XCTestCase {
         for (address, type, title, source) in [
             ("https://example.com/research/important-finding?utm_source=test#section", NSPasteboard.PasteboardType.string,
              "Important Finding", "https://example.com/research/important-finding?utm_source=test"),
-            ("https://docs.example.dev/guides/custom_provider_setup", .URL,
-             "Custom Provider Setup", "https://docs.example.dev/guides/custom_provider_setup"),
+            ("https://docs.example.dev/guides/rain_gauge_setup", .URL,
+             "Rain Gauge Setup", "https://docs.example.dev/guides/rain_gauge_setup"),
         ] {
             let pasteboard = NSPasteboard(name: NSPasteboard.Name("monknot-url-capture-\(UUID().uuidString)"))
             defer { pasteboard.releaseGlobally() }

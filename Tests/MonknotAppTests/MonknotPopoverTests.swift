@@ -983,7 +983,7 @@ final class MonknotPopoverTests: FileOperationsTestCase {
         try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
         MonknotPopoverController.fullKeyboardAccessOverride = false
         defer { MonknotPopoverController.fullKeyboardAccessOverride = nil }
-        let names = ["Design Notes", "Field Research", "Monknot Site", "Reading", "Recipes", "Taxes 2026", "Thesis", "Travel", "Website"]
+        let names = ["Design Notes", "Field Research", "Monknot Site", "Reading", "Recipes", "Orchard 2026", "Lantern Guide", "Travel", "Website"]
         for (themeName, theme) in [("light", AppTheme.defaultLight), ("dark", AppTheme.defaultDark)] {
             let root = try makeRoot()
             try write("# a\n", "a.md", in: root)
@@ -1012,77 +1012,6 @@ final class MonknotPopoverTests: FileOperationsTestCase {
             try capture(h.window, controller.openPanel, name: "switcher-keys-scrolled-\(themeName)", into: directory)
             controller.close(animated: false)
             h.close()
-        }
-    }
-
-    @MainActor
-    final class StageState: ObservableObject {
-        @Published var showsStrokeWidth = false
-        @Published var showsTextStyle = false
-        @Published var strokeWidth: Double = 3
-    }
-
-    /// A PDF bar's style controls on the card's surface: the Draw style pop-up with Stroke Width, and
-    /// Text Style, each opening its real popover.
-    private struct PDFPopoverStage: View {
-        @ObservedObject var state: StageState
-        let theme: AppTheme
-        let zoomScale: Double
-
-        var body: some View {
-            VStack(spacing: 0) {
-                MonknotBar(theme: theme, zoomScale: zoomScale) {
-                    MonknotIconButton(systemImage: "pencil.tip", label: "Draw", theme: theme, zoomScale: zoomScale) {}
-                    MonknotBarGroupGap(theme: theme, zoomScale: zoomScale)
-                    MonknotPopUpButton(
-                        label: "Annotation Style",
-                        selection: .constant("red"),
-                        items: [MonknotPopUpItem(id: "red", title: "Red")],
-                        theme: theme,
-                        zoomScale: zoomScale,
-                        leadingPaddingBase: 8,
-                        isOpen: state.showsStrokeWidth
-                    ) { _ in
-                        Circle()
-                            .fill(Color(nsColor: .systemRed))
-                            .frame(
-                                width: MonknotMetrics.interfaceGlyph(14, theme: theme, zoomScale: zoomScale),
-                                height: MonknotMetrics.interfaceGlyph(14, theme: theme, zoomScale: zoomScale)
-                            )
-                    }
-                    .monknotPopover(isPresented: $state.showsStrokeWidth, label: "Stroke Width", theme: theme, zoomScale: zoomScale) {
-                        PDFStrokeWidthPopover(strokeWidth: $state.strokeWidth, theme: theme, zoomScale: zoomScale)
-                    }
-                    MonknotBarGroupGap(theme: theme, zoomScale: zoomScale)
-                    MonknotIconButton(
-                        systemImage: "textformat",
-                        label: "Text Style",
-                        theme: theme,
-                        zoomScale: zoomScale,
-                        isOpen: state.showsTextStyle
-                    ) {}
-                    .monknotPopover(isPresented: $state.showsTextStyle, label: "Text Style", theme: theme, zoomScale: zoomScale) {
-                        PDFFreeTextFormattingPopover(
-                            formatting: PDFFreeTextFormatting(
-                                fontFamily: "Helvetica Neue",
-                                fontSize: 12,
-                                fontColor: .systemBlue,
-                                isBold: true,
-                                isItalic: false,
-                                alignment: .left
-                            ),
-                            fontFamilies: ["Helvetica Neue", "Menlo", "New York"],
-                            theme: theme,
-                            zoomScale: zoomScale,
-                            update: { _ in }
-                        )
-                    }
-                    Spacer(minLength: 0)
-                }
-                theme.controlTrackFillColor
-            }
-            .background(theme.surfaceColor)
-            .environment(\.colorScheme, theme.isDark ? .dark : .light)
         }
     }
 
