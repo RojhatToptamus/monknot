@@ -137,7 +137,7 @@ struct HorizontalTabFrameReader: View {
 /// so a vertical notch over the strip moves it sideways, as in Safari and Xcode. Trackpad gestures
 /// keep their own axes, so a vertical swipe over the strip still does nothing, and ⇧-wheel is already
 /// horizontal. Place it in the strip's scrolling content, for example as a `.background`.
-struct HorizontalTabWheelScrolling: NSViewRepresentable {
+struct HorizontalTabWheelScrolling: FillingViewRepresentable {
     func makeNSView(context: Context) -> MonitorView {
         MonitorView()
     }

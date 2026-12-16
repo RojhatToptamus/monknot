@@ -238,7 +238,7 @@ struct MonknotPopUpGlyph: View {
 /// `isPresented` becomes true, so the control draws its open fill first, and sets `isPresented` back
 /// once the menu closes. With `previewsSelection`, highlighting a value previews it and closing the
 /// menu without choosing one cancels the preview.
-struct MonknotMenuPresenter: NSViewRepresentable {
+struct MonknotMenuPresenter: FillingViewRepresentable {
     @Binding var isPresented: Bool
     var selection: Binding<String>?
     var previewedSelection: Binding<String?>?

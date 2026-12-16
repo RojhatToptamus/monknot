@@ -4,7 +4,7 @@ import PDFKit
 import SwiftUI
 import WebKit
 
-struct KeyboardShortcutMonitor: NSViewRepresentable {
+struct KeyboardShortcutMonitor: FillingViewRepresentable {
     var handler: (NSEvent) -> Bool
 
     func makeCoordinator() -> Coordinator {

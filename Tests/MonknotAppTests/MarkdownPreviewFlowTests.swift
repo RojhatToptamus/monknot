@@ -1573,7 +1573,7 @@ private struct PreviewFlowHarness: View {
             onMarkdownPreviewLinkRequest: { _ in },
             onMarkdownTaskRequest: { _ in }
         )
-        .defaultAppStorage(model.defaults)
+        .preferenceDefaults(model.defaults)
         .environment(\.markdownPreviewFlowDependencies, model.dependencies)
     }
 }

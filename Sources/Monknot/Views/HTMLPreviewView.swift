@@ -2,7 +2,7 @@ import MonknotCore
 import SwiftUI
 import WebKit
 
-struct HTMLPreviewView: NSViewRepresentable {
+struct HTMLPreviewView: FillingViewRepresentable {
     let documentID: String
     let html: String
     let baseURL: URL?

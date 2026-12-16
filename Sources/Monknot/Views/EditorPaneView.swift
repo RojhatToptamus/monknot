@@ -20,15 +20,15 @@ struct EditorPaneView: View {
     @ObservedObject var store: WorkspaceStore
     @Binding var editorMode: EditorMode
     @Binding var isSplitViewEnabled: Bool
-    @AppStorage(VisualExternalChangeReviewPreference.key)
+    @StoredPreference(VisualExternalChangeReviewPreference.key)
     private var visualExternalChangeReviewEnabled = VisualExternalChangeReviewPreference.defaultValue
-    @AppStorage(EditorTextCheckingOptions.spellingPreferenceKey)
+    @StoredPreference(EditorTextCheckingOptions.spellingPreferenceKey)
     private var checksSpelling = EditorTextCheckingOptions.defaultChecksSpelling
-    @AppStorage(EditorTextCheckingOptions.grammarPreferenceKey)
+    @StoredPreference(EditorTextCheckingOptions.grammarPreferenceKey)
     private var checksGrammar = EditorTextCheckingOptions.defaultChecksGrammar
-    @AppStorage(EditorTextCheckingOptions.inlinePredictionsPreferenceKey)
+    @StoredPreference(EditorTextCheckingOptions.inlinePredictionsPreferenceKey)
     private var inlinePredictions = EditorTextCheckingOptions.defaultInlinePredictions
-    @AppStorage(EditorTextCheckingOptions.onDeviceProseCompletionsPreferenceKey)
+    @StoredPreference(EditorTextCheckingOptions.onDeviceProseCompletionsPreferenceKey)
     private var onDeviceProseCompletions = EditorTextCheckingOptions.defaultOnDeviceProseCompletions
     /// Preview's undo history; it outlives the page, so switching to Source and back keeps it.
     @State private var visualEditingSession = MarkdownVisualEditingSession()
@@ -924,7 +924,7 @@ private struct EmptyDetailView: View {
 /// when nothing else in the window holds focus (`TerminalFocusRestorer.documentViewDidMount`). It
 /// runs once AppKit attaches the view: a state-change hook runs before SwiftUI swaps the document
 /// views. The `id` remounts it per document and mode.
-private struct DocumentFocusClaim: NSViewRepresentable {
+private struct DocumentFocusClaim: FillingViewRepresentable {
     let documentID: String
 
     func makeNSView(context: Context) -> AttachmentView {

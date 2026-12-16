@@ -307,15 +307,15 @@ struct ContentView: View {
     @ObservedObject var themeStore: ThemeSettingsStore
     @ObservedObject var workspaceLibrary: WorkspaceLibraryStore
     let terminationCoordinator: ApplicationTerminationCoordinator
-    @AppStorage("Monknot.editorMode") private var editorModeRawValue = EditorMode.source.rawValue
-    @AppStorage("Monknot.themePreference") private var themePreferenceRawValue = ThemePreference.defaultValue.rawValue
-    @AppStorage("Monknot.zoomScale") private var persistedZoomScale = WorkspaceZoomPolicy.defaultValue
-    @AppStorage(ContentWidthPreference.key) private var contentWidthPercent = ContentWidthPreference.initialValue()
-    @AppStorage("Monknot.showDocumentOutline") private var showDocumentOutline = true
+    @StoredPreference("Monknot.editorMode") private var editorModeRawValue = EditorMode.source.rawValue
+    @StoredPreference("Monknot.themePreference") private var themePreferenceRawValue = ThemePreference.defaultValue.rawValue
+    @StoredPreference("Monknot.zoomScale") private var persistedZoomScale = WorkspaceZoomPolicy.defaultValue
+    @StoredPreference(ContentWidthPreference.key) private var contentWidthPercent = ContentWidthPreference.initialValue()
+    @StoredPreference("Monknot.showDocumentOutline") private var showDocumentOutline = true
     @State private var isMarkdownSplitViewEnabled = false
-    @AppStorage("Monknot.usePointerCursors") private var usePointerCursors = false
-    @AppStorage("Monknot.fontSmoothing") private var fontSmoothing = true
-    @AppStorage(TerminalWorkingDirectoryPreference.key)
+    @StoredPreference("Monknot.usePointerCursors") private var usePointerCursors = false
+    @StoredPreference("Monknot.fontSmoothing") private var fontSmoothing = true
+    @StoredPreference(TerminalWorkingDirectoryPreference.key)
     private var terminalWorkingDirectory = TerminalWorkingDirectoryPreference.defaultValue.rawValue
     /// The side panes this window asks for (design.md §10.0). `SceneStorage` restores them with the
     /// window but takes no writes outside a scene (a SwiftUI preview, a window hosted by a test), so a

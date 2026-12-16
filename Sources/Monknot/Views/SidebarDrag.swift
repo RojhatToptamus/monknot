@@ -498,7 +498,7 @@ struct SidebarDragChip: View {
 }
 
 /// Gives the drag session the sidebar's column, which the drag leaves to become a file drag.
-struct SidebarDragBounds: NSViewRepresentable {
+struct SidebarDragBounds: FillingViewRepresentable {
     let session: SidebarDragSession
 
     func makeNSView(context: Context) -> NSView {

@@ -100,11 +100,11 @@ extension FocusedValues {
 
 struct MonknotCommandMenu: Commands {
     @FocusedValue(\.monknotCommandActions) private var actions
-    @AppStorage(EditorTextCheckingOptions.spellingPreferenceKey)
+    @StoredPreference(EditorTextCheckingOptions.spellingPreferenceKey)
     private var checksSpelling = EditorTextCheckingOptions.defaultChecksSpelling
-    @AppStorage(EditorTextCheckingOptions.grammarPreferenceKey)
+    @StoredPreference(EditorTextCheckingOptions.grammarPreferenceKey)
     private var checksGrammar = EditorTextCheckingOptions.defaultChecksGrammar
-    @AppStorage(PDFPageAppearance.preferenceKey)
+    @StoredPreference(PDFPageAppearance.preferenceKey)
     private var pdfPageAppearance = PDFPageAppearance.original
 
     private var undoDestination: MonknotUndoCommandDestination {

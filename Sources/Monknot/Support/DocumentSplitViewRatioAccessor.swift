@@ -2,7 +2,7 @@ import AppKit
 import MonknotCore
 import SwiftUI
 
-struct DocumentSplitViewRatioAccessor: NSViewRepresentable {
+struct DocumentSplitViewRatioAccessor: FillingViewRepresentable {
     @Binding var sourcePaneRatio: Double
     let minPaneWidth: CGFloat
     let onCommit: (Double) -> Void

@@ -5,8 +5,8 @@ struct AppearanceSettingsView: View {
     @ObservedObject var themeStore: ThemeSettingsStore
     let uiTheme: AppTheme
     let zoomScale: Double
-    @AppStorage("Monknot.themePreference") private var themePreferenceRawValue = ThemePreference.defaultValue.rawValue
-    @AppStorage(PDFPageAppearance.preferenceKey) private var pdfPageAppearance = PDFPageAppearance.original
+    @StoredPreference("Monknot.themePreference") private var themePreferenceRawValue = ThemePreference.defaultValue.rawValue
+    @StoredPreference(PDFPageAppearance.preferenceKey) private var pdfPageAppearance = PDFPageAppearance.original
     @ObservedObject private var systemAppearance = SystemAppearanceMonitor.shared
     @State private var lightDraft = ThemeConfiguration(theme: AppTheme.defaultLight)
     @State private var darkDraft = ThemeConfiguration(theme: AppTheme.defaultDark)

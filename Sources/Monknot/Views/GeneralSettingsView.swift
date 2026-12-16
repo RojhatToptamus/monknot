@@ -46,13 +46,13 @@ struct GeneralSettingsView: View {
     let uiTheme: AppTheme
     let zoomScale: Double
     @StateObject private var updateSettings: SparkleUpdateSettings
-    @AppStorage("Monknot.usePointerCursors") private var usePointerCursors = false
-    @AppStorage("Monknot.reopenLastWorkspace") private var reopenLastWorkspace = true
-    @AppStorage(VisualExternalChangeReviewPreference.key)
+    @StoredPreference("Monknot.usePointerCursors") private var usePointerCursors = false
+    @StoredPreference("Monknot.reopenLastWorkspace") private var reopenLastWorkspace = true
+    @StoredPreference(VisualExternalChangeReviewPreference.key)
     private var visualExternalChangeReviewEnabled = VisualExternalChangeReviewPreference.defaultValue
-    @AppStorage("Monknot.fontSmoothing") private var fontSmoothing = true
-    @AppStorage(ContentWidthPreference.key) private var contentWidthPercent = ContentWidthPreference.initialValue()
-    @AppStorage(TerminalWorkingDirectoryPreference.key)
+    @StoredPreference("Monknot.fontSmoothing") private var fontSmoothing = true
+    @StoredPreference(ContentWidthPreference.key) private var contentWidthPercent = ContentWidthPreference.initialValue()
+    @StoredPreference(TerminalWorkingDirectoryPreference.key)
     private var terminalWorkingDirectory = TerminalWorkingDirectoryPreference.defaultValue.rawValue
 
     @MainActor

@@ -29,9 +29,9 @@ struct PreferencesView: View {
     @ObservedObject var themeStore: ThemeSettingsStore
     @ObservedObject var workspaceLibrary: WorkspaceLibraryStore
     let updater: SPUUpdater
-    @AppStorage("Monknot.themePreference") private var themePreferenceRawValue = ThemePreference.defaultValue.rawValue
-    @AppStorage("Monknot.settingsSection") private var selectedSectionRawValue = Section.general.rawValue
-    @AppStorage("Monknot.zoomScale") private var persistedZoomScale = WorkspaceZoomPolicy.defaultValue
+    @StoredPreference("Monknot.themePreference") private var themePreferenceRawValue = ThemePreference.defaultValue.rawValue
+    @StoredPreference("Monknot.settingsSection") private var selectedSectionRawValue = Section.general.rawValue
+    @StoredPreference("Monknot.zoomScale") private var persistedZoomScale = WorkspaceZoomPolicy.defaultValue
     @ObservedObject private var systemAppearance = SystemAppearanceMonitor.shared
     @FocusState private var focusedSection: Section?
 
@@ -339,15 +339,15 @@ private struct WorkspaceSettingsRow: View {
 private struct EditorSettingsView: View {
     let uiTheme: AppTheme
     let zoomScale: Double
-    @AppStorage("Monknot.zoomScale") private var persistedZoomScale = WorkspaceZoomPolicy.defaultValue
-    @AppStorage("Monknot.showDocumentOutline") private var showContentMapper = true
-    @AppStorage(EditorTextCheckingOptions.spellingPreferenceKey)
+    @StoredPreference("Monknot.zoomScale") private var persistedZoomScale = WorkspaceZoomPolicy.defaultValue
+    @StoredPreference("Monknot.showDocumentOutline") private var showContentMapper = true
+    @StoredPreference(EditorTextCheckingOptions.spellingPreferenceKey)
     private var checksSpelling = EditorTextCheckingOptions.defaultChecksSpelling
-    @AppStorage(EditorTextCheckingOptions.grammarPreferenceKey)
+    @StoredPreference(EditorTextCheckingOptions.grammarPreferenceKey)
     private var checksGrammar = EditorTextCheckingOptions.defaultChecksGrammar
-    @AppStorage(EditorTextCheckingOptions.inlinePredictionsPreferenceKey)
+    @StoredPreference(EditorTextCheckingOptions.inlinePredictionsPreferenceKey)
     private var inlinePredictions = EditorTextCheckingOptions.defaultInlinePredictions
-    @AppStorage(EditorTextCheckingOptions.onDeviceProseCompletionsPreferenceKey)
+    @StoredPreference(EditorTextCheckingOptions.onDeviceProseCompletionsPreferenceKey)
     private var onDeviceProseCompletions = EditorTextCheckingOptions.defaultOnDeviceProseCompletions
 
     var body: some View {

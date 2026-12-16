@@ -778,7 +778,7 @@ final class MarkdownOutlinePanelScroller {
 
 /// Hands the panel's scroll view to its scroller, and applies a waiting reveal as the list's
 /// content takes its size.
-private struct MarkdownOutlineScrollAccess: NSViewRepresentable {
+private struct MarkdownOutlineScrollAccess: FillingViewRepresentable {
     let scroller: MarkdownOutlinePanelScroller
 
     func makeNSView(context: Context) -> AccessView {

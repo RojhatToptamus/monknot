@@ -285,7 +285,7 @@ struct MonknotScrollView<Content: View>: View {
     }
 }
 
-private struct MonknotScrollbarConfigurator: NSViewRepresentable {
+private struct MonknotScrollbarConfigurator: FillingViewRepresentable {
     let thumbColor: NSColor
 
     func makeNSView(context: Context) -> ConfigurationView {

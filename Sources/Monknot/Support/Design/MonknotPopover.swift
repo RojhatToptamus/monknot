@@ -904,7 +904,7 @@ extension View {
 }
 
 /// The control's frame, as AppKit sees it: the popover opens beside it and closes with it.
-struct MonknotPopoverAnchor: NSViewRepresentable {
+struct MonknotPopoverAnchor: FillingViewRepresentable {
     @Binding var isPresented: Bool
     let label: String
     let contentKind: MonknotPopoverContentKind

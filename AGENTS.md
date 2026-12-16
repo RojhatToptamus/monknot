@@ -421,6 +421,10 @@ Before adding custom parsing, indexing, PDF handling, file watching, or renderin
   bridge in `ContentView`. The existing `SidebarView` remains the leading pane;
   AppKit owns divider interaction, accessibility, collapse behavior, window
   resizing, full-screen transitions, and autosaved divider positions.
+- Views read preferences with `@StoredPreference`, not `@AppStorage`, which re-evaluates its view on
+  every write to the defaults because it cannot observe a key with a dot. Hosted AppKit views conform
+  to `FillingViewRepresentable`, which answers SwiftUI's size question; without an answer SwiftUI
+  solves the view's constraints in every layout pass.
 - The window is one chrome tone (`AppTheme.chromeSurfaceColor`): titlebar, sidebar and the gaps.
   The document and terminal sit on rounded cards (`WorkspaceCardView`, styled by
   `WorkspaceCardStyle`) inside their split panes. The 6pt dividers are the gaps, and a collapsed

@@ -3,7 +3,7 @@ import SwiftUI
 
 /// A drop target for file URLs. `operation` names what a drop of the dragged URLs does, so the
 /// drag cursor shows it, and `handleURLs` receives the URLs with that operation.
-struct FileURLDropTarget: NSViewRepresentable {
+struct FileURLDropTarget: FillingViewRepresentable {
     @Binding var isTargeted: Bool
     let operation: ([URL]) -> NSDragOperation
     let handleURLs: ([URL], NSDragOperation) -> Void

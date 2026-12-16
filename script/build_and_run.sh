@@ -413,6 +413,8 @@ APP_SOURCES=(
   "Sources/Monknot/Support/EditorFlowRepairPolicy.swift"
   "Sources/Monknot/Support/EditorSentenceRepairPolicy.swift"
   "Sources/Monknot/Support/WorkspaceSplitView.swift"
+  "Sources/Monknot/Support/StoredPreference.swift"
+  "Sources/Monknot/Support/FillingViewRepresentable.swift"
   "Sources/Monknot/Support/WorkspacePaneTransition.swift"
   "Sources/Monknot/Support/Design/MonknotActionButton.swift"
   "Sources/Monknot/Support/Design/MonknotBar.swift"

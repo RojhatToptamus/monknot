@@ -2034,7 +2034,7 @@ struct MarkdownFileDropRequest {
     }
 }
 
-struct MarkdownTextEditor: NSViewRepresentable {
+struct MarkdownTextEditor: FillingViewRepresentable {
     let documentID: String
     @Binding var text: String
     let theme: AppTheme

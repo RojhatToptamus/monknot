@@ -25,7 +25,7 @@ enum MarkdownPreviewBridgeInteraction: Equatable {
     case task(MarkdownPreviewTaskRequest)
 }
 
-struct MarkdownPreviewView: NSViewRepresentable {
+struct MarkdownPreviewView: FillingViewRepresentable {
     let documentID: String
     let markdown: String
     let baseURL: URL?

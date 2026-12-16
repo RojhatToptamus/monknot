@@ -114,7 +114,7 @@ enum MediaLoadState: Equatable {
     }
 }
 
-struct MediaPlayerRepresentable: NSViewRepresentable {
+struct MediaPlayerRepresentable: FillingViewRepresentable {
     let url: URL
     let updateLoadState: (MediaLoadState) -> Void
 

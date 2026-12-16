@@ -10,7 +10,7 @@ extension NSUserInterfaceItemIdentifier {
 /// Aligns the NSWindow's appearance with our SwiftUI surface and centres the native traffic
 /// lights on Monknot's titlebar row. AppKit remains the owner of the traffic-light controls and
 /// their inter-button spacing, targets, accessibility, and window behavior.
-struct WindowChromeConfigurator: NSViewRepresentable {
+struct WindowChromeConfigurator: FillingViewRepresentable {
     var surfaceColor: Color
     /// The window's controls, menus and scroll bars follow the theme surface, not the system.
     var isDark: Bool
@@ -272,7 +272,7 @@ struct WindowTitleBarDragArea: View {
         NativeTitleBarDragRepresentable(doubleClickZoomsWindow: doubleClickZoomsWindow)
     }
 
-    private struct NativeTitleBarDragRepresentable: NSViewRepresentable {
+    private struct NativeTitleBarDragRepresentable: FillingViewRepresentable {
         let doubleClickZoomsWindow: Bool
 
         func makeNSView(context: Context) -> NSView {
@@ -371,7 +371,7 @@ final class HostingWindowReference {
 }
 
 /// Records the window it is placed in into `reference`.
-struct HostingWindowReader: NSViewRepresentable {
+struct HostingWindowReader: FillingViewRepresentable {
     let reference: HostingWindowReference
 
     func makeNSView(context: Context) -> ReaderView {
@@ -396,7 +396,7 @@ struct HostingWindowReader: NSViewRepresentable {
     }
 }
 
-struct WindowCloseGuard: NSViewRepresentable {
+struct WindowCloseGuard: FillingViewRepresentable {
     let terminationCoordinator: ApplicationTerminationCoordinator
     var shouldClose: () async -> Bool
 

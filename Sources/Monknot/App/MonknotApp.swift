@@ -13,7 +13,7 @@ struct MonknotApp: App {
     @StateObject private var workspaceRestoration = InitialWorkspaceRestorationCoordinator()
     @StateObject private var workspaceLibrary = WorkspaceLibraryStore()
     @StateObject private var themeStore = ThemeSettingsStore()
-    @AppStorage("Monknot.themePreference") private var themePreferenceRawValue = ThemePreference.defaultValue.rawValue
+    @StoredPreference("Monknot.themePreference") private var themePreferenceRawValue = ThemePreference.defaultValue.rawValue
     private let workspaceWindowRequests = WorkspaceWindowRequestCenter.shared
     private let updaterController = SPUStandardUpdaterController(
         startingUpdater: true,
@@ -110,7 +110,7 @@ private struct MonknotWindowRootView: View {
     @ObservedObject var workspaceRestoration: InitialWorkspaceRestorationCoordinator
     let workspaceWindowRequests: WorkspaceWindowRequestCenter
     let terminationCoordinator: ApplicationTerminationCoordinator
-    @AppStorage("Monknot.reopenLastWorkspace") private var reopenLastWorkspace = true
+    @StoredPreference("Monknot.reopenLastWorkspace") private var reopenLastWorkspace = true
     @State private var didHandleInitialRequest = false
     @State private var reusableWindowHandlerID = UUID()
     @State private var hostingWindow = HostingWindowReference()

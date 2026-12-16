@@ -567,7 +567,7 @@ private final class MonknotContextMenuAccessibilityRow: NSAccessibilityElement {
 
 /// Tells the context-menu controller which theme and zoom the window it sits in draws with, so a
 /// menu opened there matches it.
-struct MonknotContextMenuAppearance: NSViewRepresentable {
+struct MonknotContextMenuAppearance: FillingViewRepresentable {
     let theme: AppTheme
     let zoomScale: Double
 

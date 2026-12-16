@@ -2530,7 +2530,7 @@ private struct SidebarFileDropDelegate: DropDelegate {
     }
 }
 
-private struct SidebarScrollContainer<Content: View>: NSViewRepresentable {
+private struct SidebarScrollContainer<Content: View>: FillingViewRepresentable {
     let thumbColor: NSColor
     let revealedRow: SidebarRevealedRow?
     let keyDown: (NSEvent) -> Bool
@@ -2631,7 +2631,7 @@ private struct SidebarRevealedRow {
 
 /// Sidebar content in its own hosting view, so a right-click in it checks the clipboard as the
 /// menu opens.
-private struct SidebarMenuRegion<Content: View>: NSViewRepresentable {
+private struct SidebarMenuRegion<Content: View>: FillingViewRepresentable {
     let canPaste: () -> Bool
     let content: Content
 

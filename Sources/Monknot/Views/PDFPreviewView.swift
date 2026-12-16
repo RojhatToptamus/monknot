@@ -32,7 +32,7 @@ struct PDFPreviewView: View {
     let onViewportStateChange: (PDFDocumentViewportState) -> Void
     let updateAnnotationUndoState: (Bool, Bool) -> Void
 
-    @AppStorage(PDFPageAppearance.preferenceKey) private var pageAppearance = PDFPageAppearance.original
+    @StoredPreference(PDFPageAppearance.preferenceKey) private var pageAppearance = PDFPageAppearance.original
     /// The appearance the bar's menu highlights, shown until it closes (design.md §5.8).
     @State private var previewedPageAppearance: PDFPageAppearance?
     @State private var interactionMode: PDFAnnotationInteractionMode = .select
@@ -2448,7 +2448,7 @@ final class PDFNavigatorView: NSView, NSOutlineViewDataSource, NSOutlineViewDele
     }
 }
 
-struct PDFKitPreviewRepresentable: NSViewRepresentable {
+struct PDFKitPreviewRepresentable: FillingViewRepresentable {
     let documentID: String
     let url: URL
     /// The file is an image shown on a page of its own; see `ImageMarkupDocument`.
