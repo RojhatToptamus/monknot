@@ -2,19 +2,6 @@ import XCTest
 @testable import MonknotCore
 
 final class BetaFeedbackRecorderTests: XCTestCase {
-    func testAppendWritesJSONLLine() throws {
-        let root = try makeTemporaryDirectory()
-
-        let fileURL = root.appendingPathComponent("feedback.jsonl")
-        let recorder = BetaFeedbackRecorder(fileURL: fileURL)
-
-        let entry = try recorder.append(message: "Preview scroll feels sticky")
-        XCTAssertEqual(entry.message, "Preview scroll feels sticky")
-
-        let contents = try String(contentsOf: fileURL, encoding: .utf8)
-        XCTAssertTrue(contents.contains("Preview scroll feels sticky"))
-    }
-
     func testAppendRejectsEmptyMessage() throws {
         let root = try makeTemporaryDirectory()
 

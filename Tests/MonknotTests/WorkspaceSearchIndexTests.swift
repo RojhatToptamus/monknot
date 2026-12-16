@@ -60,22 +60,6 @@ final class WorkspaceSearchIndexTests: XCTestCase {
         XCTAssertEqual(index.indexedDocumentIDs, Set(scan.documents.map(\.id)))
     }
 
-    func testWorkspaceSearchServiceUsesProvidedPrewarmedIndex() throws {
-        let root = try makeSearchFixtureWorkspace(fileCount: 1)
-        defer { try? FileManager.default.removeItem(at: root) }
-
-        let scan = try WorkspaceDocumentScanner().scan(rootURL: root)
-        let cache = WorkspaceTextContentCache()
-        let index = WorkspaceSearchIndex(textCache: cache)
-        let service = WorkspaceSearchService(textCache: cache, textIndex: index)
-
-        try index.rebuild(documents: scan.documents)
-
-        let first = try service.search(query: "fixture-token", documents: scan.documents)
-        XCTAssertEqual(first.results.count, 1)
-        XCTAssertEqual(index.indexedDocumentIDs, Set(scan.documents.map(\.id)))
-    }
-
     func testWorkspaceSearchServiceBoundsAutomaticIndexingBySourceBytes() throws {
         let root = try makeSearchFixtureWorkspace(fileCount: 2)
         defer { try? FileManager.default.removeItem(at: root) }

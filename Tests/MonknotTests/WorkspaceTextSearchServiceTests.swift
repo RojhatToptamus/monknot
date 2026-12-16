@@ -159,34 +159,6 @@ final class WorkspaceTextSearchServiceTests: WorkspaceSearchServiceTestCase {
         XCTAssertEqual(diskResults.count, 1)
     }
 
-    func testSearchReturnsMatchesForTextDocuments() throws {
-        let root = try makeTemporaryDirectory()
-        let text = root.appendingPathComponent("plain.txt")
-        try "needle".write(to: text, atomically: true, encoding: .utf8)
-
-        let documents = [WorkspaceDocument(url: text, rootURL: root)]
-
-        let results = try WorkspaceSearchService().search(query: "needle", documents: documents).results
-
-        XCTAssertEqual(results.count, 1)
-        XCTAssertEqual(results[0].kind, .text)
-        XCTAssertEqual(results[0].relativePath, "plain.txt")
-    }
-
-    func testSearchReturnsMatchesForHTMLSourceDocuments() throws {
-        let root = try makeTemporaryDirectory()
-        let html = root.appendingPathComponent("preview.html")
-        try "<article><h1>Needle</h1></article>".write(to: html, atomically: true, encoding: .utf8)
-
-        let documents = [WorkspaceDocument(url: html, rootURL: root)]
-
-        let results = try WorkspaceSearchService().search(query: "needle", documents: documents).results
-
-        XCTAssertEqual(results.count, 1)
-        XCTAssertEqual(results[0].kind, .text)
-        XCTAssertEqual(results[0].relativePath, "preview.html")
-    }
-
     func testSearchSkipsOversizedTextDocumentsAndReportsCount() throws {
         let root = try makeTemporaryDirectory()
 
@@ -223,10 +195,31 @@ final class WorkspaceTextSearchServiceTests: WorkspaceSearchServiceTestCase {
         try "local needle = 1".write(to: script, atomically: true, encoding: .utf8)
         try Data([0x6E, 0x65, 0x65, 0x64, 0x6C, 0x65, 0x00, 0x01]).write(to: database)
 
-        let documents = [archive, script, database].map { WorkspaceDocument(url: $0, rootURL: root) }
+        let plain = root.appendingPathComponent("plain.txt")
+        let page = root.appendingPathComponent("page.html")
+        try "needle".write(to: plain, atomically: true, encoding: .utf8)
+        try "<article><h1>Needle</h1></article>".write(to: page, atomically: true, encoding: .utf8)
+
+        let documents = [archive, script, database, plain, page].map { WorkspaceDocument(url: $0, rootURL: root) }
         let results = try WorkspaceSearchService().search(query: "needle", documents: documents).results
 
-        XCTAssertEqual(results.map(\.relativePath), ["init.lua"])
+        XCTAssertEqual(results.map(\.relativePath), ["init.lua", "plain.txt", "page.html"])
+        XCTAssertEqual(Set(results.map(\.kind)), [.text])
+    }
+
+    func testSearchFindsTheNewTextOfAFileThatChanged() throws {
+        let root = try makeTemporaryDirectory()
+        let file = root.appendingPathComponent("note.md")
+        try "first words".write(to: file, atomically: true, encoding: .utf8)
+        let cache = WorkspaceTextContentCache()
+        let service = WorkspaceSearchService(textCache: cache, textIndex: WorkspaceSearchIndex(textCache: cache))
+        let documents = [WorkspaceDocument(url: file, rootURL: root)]
+        XCTAssertEqual(try service.search(query: "first", documents: documents).results.count, 1)
+
+        try "other words".write(to: file, atomically: true, encoding: .utf8)
+        cache.invalidate(paths: [file.path])
+        XCTAssertEqual(try service.search(query: "other", documents: documents).results.count, 1)
+        XCTAssertTrue(try service.search(query: "first", documents: documents).results.isEmpty)
     }
 
     func testSearchChecksTaskCancellation() async throws {

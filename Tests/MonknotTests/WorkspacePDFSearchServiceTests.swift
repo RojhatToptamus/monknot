@@ -5,26 +5,11 @@ import XCTest
 @testable import MonknotCore
 
 final class WorkspacePDFSearchServiceTests: WorkspaceSearchServiceTestCase {
-    func testSearchReturnsPageMatchesForPDFDocuments() throws {
-        let root = try makeTemporaryDirectory()
-        let pdf = root.appendingPathComponent("guide.pdf")
-        try writeSearchablePDF("PDF heading\nNeedle in a searchable PDF page", to: pdf)
-
-        let documents = [WorkspaceDocument(url: pdf, rootURL: root)]
-        let results = try WorkspaceSearchService().search(query: "needle", documents: documents).results
-
-        XCTAssertEqual(results.count, 1)
-        XCTAssertEqual(results[0].kind, .pdf)
-        XCTAssertEqual(results[0].line, 1)
-        XCTAssertEqual(results[0].locationLabel, "p1")
-        XCTAssertTrue(results[0].preview.localizedCaseInsensitiveContains("Needle"))
-    }
-
     func testSearchReturnsMatchesAcrossPDFPages() throws {
         let root = try makeTemporaryDirectory()
         let pdf = root.appendingPathComponent("guide.pdf")
         try writeSearchablePDF(pages: [
-            "Needle on page one",
+            "A heading\nNeedle on page one",
             "Needle on page two"
         ], to: pdf)
 
@@ -32,6 +17,9 @@ final class WorkspacePDFSearchServiceTests: WorkspaceSearchServiceTestCase {
         let results = try WorkspaceSearchService().search(query: "needle", documents: documents).results
 
         XCTAssertEqual(results.count, 2)
+        XCTAssertEqual(results.map(\.kind), [.pdf, .pdf])
+        XCTAssertEqual(results.map(\.line), [1, 2])
+        XCTAssertTrue(results[0].preview.contains("Needle on page one"), results[0].preview)
         XCTAssertEqual(results.map(\.locationLabel), ["p1", "p2"])
         XCTAssertEqual(results.map { $0.pdfTarget?.page }, [1, 2])
         XCTAssertEqual(results.map { $0.pdfTarget?.matchIndex }, [0, 1])

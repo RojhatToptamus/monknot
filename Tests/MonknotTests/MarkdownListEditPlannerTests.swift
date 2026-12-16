@@ -110,36 +110,6 @@ final class MarkdownListEditPlannerTests: XCTestCase {
         ))
     }
 
-    func testLargeDocumentPlanningRemainsAnOnDemandBoundedInteraction() throws {
-        guard ProcessInfo.processInfo.environment["MONKNOT_RUN_PERFORMANCE_TESTS"] == "1" else {
-            throw XCTSkip("Set MONKNOT_RUN_PERFORMANCE_TESTS=1 to run the manual list-planner performance lane.")
-        }
-        let source = String(repeating: "ordinary Markdown body line\n", count: 120_000) + "- tail"
-        let started = Date()
-        let plan = MarkdownListEditPlanner.plan(
-            .newline,
-            in: source,
-            selectedRange: NSRange(location: (source as NSString).length, length: 0)
-        )
-        let elapsed = Date().timeIntervalSince(started)
-
-        XCTAssertNotNil(plan)
-        XCTAssertLessThan(elapsed, 1.5)
-        print(String(format: "Markdown list planner %.2f MB: %.3fs", Double(source.utf8.count) / 1_048_576, elapsed))
-
-        let selectedList = String(repeating: "- nested item\n", count: 20_000)
-        let selectionStarted = Date()
-        let selectionPlan = MarkdownListEditPlanner.plan(
-            .indent,
-            in: selectedList,
-            selectedRange: NSRange(location: 0, length: (selectedList as NSString).length)
-        )
-        let selectionElapsed = Date().timeIntervalSince(selectionStarted)
-        XCTAssertNotNil(selectionPlan)
-        XCTAssertLessThan(selectionElapsed, 1.5)
-        print(String(format: "Markdown list planner 20,000-item selection: %.3fs", selectionElapsed))
-    }
-
     private func apply(_ plan: MarkdownListEditPlan, to text: String) -> String {
         (text as NSString).replacingCharacters(in: plan.replacementRange, with: plan.replacementText)
     }

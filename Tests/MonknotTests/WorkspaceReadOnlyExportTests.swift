@@ -86,27 +86,14 @@ final class WorkspaceReadOnlyExportTests: XCTestCase {
         XCTAssertEqual(response.file?.content, "line one\nline two")
     }
 
-    func testReadFileRejectsPathTraversal() throws {
-        let root = try makeTemporaryDirectory()
-
-        let request = """
-        {"command":"read_file","root":"\(root.path)","relativePath":"../secret.txt"}
-        """
-        XCTAssertThrowsError(try WorkspaceReadOnlyExportService().handle(requestData: Data(request.utf8))) { error in
-            guard case WorkspaceReadOnlyExportService.Error.invalidRelativePath("../secret.txt") = error else {
-                return XCTFail("Expected invalidRelativePath, got \(error)")
-            }
-        }
-    }
-
-    func testReadFileRejectsAmbiguousRelativePathComponents() throws {
+    func testReadFileRejectsPathsThatLeaveTheWorkspaceOrAreAmbiguous() throws {
         let root = try makeTemporaryDirectory()
 
         let note = root.appendingPathComponent("notes/todo.md")
         try FileManager.default.createDirectory(at: note.deletingLastPathComponent(), withIntermediateDirectories: true)
         try "todo".write(to: note, atomically: true, encoding: .utf8)
 
-        for relativePath in ["/notes/todo.md", "notes/./todo.md", "notes/../notes/todo.md", "notes//todo.md"] {
+        for relativePath in ["../secret.txt", "/notes/todo.md", "notes/./todo.md", "notes/../notes/todo.md", "notes//todo.md"] {
             let request = """
             {"command":"read_file","root":"\(root.path)","relativePath":"\(relativePath)"}
             """

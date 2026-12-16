@@ -55,6 +55,7 @@ final class WorkspaceReplaceServiceTests: XCTestCase {
         XCTAssertEqual(batch.fileResults.count, 2)
         XCTAssertEqual(try String(contentsOf: first, encoding: .utf8), "alpha gamma")
         XCTAssertEqual(try String(contentsOf: second, encoding: .utf8), "gamma only")
+        XCTAssertEqual(Set(batch.previousTextsByDocumentID.values), ["alpha beta", "beta only"], "Undo has the old texts")
     }
 
     func testReplaceLimitsToSearchResultDocumentIDs() throws {
@@ -79,43 +80,6 @@ final class WorkspaceReplaceServiceTests: XCTestCase {
         XCTAssertEqual(batch.fileResults.count, 1)
         XCTAssertEqual(try String(contentsOf: first, encoding: .utf8), "alpha gamma")
         XCTAssertEqual(try String(contentsOf: second, encoding: .utf8), "beta only")
-    }
-
-    func testReplaceCapturesPreviousTextsForUndo() throws {
-        let root = try makeTemporaryDirectory()
-
-        let note = root.appendingPathComponent("note.md")
-        try "before replace".write(to: note, atomically: true, encoding: .utf8)
-        let document = WorkspaceDocument(url: note, rootURL: root)
-
-        let batch = try WorkspaceReplaceService(textCache: WorkspaceTextContentCache()).replaceAndWrite(
-            find: "before",
-            replacement: "after",
-            documents: [document]
-        )
-
-        XCTAssertEqual(batch.previousTextsByDocumentID[document.id], "before replace")
-        XCTAssertEqual(try String(contentsOf: note, encoding: .utf8), "after replace")
-    }
-
-    func testRestoreAndWriteRevertsDiskContents() throws {
-        let root = try makeTemporaryDirectory()
-
-        let note = root.appendingPathComponent("note.md")
-        try "changed".write(to: note, atomically: true, encoding: .utf8)
-        let document = WorkspaceDocument(url: note, rootURL: root)
-
-        let batch = try WorkspaceReplaceService(textCache: WorkspaceTextContentCache()).restoreAndWrite(
-            WorkspaceReplaceUndoSnapshot(
-                previousTextsByDocumentID: [document.id: "original"],
-                replacedTextsByDocumentID: [document.id: "changed"]
-            ),
-            documents: [document]
-        )
-
-        XCTAssertEqual(batch.fileResults.count, 1)
-        XCTAssertEqual(batch.skippedChangedCount, 0)
-        XCTAssertEqual(try String(contentsOf: note, encoding: .utf8), "original")
     }
 
     /// Undo puts the old text back only where the replace's text still is: a file edited since (in

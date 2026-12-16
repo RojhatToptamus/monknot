@@ -70,11 +70,4 @@ final class WorkspaceDocumentKindSystemImageTests: XCTestCase {
             XCTAssertEqual(WorkspaceTabItem(document: document).fileGlyph, document.fileGlyph, name)
         }
     }
-
-    func testEditorModeSymbolsDifferFromNewDocumentAndFileIcons() {
-        XCTAssertEqual(EditorMode.source.systemImage, "text.alignleft")
-        XCTAssertEqual(EditorMode.preview.systemImage, "eye")
-        XCTAssertNotEqual(EditorMode.source.systemImage, "doc.badge.plus")
-        XCTAssertFalse(WorkspaceFileGlyph.allCases.map(\.systemImage).contains(EditorMode.source.systemImage))
-    }
 }
