@@ -448,7 +448,7 @@ struct MonknotRowName: View {
             .hidden()
             .overlay {
                 GeometryReader { proxy in
-                    Text(FileNameElision.elided(name, toFit: proxy.size.width, font: font))
+                    Text(MonknotRowNameCache.elided(name, toFit: proxy.size.width, font: font))
                         .fixedSize()
                         .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .leading)
                 }
@@ -456,6 +456,29 @@ struct MonknotRowName: View {
             .font(MonknotTypography.rowTitle(theme: theme, zoomScale: zoomScale))
             .accessibilityElement(children: .ignore)
             .accessibilityLabel(name)
+    }
+}
+
+/// Names as last cut. SwiftUI asks for a row's text again whenever the list moves in the window, as on
+/// every frame of the sidebar sliding in, and measuring text each time costs more than the movement.
+@MainActor
+private enum MonknotRowNameCache {
+    private struct Key: Hashable {
+        let name: String
+        let width: CGFloat
+        let pointSize: CGFloat
+    }
+
+    private static var names: [Key: String] = [:]
+    private static let limit = 2_000
+
+    static func elided(_ name: String, toFit width: CGFloat, font: NSFont) -> String {
+        let key = Key(name: name, width: width, pointSize: font.pointSize)
+        if let cut = names[key] { return cut }
+        let cut = FileNameElision.elided(name, toFit: width, font: font)
+        if names.count >= limit { names.removeAll(keepingCapacity: true) }
+        names[key] = cut
+        return cut
     }
 }
 

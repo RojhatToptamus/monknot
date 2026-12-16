@@ -49,13 +49,25 @@ struct DocumentTabMetrics {
         ceil((label as NSString).size(withAttributes: [.font: labelFont]).width)
     }
 
+    /// Labels as last fitted. The titlebar is evaluated with its window, and measuring every open tab's
+    /// label each time took longer than the rest of it.
+    private struct FittedKey: Hashable {
+        let label: String
+        let width: CGFloat
+        let pointSize: CGFloat
+    }
+    @MainActor private static var fittedLabels: [FittedKey: String] = [:]
+
     /// The label as shown: whole when the tab fits under the cap, otherwise middle-elided.
+    @MainActor
     func fittedLabel(_ label: String, isPinned: Bool, isMissing: Bool) -> String {
-        DocumentTabLabel.middleElided(
-            label,
-            toFit: maximumWidth - chromeWidth(isPinned: isPinned, isMissing: isMissing),
-            measure: labelWidth
-        )
+        let width = maximumWidth - chromeWidth(isPinned: isPinned, isMissing: isMissing)
+        let key = FittedKey(label: label, width: width, pointSize: labelFont.pointSize)
+        if let fitted = Self.fittedLabels[key] { return fitted }
+        let fitted = DocumentTabLabel.middleElided(label, toFit: width, measure: labelWidth)
+        if Self.fittedLabels.count >= 500 { Self.fittedLabels.removeAll(keepingCapacity: true) }
+        Self.fittedLabels[key] = fitted
+        return fitted
     }
 
     func width(fittedLabel: String, isPinned: Bool, isMissing: Bool) -> CGFloat {

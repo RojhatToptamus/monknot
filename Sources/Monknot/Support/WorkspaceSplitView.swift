@@ -338,6 +338,7 @@ final class WorkspacePaneContainerView: NSView {
     private var clock: CADisplayLink?
     private var transition: WorkspacePaneTransition?
     private var transitionSerial: UInt = 0
+    private var movementSerial: UInt = 0
     /// Where the panes go once the views that prepare for it are ready.
     private var awaited: WorkspacePaneFrames.Shown?
     private var reportedLeadingEdge: CGFloat?
@@ -450,6 +451,13 @@ final class WorkspacePaneContainerView: NSView {
             let clock = displayLink(target: self, selector: #selector(advance(_:)))
             clock.add(to: .main, forMode: .common)
             self.clock = clock
+        }
+        // A window off screen, or a sleeping display, shows no frames, and the movement still ends.
+        movementSerial &+= 1
+        let serial = movementSerial
+        DispatchQueue.main.asyncAfter(deadline: .now() + delay + MonknotMotion.paneTransitionDuration + 0.25) { [weak self] in
+            guard let self, self.movementSerial == serial, self.isAdvancing else { return }
+            self.finishMoving()
         }
     }
 

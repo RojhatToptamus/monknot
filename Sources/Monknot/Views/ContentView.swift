@@ -819,24 +819,28 @@ struct ContentView: View {
                 primaryTitlebar
                     .background(activeTheme.chromeSurfaceColor)
 
-                WorkspaceSplitView(
-                    panes: panes,
-                    initiallyShowsSidebar: storedSidebarPreference,
-                    initiallyShowsTerminal: storedTerminalPreference,
-                    layoutScale: activeTheme.layoutScale(zoomScale: zoomScale),
-                    handleInkColor: NSColor(hex: activeTheme.foreground),
-                    cardStyle: WorkspaceCardStyle(
-                        documentBackground: NSColor(activeTheme.surfaceColor),
-                        terminalBackground: NSColor(activeTheme.surfaceColor),
-                        border: NSColor(activeTheme.cardRingColor),
-                        cornerRadius: MonknotMetrics.cardCornerRadius
-                    )
-                ) {
-                    sidebarContent
-                } detail: {
-                    detailContent
-                } terminal: {
-                    terminalContent
+                // As an overlay it is given its size. A stack first asks for a view's own size, and AppKit
+                // answers by solving every constraint in the window.
+                Color.clear.overlay {
+                    WorkspaceSplitView(
+                        panes: panes,
+                        initiallyShowsSidebar: storedSidebarPreference,
+                        initiallyShowsTerminal: storedTerminalPreference,
+                        layoutScale: activeTheme.layoutScale(zoomScale: zoomScale),
+                        handleInkColor: NSColor(hex: activeTheme.foreground),
+                        cardStyle: WorkspaceCardStyle(
+                            documentBackground: NSColor(activeTheme.surfaceColor),
+                            terminalBackground: NSColor(activeTheme.surfaceColor),
+                            border: NSColor(activeTheme.cardRingColor),
+                            cornerRadius: MonknotMetrics.cardCornerRadius
+                        )
+                    ) {
+                        sidebarContent
+                    } detail: {
+                        detailContent
+                    } terminal: {
+                        terminalContent
+                    }
                 }
                 .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
             }
