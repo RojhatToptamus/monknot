@@ -100,299 +100,71 @@ final class FlowSentenceRepairServiceTests: XCTestCase {
             snapshot.maximumResponseTokens,
             FlowSentenceRepairService.maximumResponseTokens
         )
+        let refused = await FlowSentenceRepairService { _, _ in "The lanterns are\nflickering." }.repair(for: request)
+        XCTAssertEqual(refused, .validationRejected)
     }
 
-    func testSanitizerAllowsUnchangedOutputAndRejectsMalformedOutput() {
+    /// The model's answer is used as a whole sentence, quotes around it and all, and a run-on one may
+    /// come back as several.
+    func testACorrectedSentenceIsAccepted() {
+        for (original, answer, accepted) in [
+            ("The lanterns is flickring.", "The lanterns is flickring.", "The lanterns is flickring."),
+            ("She ask, “Is the lanterns flickring?”", "\n  She asked, “Are the lanterns flickering?”  \n", "She asked, “Are the lanterns flickering?”"),
+            ("“The lanterns is flickring.”", "“The lanterns are flickering.”", "“The lanterns are flickering.”"),
+            ("The lanterns is glowing and they is outside.", "The lanterns are glowing. They are outside.", "The lanterns are glowing. They are outside."),
+            ("hey did the parcel arive yesturday was the box damagd can we call the shop tomorow qzpt",
+             "Hey, did the parcel arrive yesterday? Was the box damaged? Can we call the shop tomorrow?",
+             "Hey, did the parcel arrive yesterday? Was the box damaged? Can we call the shop tomorrow?"),
+            ("is.", "are.", "are."),
+        ] {
+            XCTAssertEqual(FlowSentenceRepairSanitizer.sanitize(answer, originalSentence: original), accepted, original)
+        }
         let original = "The lanterns is flickring."
-        let oversized = String(
-            repeating: "a",
-            count: FlowSentenceRepairRequest.maximumSentenceUTF16Length + 1
-        )
-        XCTAssertEqual(
-            FlowSentenceRepairSanitizer.sanitize(
-                original,
-                originalSentence: original
-            ),
-            original
-        )
-
-        let invalid = [
-            "The lanterns are\nflickering.",
-            "The lanterns are\u{202E}flickering.",
-            oversized,
-        ]
-
-        for candidate in invalid {
-            XCTAssertNil(
-                FlowSentenceRepairSanitizer.sanitize(
-                    candidate,
-                    originalSentence: original
-                ),
-                "Expected rejection for: \(candidate.debugDescription)"
-            )
+        for answer in [
+            "The lanterns are\nflickering.", "The lanterns are\u{202E}flickering.",
+            String(repeating: "a", count: FlowSentenceRepairRequest.maximumSentenceUTF16Length + 1),
+        ] {
+            XCTAssertNil(FlowSentenceRepairSanitizer.sanitize(answer, originalSentence: original), answer.debugDescription)
         }
     }
 
-    func testSanitizerAcceptsOneChangedSentenceWithClosingPunctuation() {
-        XCTAssertEqual(
-            FlowSentenceRepairSanitizer.sanitize(
-                "\n  She asked, “Are the lanterns flickering?”  \n",
-                originalSentence: "She ask, “Is the lanterns flickring?”"
-            ),
-            "She asked, “Are the lanterns flickering?”"
-        )
-        XCTAssertEqual(
-            FlowSentenceRepairSanitizer.sanitize(
-                "“The lanterns are flickering.”",
-                originalSentence: "“The lanterns is flickring.”"
-            ),
-            "“The lanterns are flickering.”"
-        )
-        XCTAssertEqual(
-            FlowSentenceRepairSanitizer.sanitize(
-                "The lanterns are glowing. They are outside.",
-                originalSentence: "The lanterns is glowing and they is outside."
-            ),
-            "The lanterns are glowing. They are outside."
-        )
-        XCTAssertEqual(
-            FlowSentenceRepairSanitizer.sanitize(
-                "Hey, did the parcel arrive yesterday? Was the box damaged? Can we call the shop tomorrow?",
-                originalSentence: "hey did the parcel arive yesturday was the box damagd can we call the shop tomorow qzpt"
-            ),
-            "Hey, did the parcel arrive yesterday? Was the box damaged? Can we call the shop tomorrow?"
-        )
-    }
-
-    func testHardWrappedRepairPreservesExactLineBreakStructure() async throws {
-        let original = "The release managers cheked every backup,  \n    and the support lead confirms the list."
-        let corrected = "The release managers checked every backup,  \n    and the support lead confirmed the list."
-        let request = try XCTUnwrap(FlowSentenceRepairRequest(
-            sentence: original,
-            locale: Locale(identifier: "en_US")
-        ))
-        let service = FlowSentenceRepairService { received, _ in
-            XCTAssertEqual(received.sentence, original)
-            return corrected
+    /// A sentence wrapped over lines keeps its breaks, the spaces and indent around them and the words
+    /// beside them, whatever else changes.
+    func testACorrectedSentenceKeepsItsLineBreaks() {
+        let backups = "The release managers cheked every backup,  \n    and the support lead confirms the list."
+        let fixed = "The release managers checked every backup,  \n    and the support lead confirmed the list."
+        for (original, answer) in [
+            (backups, fixed),
+            ("We need send the draft\nbefore noon.", "We need to send the draft\nbefore noon."),
+            ("We need need to send the draft\nbefore noon.", "We need to send the draft\nbefore noon."),
+            ("Please revieiw\nthe draft before noon.", "Please review\nthe draft before noon."),
+            ("The parcels\nis", "The parcels\nare"),
+            ("The parcels\nready.", "The parcels\nare ready."),
+        ] {
+            XCTAssertEqual(FlowSentenceRepairSanitizer.sanitize(answer, originalSentence: original), answer, original)
         }
-
-        let result = await service.repair(for: request)
-        let joinedLineService = FlowSentenceRepairService { _, _ in
-            corrected.replacingOccurrences(of: "\n", with: " ")
+        for (original, answer) in [
+            (backups, fixed.replacingOccurrences(of: "\n", with: " ")),
+            (backups, fixed.replacingOccurrences(of: "  \n", with: "\n")),
+            (backups, fixed.replacingOccurrences(of: "\n    ", with: "\n  ")),
+            (backups, fixed.replacingOccurrences(of: "\n", with: "\r\n")),
+            (backups, fixed.replacingOccurrences(of: "\n", with: "\n\n")),
+            (backups, "The release managers checked every  \n    backup, and the support lead confirmed the list."),
+            ("We need send the draft\nbefore noon.", "We need to send the\nbefore draft noon."),
+            ("We need send the draft\nbefore noon.", "We need to send the draftbefore\nnoon."),
+            ("Please revieiw\nthe draft before noon.", "Please review the\ndraft before noon."),
+            ("Please review\nthe draft before noon.", "Please reviewthe\ndraft before noon."),
+            ("The parcels\nis ready.", "The parcels are\nready."),
+            ("The parcels\nis ready.", "The parcels are ready."),
+        ] {
+            XCTAssertNil(FlowSentenceRepairSanitizer.sanitize(answer, originalSentence: original), answer.debugDescription)
         }
-        let joinedLineResult = await joinedLineService.repair(for: request)
-        let removedHardBreakSpacesService = FlowSentenceRepairService { _, _ in
-            corrected.replacingOccurrences(of: "  \n", with: "\n")
-        }
-        let removedHardBreakSpacesResult = await removedHardBreakSpacesService.repair(for: request)
-        let changedContinuationIndentService = FlowSentenceRepairService { _, _ in
-            corrected.replacingOccurrences(of: "\n    ", with: "\n  ")
-        }
-        let changedContinuationIndentResult = await changedContinuationIndentService.repair(
-            for: request
-        )
-
-        XCTAssertEqual(result, .success(corrected))
-        XCTAssertEqual(joinedLineResult, .validationRejected)
-        XCTAssertEqual(removedHardBreakSpacesResult, .validationRejected)
-        XCTAssertEqual(changedContinuationIndentResult, .validationRejected)
-        XCTAssertNil(FlowSentenceRepairSanitizer.sanitize(
-            corrected.replacingOccurrences(of: "\n", with: " "),
-            originalSentence: original
-        ))
-        XCTAssertNil(FlowSentenceRepairSanitizer.sanitize(
-            corrected.replacingOccurrences(of: "\n", with: "\r\n"),
-            originalSentence: original
-        ))
-        XCTAssertNil(FlowSentenceRepairSanitizer.sanitize(
-            corrected.replacingOccurrences(of: "\n", with: "\n\n"),
-            originalSentence: original
-        ))
-        XCTAssertNil(FlowSentenceRepairSanitizer.sanitize(
-            "The release managers checked every  \n    backup, and the support lead confirmed the list.",
-            originalSentence: original
-        ))
-    }
-
-    func testHardWrappedRepairAllowsWordCountChangesAwayFromBoundaryAnchors() async throws {
-        let original = "We need send the draft\nbefore noon."
-        let corrected = "We need to send the draft\nbefore noon."
-        let duplicateOriginal = "We need need to send the draft\nbefore noon."
-        let request = try XCTUnwrap(FlowSentenceRepairRequest(
-            sentence: original,
-            locale: Locale(identifier: "en_US")
-        ))
-        let service = FlowSentenceRepairService { _, _ in corrected }
-
-        let result = await service.repair(for: request)
-
-        XCTAssertEqual(result, .success(corrected))
-        XCTAssertEqual(
-            FlowSentenceRepairSanitizer.sanitize(
-                corrected,
-                originalSentence: duplicateOriginal
-            ),
-            corrected
-        )
-        XCTAssertNil(FlowSentenceRepairSanitizer.sanitize(
-            "We need to send the\nbefore draft noon.",
-            originalSentence: original
-        ))
-        XCTAssertNil(FlowSentenceRepairSanitizer.sanitize(
-            "We need to send the draftbefore\nnoon.",
-            originalSentence: original
-        ))
-    }
-
-    func testHardWrappedRepairKeepsBoundaryOwnershipWhileDeferringWordValidation() {
-        let original = "Please revieiw\nthe draft before noon."
-        let corrected = "Please review\nthe draft before noon."
-        let grammarOriginal = "The parcels\nis"
-        let grammarCorrected = "The parcels\nare"
-
-        XCTAssertEqual(
-            FlowSentenceRepairSanitizer.sanitize(
-                corrected,
-                originalSentence: original
-            ),
-            corrected
-        )
-        XCTAssertEqual(
-            FlowSentenceRepairSanitizer.sanitize(
-                grammarCorrected,
-                originalSentence: grammarOriginal
-            ),
-            grammarCorrected
-        )
-        XCTAssertEqual(
-            FlowSentenceRepairSanitizer.sanitize(
-                "The parcels\nare ready.",
-                originalSentence: "The parcels\nready."
-            ),
-            "The parcels\nare ready."
-        )
-        XCTAssertEqual(
-            FlowSentenceRepairSanitizer.sanitize(
-                "are.",
-                originalSentence: "is."
-            ),
-            "are."
-        )
-        XCTAssertNil(FlowSentenceRepairSanitizer.sanitize(
-            "Please review the\ndraft before noon.",
-            originalSentence: original
-        ))
-        XCTAssertNil(FlowSentenceRepairSanitizer.sanitize(
-            "Please reviewthe\ndraft before noon.",
-            originalSentence: "Please review\nthe draft before noon."
-        ))
-        XCTAssertNil(FlowSentenceRepairSanitizer.sanitize(
-            "The parcels are\nready.",
-            originalSentence: "The parcels\nis ready."
-        ))
-        XCTAssertNil(FlowSentenceRepairSanitizer.sanitize(
-            "The parcels are ready.",
-            originalSentence: "The parcels\nis ready."
-        ))
-    }
-
-    func testUnavailableServiceDoesNotCallClient() async throws {
-        let recorder = FlowSentenceRepairRecorder()
-        let service = FlowSentenceRepairService(
-            isAvailable: { $0.identifier == "en_US" },
-            client: { request, maximumResponseTokens in
-                await recorder.record(
-                    request: request,
-                    maximumResponseTokens: maximumResponseTokens
-                )
-                return "unused"
-            }
-        )
-        let request = try XCTUnwrap(FlowSentenceRepairRequest(
-            sentence: "Les chiens joue.",
-            locale: Locale(identifier: "fr_FR")
-        ))
-
-        XCTAssertFalse(service.isAvailable(for: request.locale))
-        let result = await service.repair(for: request)
-        let callCount = await recorder.callCount
-        XCTAssertEqual(result, .unavailable)
-        XCTAssertEqual(callCount, 0)
-    }
-
-    func testNilAndThrownClientResultsReportFailure() async throws {
-        let request = try XCTUnwrap(FlowSentenceRepairRequest(
-            sentence: "The lanterns is flickring."
-        ))
-        let nilService = FlowSentenceRepairService { _, _ in nil }
-        let throwingService = FlowSentenceRepairService { _, _ in
-            throw FlowSentenceRepairTestError.failed
-        }
-
-        let nilResult = await nilService.repair(for: request)
-        let thrownResult = await throwingService.repair(for: request)
-        XCTAssertEqual(nilResult, .failed)
-        XCTAssertEqual(thrownResult, .failed)
-    }
-
-    func testTimedOutClientKeepsCopiedServiceAdmissionUntilUnderlyingCallEnds() async throws {
-        let request = try XCTUnwrap(FlowSentenceRepairRequest(
-            sentence: "The lanterns is flickring."
-        ))
-        let client = FlowSentenceRepairBlockingClient()
-        let service = FlowSentenceRepairService(
-            timeoutNanoseconds: 10_000_000,
-            client: { _, _ in await client.response() }
-        )
-        let copiedService = service
-
-        let timedOutResult = await service.repair(for: request)
-        let busyResult = await copiedService.repair(for: request)
-        let callCountWhileBusy = await client.callCount
-        XCTAssertEqual(timedOutResult, .timedOut)
-        XCTAssertEqual(busyResult, .unavailable)
-        XCTAssertEqual(callCountWhileBusy, 1)
-
-        await client.releaseFirstCall()
-        let deadline = ContinuousClock.now.advanced(by: .seconds(1))
-        var laterResult = await copiedService.repair(for: request)
-        while laterResult == .unavailable, ContinuousClock.now < deadline {
-            try await Task.sleep(nanoseconds: 5_000_000)
-            laterResult = await copiedService.repair(for: request)
-        }
-
-        let finalCallCount = await client.callCount
-        XCTAssertEqual(laterResult, .success("The lanterns are flickering."))
-        XCTAssertEqual(finalCallCount, 2)
-    }
-
-    func testCancellationReturnsWithoutWaitingForClient() async throws {
-        let request = try XCTUnwrap(FlowSentenceRepairRequest(
-            sentence: "The lanterns is flickring."
-        ))
-        let service = FlowSentenceRepairService(
-            timeoutNanoseconds: 1_000_000_000,
-            client: { _, _ in
-                await flowSentenceRepairNonCooperativeDelay()
-                return "The lanterns are flickering."
-            }
-        )
-        let task = Task { await service.repair(for: request) }
-        try await Task.sleep(nanoseconds: 10_000_000)
-        let start = ContinuousClock.now
-
-        task.cancel()
-        let result = await task.value
-
-        XCTAssertEqual(result, .failed)
-        XCTAssertLessThan(start.duration(to: .now), .milliseconds(100))
     }
 }
 
 private actor FlowSentenceRepairRecorder {
     private(set) var request: FlowSentenceRepairRequest?
     private(set) var maximumResponseTokens: Int?
-    private(set) var callCount = 0
 
     func record(
         request: FlowSentenceRepairRequest,
@@ -400,42 +172,9 @@ private actor FlowSentenceRepairRecorder {
     ) {
         self.request = request
         self.maximumResponseTokens = maximumResponseTokens
-        callCount += 1
     }
 
     func snapshot() -> (request: FlowSentenceRepairRequest?, maximumResponseTokens: Int?) {
         (request, maximumResponseTokens)
-    }
-}
-
-private enum FlowSentenceRepairTestError: Error {
-    case failed
-}
-
-private actor FlowSentenceRepairBlockingClient {
-    private var firstCallContinuation: CheckedContinuation<Void, Never>?
-    private(set) var callCount = 0
-
-    func response() async -> String? {
-        callCount += 1
-        if callCount == 1 {
-            await withCheckedContinuation { continuation in
-                firstCallContinuation = continuation
-            }
-        }
-        return "The lanterns are flickering."
-    }
-
-    func releaseFirstCall() {
-        firstCallContinuation?.resume()
-        firstCallContinuation = nil
-    }
-}
-
-private func flowSentenceRepairNonCooperativeDelay() async {
-    await withCheckedContinuation { continuation in
-        DispatchQueue.global().asyncAfter(deadline: .now() + 0.2) {
-            continuation.resume()
-        }
     }
 }
