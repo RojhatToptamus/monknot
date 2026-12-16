@@ -438,7 +438,7 @@ final class WindowChromeInteractionTests: XCTestCase {
         XCTAssertEqual(window.zoomCallCount, 1)
     }
 
-    func testTopNavigationControlsRemainOutsideTheExplicitTitleBarDragGap() throws {
+    func testTheWholeTitlebarMovesTheWindowAndItsControlsStayAboveIt() throws {
         let theme = AppTheme.defaultDark
         let chromeHeight = MonknotMetrics.chromeHeight(theme: theme, zoomScale: 1)
         let actions = TopBarActionRecorder()
@@ -481,14 +481,14 @@ final class WindowChromeInteractionTests: XCTestCase {
         window.layoutIfNeeded()
         host.layoutSubtreeIfNeeded()
 
-        let dragView = try XCTUnwrap(
-            host.allDescendantsForTesting()
-                .compactMap { $0 as? WindowTitleBarDragArea.NativeTitleBarDragView }
-                .first
-        )
-        let dragFrame = dragView.convert(dragView.bounds, to: host)
-        XCTAssertGreaterThan(dragFrame.minX, host.bounds.minX)
-        XCTAssertLessThan(dragFrame.maxX, host.bounds.maxX)
+        let dragViews = host.allDescendantsForTesting().compactMap { $0 as? WindowTitleBarDragArea.NativeTitleBarDragView }
+        let dragView = try XCTUnwrap(dragViews.max { $0.frame.width < $1.frame.width })
+        XCTAssertEqual(dragView.convert(dragView.bounds, to: host), host.bounds)
+        // A gap between controls moves the window: the room around the window buttons, the bar's edges.
+        for point in [NSPoint(x: 3, y: 3), NSPoint(x: 600, y: host.bounds.midY), NSPoint(x: host.bounds.maxX - 2, y: 3)] {
+            let hit = try XCTUnwrap(host.hitTest(point))
+            XCTAssertTrue(hit is WindowTitleBarDragArea.NativeTitleBarDragView, "\(point) does not move the window")
+        }
 
         let otherWindow = NSWindow(
             contentRect: NSRect(x: 40, y: 40, width: 200, height: 120),

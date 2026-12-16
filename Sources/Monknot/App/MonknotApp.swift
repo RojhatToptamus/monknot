@@ -261,6 +261,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         // Monknot has its own document tabs; the system's window tabs (Show Tab Bar, Merge All
         // Windows) would offer a second, conflicting kind.
         NSWindow.allowsAutomaticWindowTabbing = false
+        // The View menu has its own Enter Full Screen; AppKit would add a second one.
+        UserDefaults.standard.register(defaults: ["NSFullScreenMenuItemEverywhere": false])
         // Before launch finishes, so a Finder service request that launches the app is delivered.
         NSApp.servicesProvider = self
     }

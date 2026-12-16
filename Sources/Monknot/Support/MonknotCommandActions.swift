@@ -67,6 +67,8 @@ struct MonknotCommandActions {
     let toggleTerminalFullscreen: () -> Void
     let canToggleTerminalFullscreen: Bool
     let toggleSidebar: () -> Void
+    let isFullScreen: Bool
+    let toggleFullScreen: () -> Void
     let toggleSplitView: () -> Void
     let canToggleSplitView: Bool
     let togglePDFNavigator: () -> Void
@@ -557,6 +559,14 @@ struct MonknotCommandMenu: Commands {
                     actions?.resetZoom()
                 }
             }
+            .disabled(actions == nil)
+
+            Divider()
+
+            Button(actions?.isFullScreen == true ? "Exit Full Screen" : "Enter Full Screen") {
+                actions?.toggleFullScreen()
+            }
+            .keyboardShortcut("f", modifiers: [.command, .control])
             .disabled(actions == nil)
         }
     }

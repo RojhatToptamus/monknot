@@ -25,6 +25,8 @@ struct TopNavigationBar: View {
     let zoomScale: Double
     let isTerminalPresented: Bool
     let isSidebarVisible: Bool
+    /// The window buttons leave the titlebar in full screen, and so does the room for them.
+    var isFullScreen = false
     let toggleTerminal: () -> Void
     let toggleSidebar: () -> Void
     let toggleSplitView: () -> Void
@@ -64,10 +66,12 @@ struct TopNavigationBar: View {
     var body: some View {
         // Groups 8 apart, items within a group 2 apart, and never a rule (design.md §10.1).
         HStack(spacing: scaled(MonknotMetrics.barGroupGapBase)) {
-            Color.clear
-                .frame(width: MonknotMetrics.trafficLightReserveBase)
-                .allowsHitTesting(false)
-                .accessibilityHidden(true)
+            if !isFullScreen {
+                Color.clear
+                    .frame(width: MonknotMetrics.trafficLightReserveBase)
+                    .allowsHitTesting(false)
+                    .accessibilityHidden(true)
+            }
 
             sidebarToggleButton
                 .allowsTopBarWindowActivationEvents()
@@ -114,6 +118,10 @@ struct TopNavigationBar: View {
                 .allowsTopBarWindowActivationEvents()
         }
         .monknotTitlebarRowLayout(theme: theme, zoomScale: zoomScale)
+        .background {
+            WindowTitleBarDragArea()
+                .accessibilityHidden(true)
+        }
         .onChange(of: documentSearch.focusSerial) { _, _ in
             focusDocumentSearchField()
         }

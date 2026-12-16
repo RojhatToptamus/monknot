@@ -1006,7 +1006,14 @@ window's left edge as from its top (16). The terminal toggle ends over the termi
 (card margin 6 + bar padding 6 = **12**), so its glyph stands in the column of the bar's close
 button; its ink then sits 17 from the right edge, matching the left. Both follow workspace zoom as
 those columns do (`MonknotMetrics.titlebarLeadingInset`, `titlebarTrailingInset`). Move the native
-traffic-light trio as one group so its macOS inter-button spacing remains unchanged.
+traffic-light trio as one group so its macOS inter-button spacing remains unchanged, and put it back
+in the same pass whenever AppKit lays its titlebar out (`WindowChromeConfigurator`).
+
+Every part of the titlebar that is not a control drags the window, and a double-click there does what
+System Settings says (zoom, minimize or nothing). In full screen the window buttons leave the titlebar
+and the row closes up over their place. The window gets as small as 488 × 360, the sidebar at its
+minimum beside the document at its own, so it fits a third or a quarter of a small screen; under
+that the sidebar steps aside.
 
 Navigation leading, document actions trailing, as a macOS window's toolbar orders them. **Exactly
 two affordances right of the gap.** There is no ⋯ overflow: anything that would land in one belongs

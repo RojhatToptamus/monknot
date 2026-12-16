@@ -374,6 +374,7 @@ struct ContentView: View {
     @State private var sidebarNewItemRequest: SidebarNewItemRequest?
     /// Each change selects every row the sidebar's tree shows.
     @State private var sidebarSelectAllRequest = 0
+    @State private var isFullScreen = false
     @State private var successNotice: SuccessNotice?
     @State private var pendingWorkspaceRemoval: SavedWorkspaceRemoval?
     @State private var pendingPDFExportDocument: WorkspaceDocument?
@@ -546,7 +547,8 @@ struct ContentView: View {
                     theme: activeTheme,
                     zoomScale: zoomScale
                 ),
-                enablesStandardWindowControls: true
+                enablesStandardWindowControls: true,
+                onFullScreenChange: { isFullScreen = $0 }
             ))
             .background(WindowCloseGuard(
                 terminationCoordinator: terminationCoordinator,
@@ -951,6 +953,7 @@ struct ContentView: View {
             zoomScale: zoomScale,
             isTerminalPresented: panes.presentation.showsTerminal,
             isSidebarVisible: panes.presentation.showsSidebar,
+            isFullScreen: isFullScreen,
             toggleTerminal: { toggleTerminalDrawer(animated: true) },
             toggleSidebar: { toggleSidebar(animated: true) },
             toggleSplitView: toggleMarkdownSplitView,
@@ -2370,6 +2373,8 @@ struct ContentView: View {
             toggleTerminalFullscreen: { toggleTerminalFullscreen(animated: true) },
             canToggleTerminalFullscreen: panes.presentation.showsTerminal,
             toggleSidebar: { toggleSidebar(animated: true) },
+            isFullScreen: isFullScreen,
+            toggleFullScreen: { responderWindow?.toggleFullScreen(nil) },
             toggleSplitView: { toggleMarkdownSplitView() },
             canToggleSplitView: canToggleMarkdownSplitView,
             togglePDFNavigator: {
