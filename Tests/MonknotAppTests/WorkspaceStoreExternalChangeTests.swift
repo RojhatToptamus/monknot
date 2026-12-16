@@ -90,4 +90,35 @@ final class WorkspaceStoreExternalChangeTests: WorkspaceStoreConflictTestCase {
         XCTAssertNil(store.externalDocumentReview)
         XCTAssertTrue(store.saveState(for: document.id).isClean)
     }
+
+    /// A note with unsaved text whose file changes while another note is open says so when it opens
+    /// again. It keeps its text, and Save does not write over the file.
+    func testAnUnsavedNoteChangedBehindAnotherSaysSoWhenItOpensAgain() async throws {
+        let root = try makeTemporaryDirectory()
+        let firstURL = root.appendingPathComponent("A.md")
+        let secondURL = root.appendingPathComponent("B.md")
+        try "A disk\n".write(to: firstURL, atomically: true, encoding: .utf8)
+        try "B disk\n".write(to: secondURL, atomically: true, encoding: .utf8)
+        let store = makeWorkspaceStore()
+        store.openWorkspace(root, selecting: firstURL)
+        let opened = await waitUntil { !store.isBusy && !store.isDocumentLoading && store.documentText == "A disk\n" }
+        XCTAssertTrue(opened)
+        store.testing_stopFileWatcher()
+        store.setDocumentText("A local\n")
+
+        XCTAssertTrue(store.selectDocument(id: secondURL.standardizedFileURL.path))
+        let switched = await waitUntil { !store.isDocumentLoading && store.documentText == "B disk\n" }
+        XCTAssertTrue(switched)
+        XCTAssertFalse(store.selectedDocumentExternalChange)
+        try "A external\n".write(to: firstURL, atomically: true, encoding: .utf8)
+
+        XCTAssertTrue(store.selectDocument(id: firstURL.standardizedFileURL.path))
+        let returned = await waitUntil { !store.isDocumentLoading && store.documentText == "A local\n" }
+        XCTAssertTrue(returned)
+        XCTAssertTrue(store.selectedDocumentExternalChange)
+        store.saveSelectedFile()
+        _ = await waitUntil { !store.isSaving }
+        XCTAssertEqual(try String(contentsOf: firstURL, encoding: .utf8), "A external\n")
+        XCTAssertTrue(store.hasUnsavedChanges)
+    }
 }
