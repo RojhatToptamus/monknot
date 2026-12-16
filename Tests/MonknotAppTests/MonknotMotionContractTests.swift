@@ -1,5 +1,6 @@
 import Foundation
 import XCTest
+@testable import MonknotApp
 
 /// A state change animates only what it changes (design.md §11). `.animation(_:value:)` animates
 /// everything in its subtree that changes in the same update, frames included, so a row or button
@@ -38,6 +39,11 @@ final class MonknotMotionContractTests: XCTestCase {
         XCTAssertEqual(Self.valueKeyedAnimations(in: ".animation(\n    MonknotMotion.outlineAnimation(reduceMotion: x),\n    value: isExpanded\n)"), 1)
         XCTAssertEqual(Self.valueKeyedAnimations(in: ".animation(MonknotMotion.hoverAnimation) { $0.opacity(value) }"), 0)
         XCTAssertEqual(Self.valueKeyedAnimations(in: "TimelineView(.animation(minimumInterval: 1, paused: false))"), 0)
+    }
+
+    func testReduceMotionMakesAStateChangeInstant() {
+        XCTAssertNotNil(MonknotMotion.stateMotion(reduceMotion: false))
+        XCTAssertNil(MonknotMotion.stateMotion(reduceMotion: true))
     }
 
     /// Counts `.animation(...)` calls whose arguments, up to the matching parenthesis, name `value:`.

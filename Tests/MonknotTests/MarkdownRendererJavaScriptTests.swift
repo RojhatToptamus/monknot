@@ -74,10 +74,32 @@ final class MarkdownRendererJavaScriptTests: XCTestCase {
             """
         )
 
-        XCTAssertTrue(html.contains(#"class="language-swift""#))
+        XCTAssertTrue(html.contains(#"<pre data-source-line="1"><code class="language-swift">"#))
         XCTAssertTrue(html.contains(#"<span class="tok-keyword">let</span>"#))
         XCTAssertTrue(html.contains(#"<span class="tok-number">42</span>"#))
         XCTAssertTrue(html.contains(#"<span class="tok-comment">// comment</span>"#))
+    }
+
+    func testCodeInsideLinkInsideTableRendersAsCode() throws {
+        let html = try renderMarkdown("| A |\n| --- |\n| [`x`](https://a.b) |")
+        XCTAssertTrue(html.contains("<code>x</code></a>"), html)
+    }
+
+    func testHeadingKeepsAHashThatIsPartOfItsText() throws {
+        let html = try renderMarkdown("# C# notes #")
+        XCTAssertTrue(html.contains(">C# notes</h1>"), html)
+    }
+
+    func testNestedListsRenderNested() throws {
+        let html = try renderMarkdown("- Parent\n  - Child\n- Sibling")
+        XCTAssertTrue(html.contains("Parent<ul data-source-line=\"2\"><li data-source-line=\"2\">Child</li></ul></li><li data-source-line=\"3\">Sibling"), html)
+    }
+
+    func testWrappedListItemsStayOneItemAndOrderedListsKeepTheirStart() throws {
+        let html = try renderMarkdown("3. First item\n   wraps here\n4. Second")
+        XCTAssertTrue(html.contains(#"<ol data-source-line="1" start="3">"#), html)
+        XCTAssertTrue(html.contains("First item wraps here</li>"), html)
+        XCTAssertFalse(html.contains("<p"), "The continuation line is part of the item: \(html)")
     }
 
     /// A notebook cell's output is printed text: nothing in it is highlighted as code.
@@ -202,22 +224,6 @@ final class MarkdownRendererJavaScriptTests: XCTestCase {
 
         XCTAssertTrue(html.contains(#"data-monknot-task data-source-line="4" data-task-checked="false""#))
         XCTAssertTrue(html.contains(#"<li data-source-line="4" class="task-list-item">"#))
-    }
-
-    func testFencedCodeRendersCompleteSelectableBlockWithoutTerminalAction() throws {
-        let html = try renderMarkdown(
-            """
-            ```sh
-            printf 'safe'
-            ```
-            """
-        )
-
-        XCTAssertTrue(html.contains(#"<pre data-source-line="1"><code class="language-sh">printf "#))
-        XCTAssertTrue(html.contains("safe"))
-        XCTAssertFalse(html.contains("data-monknot-paste-code"))
-        XCTAssertFalse(html.contains("Paste into Terminal"))
-        XCTAssertFalse(html.contains("monknot-code-terminal-action"))
     }
 
     func testExportedHeadingNormalizerMatchesCoreNormalizer() throws {

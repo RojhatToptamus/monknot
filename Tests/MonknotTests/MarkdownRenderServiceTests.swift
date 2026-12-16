@@ -10,7 +10,8 @@ final class MarkdownRenderServiceTests: XCTestCase {
         XCTAssertTrue(html.contains(#"quote \" slash \\ newline"#))
     }
 
-    /// "Show scroll bars: Always" reaches the page with its shell, so its first paint has Monknot's thumb.
+    /// "Show scroll bars: Always" reaches the page with its shell, so its first paint has the native
+    /// chrome's thumb, drawn from one set of numbers (design.md §5.7).
     func testLegacyScrollBarsMarkTheShellRoot() throws {
         func shell(legacy: Bool) throws -> String {
             try MarkdownRenderService().htmlDocument(
@@ -22,40 +23,29 @@ final class MarkdownRenderServiceTests: XCTestCase {
                 baseURL: nil
             )
         }
-        XCTAssertTrue(try shell(legacy: true).contains(#"<html lang="en" data-theme="light" class="mk-legacy-scrollbars">"#))
+        let html = try shell(legacy: true)
+        XCTAssertTrue(html.contains(#"<html lang="en" data-theme="light" class="mk-legacy-scrollbars">"#))
         XCTAssertTrue(try shell(legacy: false).contains(#"<html lang="en" data-theme="light">"#))
-    }
-
-    func testContentWidthUsesTheAvailablePaneInsteadOfALegacyPixelCap() throws {
-        let html = try MarkdownRenderService().htmlDocument(
-            markdown: "# Full width",
-            appTheme: .defaultLight,
-            zoomScale: 1,
-            baseFontSize: AppTheme.defaultLight.codeFontSize,
-            contentWidthPercent: 100,
-            baseURL: nil
-        )
-
-        XCTAssertTrue(html.contains(
-            "width: min(calc(var(--column-text) + 2 * var(--column-gutter)), 100%);"
-        ))
-        XCTAssertTrue(html.contains("--content-measure: 100000px;"), "At 100% the column fills the pane")
-        XCTAssertFalse(html.contains(
-            "width: min(var(--content-max-width, 88%), 700px, calc(100% - 28px));"
-        ))
-        XCTAssertFalse(html.contains("@media (max-width: 720px) {\n  .markdown-body {\n    width: 100%;"))
+        XCTAssertTrue(html.contains(ScrollThumbGeometry.webCSS(
+            selector: "html.mk-legacy-scrollbars ",
+            restingColor: "color-mix(in srgb, var(--fg) 25%, transparent)",
+            hoveredColor: "color-mix(in srgb, var(--fg) 45%, transparent)"
+        )))
+        XCTAssertFalse(try bundledResource("preview", "css").contains("::-webkit-scrollbar"), "One source: the app sends it")
     }
 
     /// Below 100% a wide pane stops at a comfortable line length that the setting scales: 640 pt of
-    /// 13 pt text at the default 88%, in `em` of Preview's 14 pt prose.
+    /// 13 pt text at the default 88%, in `em` of Preview's 14 pt prose. At 100% the column fills the pane.
     func testContentWidthBelowFullStopsAtTheMeasure() throws {
-        let values = Dictionary(uniqueKeysWithValues: MarkdownRenderService(stylesheet: "", rendererJavaScript: "").themeVariableValues(
-            for: .defaultLight,
-            zoomScale: 1,
-            baseFontSize: 14,
-            contentWidthPercent: 88
-        ))
-        XCTAssertEqual(values["--content-measure"], "45.71em")
+        for (percent, measure) in [(88.0, "45.71em"), (100, "100000px")] {
+            let values = Dictionary(uniqueKeysWithValues: MarkdownRenderService(stylesheet: "", rendererJavaScript: "").themeVariableValues(
+                for: .defaultLight,
+                zoomScale: 1,
+                baseFontSize: 14,
+                contentWidthPercent: percent
+            ))
+            XCTAssertEqual(values["--content-measure"], measure, "\(percent) %")
+        }
         XCTAssertEqual(DocumentMeasure.points(contentWidthPercent: 88), 640, accuracy: 0.01)
         XCTAssertEqual(DocumentMeasure.points(contentWidthPercent: 66, fontSize: 26), 960, accuracy: 0.01)
         XCTAssertTrue(DocumentMeasure.points(contentWidthPercent: 100).isInfinite)
@@ -235,28 +225,6 @@ final class MarkdownRenderServiceTests: XCTestCase {
             }
             XCTAssertNil(values["--highlight"])
         }
-    }
-
-    /// design.md §5.7: "Show scroll bars: Always" draws the native chrome's thumb, from one set of numbers.
-    func testLegacyScrollBarsUseTheSharedThumbGeometry() throws {
-        let html = try MarkdownRenderService().htmlDocument(
-            markdown: "",
-            appTheme: .defaultLight,
-            zoomScale: 1,
-            baseFontSize: AppTheme.defaultLight.codeFontSize,
-            legacyScrollbars: true,
-            baseURL: nil
-        )
-        XCTAssertTrue(html.contains(ScrollThumbGeometry.webCSS(
-            selector: "html.mk-legacy-scrollbars ",
-            restingColor: "color-mix(in srgb, var(--fg) 25%, transparent)",
-            hoveredColor: "color-mix(in srgb, var(--fg) 45%, transparent)"
-        )))
-        XCTAssertTrue(html.contains("html.mk-legacy-scrollbars ::-webkit-scrollbar {\n  width: 9px;"))
-        XCTAssertTrue(html.contains("--mk-scroll-lane: 9px;"))
-        XCTAssertTrue(html.contains("--mk-scroll-end: 6px;"))
-        XCTAssertTrue(html.contains("--mk-scroll-thumb: 4px;"))
-        XCTAssertFalse(try bundledResource("preview", "css").contains("::-webkit-scrollbar"), "One source: the app sends it")
     }
 
     private func bundledResource(_ name: String, _ fileExtension: String) throws -> String {

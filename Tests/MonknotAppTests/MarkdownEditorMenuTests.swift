@@ -194,6 +194,21 @@ final class MarkdownEditorMenuTests: PreviewPageTestCase {
         _ = try await fixture.evaluate("document.querySelector('.mk-link-card button[aria-label=\"Remove link\"]').click(); true")
         let removed = await waitUntil { fixture.store.documentText == "See Example now.\n" }
         XCTAssertTrue(removed, fixture.store.documentText)
+
+        // ⌘K on plain text makes a link of it and gives the text its focus back.
+        let word = ("See Example now.\n" as NSString).range(of: "now")
+        try await fixture.setSelection(word.location, NSMaxRange(word))
+        fixture.press(.character("k"), modifiers: .command)
+        let asked = await waitUntil {
+            ((try? await fixture.evaluate("document.activeElement === document.querySelector('.mk-link-editor.mk-visible .mk-field')")) as? Bool) == true
+        }
+        XCTAssertTrue(asked, "⌘K opens the link field with focus in it")
+        _ = try await fixture.evaluate("document.querySelector('.mk-link-editor .mk-field').value = 'https://example.com/today'; true")
+        fixture.press(.return)
+        let linked = await waitUntil { fixture.store.documentText == "See Example [now](https://example.com/today).\n" }
+        XCTAssertTrue(linked, fixture.store.documentText)
+        let focusBack = try await fixture.evaluate("document.activeElement === document.getElementById('content')") as? Bool
+        XCTAssertEqual(focusBack, true)
     }
 
     // MARK: - The block menu's submenu

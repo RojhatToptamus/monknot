@@ -59,9 +59,16 @@ final class MarkdownVisualEditorTests: PreviewPageTestCase {
         let undoManager = try XCTUnwrap(fixture.webView.undoManager)
         XCTAssertTrue(undoManager.canUndo, "The Edit menu's Undo is enabled")
         XCTAssertEqual(undoManager.undoActionName, "Typing")
+        let version = try await fixture.evaluate("window.MonknotEditor.version()") as? Int
         undoManager.undo()
         let undone = await waitUntil { fixture.store.documentText == "Alpha\n" }
         XCTAssertTrue(undone, "One undo reverts the whole typing run: \(fixture.store.documentText)")
+        let synced = await waitUntil {
+            ((try? await fixture.evaluate("window.MonknotEditor.source()")) as? String) == "Alpha\n"
+        }
+        XCTAssertTrue(synced)
+        let after = try await fixture.evaluate("window.MonknotEditor.version()") as? Int
+        XCTAssertEqual(after, (version ?? 0) + 1, "The page takes the whole step as one patch, not one per key")
 
         XCTAssertTrue(undoManager.canRedo)
         undoManager.redo()
@@ -69,41 +76,33 @@ final class MarkdownVisualEditorTests: PreviewPageTestCase {
         XCTAssertTrue(redone, fixture.store.documentText)
     }
 
-    /// An undo that no longer fits the text (Source changed part of the typed words) changes
-    /// nothing: not the characters that still match, and nothing to redo afterwards.
-    func testUndoAfterSourceChangedTheTypedWordsChangesNothing() async throws {
-        let fixture = try await makeFixture(markdown: "Alpha\n")
+    /// An undo that no longer fits the text changes nothing: not where Source changed part of the
+    /// typed words, though some characters still match, and not where it moved the place a deletion
+    /// was made. Nothing is left to redo.
+    func testAnUndoThatNoLongerFitsChangesNothing() async throws {
+        let fixture = try await makeFixture(markdown: "Alpha\n\nOne two three\n")
         try await fixture.setSelection(5)
         fixture.type(" beta")
-        let typed = await waitUntil { fixture.store.documentText == "Alpha beta\n" }
+        let typed = await waitUntil { fixture.store.documentText == "Alpha beta\n\nOne two three\n" }
         XCTAssertTrue(typed, fixture.store.documentText)
-
-        let webView = try await fixture.editInSource { $0.replacingOccurrences(of: "beta", with: "bXta") }
-        let undoManager = try XCTUnwrap(webView.undoManager)
-        XCTAssertTrue(undoManager.canUndo)
-        undoManager.undo()
-        try await Task.sleep(nanoseconds: 300_000_000)
-        XCTAssertEqual(fixture.store.documentText, "Alpha bXta\n", "No part of the typing run is taken back")
-        let page = try await fixture.evaluate("window.MonknotEditor.source()") as? String
-        XCTAssertEqual(page, "Alpha bXta\n")
-        XCTAssertFalse(undoManager.canRedo, "A refused undo leaves nothing to redo")
-    }
-
-    /// Undoing a deletion inserts the deleted text again only where it was: after Source moved the
-    /// text, it inserts nothing anywhere.
-    func testUndoingADeletionAfterSourceMovedTheTextInsertsNothing() async throws {
-        let fixture = try await makeFixture(markdown: "One two three\n")
-        try await fixture.setSelection(8)
+        try await fixture.setSelection(20)
         for _ in 0..<4 { fixture.press(.backspace) }
-        let deleted = await waitUntil { fixture.store.documentText == "One three\n" }
+        let deleted = await waitUntil { fixture.store.documentText == "Alpha beta\n\nOne three\n" }
         XCTAssertTrue(deleted, fixture.store.documentText)
 
-        let webView = try await fixture.editInSource { "Zero " + $0 }
+        let webView = try await fixture.editInSource {
+            $0.replacingOccurrences(of: "beta", with: "bXta").replacingOccurrences(of: "One", with: "Zero One")
+        }
         let undoManager = try XCTUnwrap(webView.undoManager)
-        undoManager.undo()
-        try await Task.sleep(nanoseconds: 300_000_000)
-        XCTAssertEqual(fixture.store.documentText, "Zero One three\n")
-        XCTAssertFalse(undoManager.canRedo)
+        for step in ["the deletion", "the typing"] {
+            XCTAssertTrue(undoManager.canUndo, step)
+            undoManager.undo()
+            try await fixture.settle()
+            XCTAssertEqual(fixture.store.documentText, "Alpha bXta\n\nZero One three\n", step)
+            let page = try await fixture.evaluate("window.MonknotEditor.source()") as? String
+            XCTAssertEqual(page, fixture.store.documentText, step)
+            XCTAssertFalse(undoManager.canRedo, "\(step): a refused undo leaves nothing to redo")
+        }
     }
 
     /// A Source edit away from a step leaves it undoable and redoable.
@@ -151,25 +150,6 @@ final class MarkdownVisualEditorTests: PreviewPageTestCase {
         undoManager.undo()
         let undoneAgain = await waitUntil { fixture.store.documentText == "One\n" }
         XCTAssertTrue(undoneAgain, fixture.store.documentText)
-    }
-
-    /// Typed characters merge into one patch, so an undo is one change on the page, not one per key.
-    func testOneUndoOfATypingRunIsOneChangeOnThePage() async throws {
-        let fixture = try await makeFixture(markdown: "Alpha\n")
-        try await fixture.setSelection(5)
-        fixture.type(" beta gamma")
-        let typed = await waitUntil { fixture.store.documentText == "Alpha beta gamma\n" }
-        XCTAssertTrue(typed, fixture.store.documentText)
-        let version = try await fixture.evaluate("window.MonknotEditor.version()") as? Int
-        fixture.webView.undoManager?.undo()
-        let undone = await waitUntil { fixture.store.documentText == "Alpha\n" }
-        XCTAssertTrue(undone, fixture.store.documentText)
-        let synced = await waitUntil {
-            ((try? await fixture.evaluate("window.MonknotEditor.source()")) as? String) == "Alpha\n"
-        }
-        XCTAssertTrue(synced)
-        let after = try await fixture.evaluate("window.MonknotEditor.version()") as? Int
-        XCTAssertEqual(after, (version ?? 0) + 1, "The page applied the whole step as one patch")
     }
 
     /// A change from outside the editor leaves no step that could still fit; typing after it
@@ -222,28 +202,6 @@ final class MarkdownVisualEditorTests: PreviewPageTestCase {
         let checked = await waitUntil { fixture.store.documentText == "- [x] Ship it\n" }
         XCTAssertTrue(checked, fixture.store.documentText)
         XCTAssertEqual(fixture.webView.undoManager?.undoActionName, "Toggle Task")
-    }
-
-    func testCommandKOpensTheLinkEditorAndAppliesTheLink() async throws {
-        let fixture = try await makeFixture(markdown: "Read the docs today\n")
-        try await fixture.setSelection(9, 13)
-        fixture.press(.character("k"), modifiers: .command)
-        let opened = await waitUntil {
-            ((try? await fixture.evaluate("Boolean(document.querySelector('.mk-link-editor.mk-visible')) && document.activeElement === document.querySelector('.mk-field')")) as? Bool) == true
-        }
-        XCTAssertTrue(opened, "⌘K opens the link field with focus in it")
-        _ = try await fixture.evaluate("""
-        (() => {
-          const field = document.querySelector('.mk-field');
-          field.value = 'https://example.com/docs';
-          field.form.requestSubmit();
-          return true;
-        })()
-        """)
-        let linked = await waitUntil { fixture.store.documentText == "Read the [docs](https://example.com/docs) today\n" }
-        XCTAssertTrue(linked, fixture.store.documentText)
-        let focusBack = try await fixture.evaluate("document.activeElement === document.getElementById('content')") as? Bool
-        XCTAssertEqual(focusBack, true, "Applying the link returns focus to the text")
     }
 
     func testPastingRichTextInsertsMarkdown() async throws {
@@ -322,30 +280,25 @@ final class MarkdownVisualEditorTests: PreviewPageTestCase {
     private static let wikilinkNotes = ["Prototype.md", "Project Plan.md", "Improve process.md", "Archive/Meeting.md"]
     fileprivate static let wikilinkMenuRows = "[...document.querySelectorAll('.mk-menu.mk-visible[aria-label=\"Link to page\"] .mk-row-label')].map(e => e.textContent)"
 
-    func testTypingDoubleBracketOpensTheNoteMenu() async throws {
+    func testDoubleBracketListsTheNotesAndTabInsertsTheTopOne() async throws {
         let fixture = try await makeFixture(markdown: "See\n", notes: Self.wikilinkNotes)
         try await fixture.setSelection(3)
         fixture.type(" [[")
 
-        let rows = await fixture.wikilinkRows(matching: { !$0.isEmpty })
+        let all = await fixture.wikilinkRows(matching: { !$0.isEmpty })
         XCTAssertEqual(
-            rows,
+            all,
             WikilinkAutocompleteService.suggestions(partial: "", documents: fixture.store.markdownDocuments),
             "The menu lists the notes Source would complete, in Source's order"
         )
-        XCTAssertEqual(rows, ["Improve process", "Meeting", "Note", "Project Plan", "Prototype"])
+        XCTAssertEqual(all, ["Improve process", "Meeting", "Note", "Project Plan", "Prototype"])
         XCTAssertEqual(fixture.store.documentText, "See [[\n", "The brackets stay typed while the menu is open")
         let selected = try await fixture.evaluate("document.querySelector('.mk-menu.mk-visible .mk-menu-row.mk-selected .mk-row-label')?.textContent ?? ''") as? String
         XCTAssertEqual(selected, "Improve process", "The first note is selected")
         let slashShown = try await fixture.evaluate("Boolean(document.querySelector('.mk-menu.mk-visible[aria-label=\"Insert block\"]'))") as? Bool
         XCTAssertEqual(slashShown, false)
-    }
 
-    func testWikilinkQueryFiltersAndTabInsertsTheTopNote() async throws {
-        let fixture = try await makeFixture(markdown: "See\n", notes: Self.wikilinkNotes)
-        try await fixture.setSelection(3)
-        fixture.type(" [[pro")
-
+        fixture.type("pro")
         let filtered = await fixture.wikilinkRows(matching: { $0.first == "Prototype" })
         XCTAssertEqual(filtered, ["Prototype", "Project Plan", "Improve process"], "Prefix matches first, shorter titles first, then titles containing the text")
         XCTAssertEqual(filtered, WikilinkAutocompleteService.suggestions(partial: "pro", documents: fixture.store.markdownDocuments))
@@ -361,34 +314,19 @@ final class MarkdownVisualEditorTests: PreviewPageTestCase {
         XCTAssertEqual(menuShown, false, "Choosing a note closes the menu")
     }
 
-    /// Ranking runs off the main thread, so a list can arrive after ↓: the row the keys moved to stays
-    /// highlighted while it is listed, and ↩ chooses it.
-    func testAListArrivingAfterTheKeysMovedKeepsTheirRow() async throws {
-        let fixture = try await makeFixture(markdown: "See\n", notes: Self.wikilinkNotes)
-        try await fixture.setSelection(3)
-        fixture.type(" [[pro")
-        let rows = await fixture.wikilinkRows(matching: { $0.first == "Prototype" && $0.contains("Project Plan") })
-        fixture.press(.down)
-        // The same list again, as a late answer: the page takes only the one carrying its current
-        // query's serial, whichever of these that is.
-        let titles = String(decoding: try JSONEncoder().encode(rows), as: UTF8.self)
-        _ = try await fixture.evaluate("for (let serial = 1; serial <= 20; serial += 1) window.MonknotEditor.wikilinkSuggestions({ serial, titles: \(titles) }); true")
-        let highlighted = try await fixture.evaluate("document.querySelector('.mk-menu.mk-visible .mk-menu-row.mk-selected .mk-row-label')?.textContent ?? ''") as? String
-        XCTAssertEqual(highlighted, "Project Plan", "The list that arrived kept the row ↓ moved to")
-        fixture.press(.return)
-        let inserted = await waitUntil { fixture.store.documentText == "See [[Project Plan]]\n" }
-        XCTAssertTrue(inserted, fixture.store.documentText)
-    }
-
     func testChoosingANoteInsertsTheLinkAsOneUndoableStepWithTheCaretAfterIt() async throws {
         let fixture = try await makeFixture(markdown: "See\n", notes: Self.wikilinkNotes)
         try await fixture.setSelection(3)
         fixture.type(" [[pro")
-        _ = await fixture.wikilinkRows(matching: { $0.first == "Prototype" })
+        let rows = await fixture.wikilinkRows(matching: { $0.first == "Prototype" && $0.contains("Project Plan") })
 
         fixture.press(.down)
+        // Ranking runs off the main thread, so a list can arrive after ↓. The page takes only the one
+        // carrying its current query's serial, whichever of these that is.
+        let titles = String(decoding: try JSONEncoder().encode(rows), as: UTF8.self)
+        _ = try await fixture.evaluate("for (let serial = 1; serial <= 20; serial += 1) window.MonknotEditor.wikilinkSuggestions({ serial, titles: \(titles) }); true")
         let moved = try await fixture.evaluate("document.querySelector('.mk-menu.mk-visible .mk-menu-row.mk-selected .mk-row-label')?.textContent ?? ''") as? String
-        XCTAssertEqual(moved, "Project Plan", "↓ moves the selection")
+        XCTAssertEqual(moved, "Project Plan", "↓ moves the selection, and the list that arrived keeps it")
         fixture.press(.return)
         let inserted = await waitUntil { fixture.store.documentText == "See [[Project Plan]]\n" }
         XCTAssertTrue(inserted, "↩ replaces the brackets and query, and nothing else: \(fixture.store.documentText)")
@@ -425,7 +363,7 @@ final class MarkdownVisualEditorTests: PreviewPageTestCase {
         fixture.type("x")
         let typed = await waitUntil { fixture.store.documentText == "See [[Prox\n" }
         XCTAssertTrue(typed, fixture.store.documentText)
-        try await Task.sleep(nanoseconds: 200_000_000)
+        try await fixture.settle(milliseconds: 100)
         let reopened = try await fixture.evaluate("Boolean(document.querySelector('.mk-menu.mk-visible'))") as? Bool
         XCTAssertEqual(reopened, false, "Typing on after Esc does not bring the menu back")
     }
@@ -436,40 +374,19 @@ final class MarkdownVisualEditorTests: PreviewPageTestCase {
         fixture.type("[[")
         let typed = await waitUntil { fixture.store.documentText == "Use `co[[de` here\n" }
         XCTAssertTrue(typed, fixture.store.documentText)
-        try await Task.sleep(nanoseconds: 200_000_000)
+        try await fixture.settle(milliseconds: 100)
         let menuShown = try await fixture.evaluate("Boolean(document.querySelector('.mk-menu.mk-visible'))") as? Bool
         XCTAssertEqual(menuShown, false, "Code keeps `[[` as typed")
     }
 
     // MARK: - Changes from outside the editor
 
-    /// A change from outside reaches the page as a patch, not a reload, and is sent once however
-    /// often SwiftUI updates before the page answers.
-    func testAChangeFromOutsideReachesThePageOnceWithoutReloadingIt() async throws {
-        let fixture = try await makeFixture(markdown: "Line one\n")
-        _ = try await fixture.evaluate("window.__marker = 'same page'; true")
-        fixture.store.setDocumentText("Line one\nLine two\n")
-        for _ in 0..<5 {
-            await Task.yield()
-            fixture.harness.objectWillChange.send()
-        }
-        let synced = await waitUntil {
-            ((try? await fixture.evaluate("window.MonknotEditor.source()")) as? String) == "Line one\nLine two\n"
-        }
-        XCTAssertTrue(synced)
-        let marker = try await fixture.evaluate("window.__marker") as? String
-        XCTAssertEqual(marker, "same page", "The page was patched, not reloaded")
-        try await Task.sleep(nanoseconds: 300_000_000)
-        let page = try await fixture.evaluate("window.MonknotEditor.source()") as? String
-        XCTAssertEqual(page, "Line one\nLine two\n", "The insertion applied once")
-        XCTAssertEqual(fixture.store.documentText, "Line one\nLine two\n")
-    }
-
     /// The page types a character and reports it; before the report reaches the app, the store
     /// takes a change from outside and sends it. Both land once, in both places, and SwiftUI
     /// updating again before the page answers sends nothing twice.
     func testAChangeFromOutsideRacingATypedCharacterKeepsBoth() async throws {
         let fixture = try await makeFixture(markdown: "Hello\n")
+        _ = try await fixture.evaluate("window.__marker = 'same page'; true")
         try await fixture.setSelection(5)
         fixture.webView.evaluateJavaScript(
             "document.getElementById('content').dispatchEvent(new InputEvent('beforeinput', { inputType: 'insertText', data: 'X', bubbles: true, cancelable: true })); true",
@@ -486,7 +403,9 @@ final class MarkdownVisualEditorTests: PreviewPageTestCase {
             return ((try? await fixture.evaluate("window.MonknotEditor.source()")) as? String) == expected
         }
         XCTAssertTrue(synced, "store: \(fixture.store.documentText.debugDescription)")
-        try await Task.sleep(nanoseconds: 300_000_000)
+        let marker = try await fixture.evaluate("window.__marker") as? String
+        XCTAssertEqual(marker, "same page", "The page was patched, not reloaded")
+        try await fixture.settle(milliseconds: 100)
         XCTAssertEqual(fixture.store.documentText, expected)
         let page = try await fixture.evaluate("window.MonknotEditor.source()") as? String
         XCTAssertEqual(page, expected)
@@ -916,7 +835,7 @@ final class MarkdownVisualEditorTests: PreviewPageTestCase {
     func testAClickBelowTheTextChangesNothingAndTypingContinuesIt() async throws {
         let fixture = try await makeFixture(markdown: "Hello\n")
         try await fixture.clickBelowTheLastBlock()
-        try await Task.sleep(nanoseconds: 200_000_000)
+        try await fixture.settle(milliseconds: 100)
         XCTAssertEqual(fixture.store.documentText, "Hello\n")
         XCTAssertFalse(fixture.store.hasUnsavedChanges, "A click does not make the document dirty")
         XCTAssertEqual(fixture.webView.undoManager?.canUndo, false)
@@ -932,7 +851,7 @@ final class MarkdownVisualEditorTests: PreviewPageTestCase {
         let source = "| A | B |\n| --- | --- |\n| 1 | 2 |\n"
         let fixture = try await makeFixture(markdown: source)
         try await fixture.clickBelowTheLastBlock()
-        try await Task.sleep(nanoseconds: 200_000_000)
+        try await fixture.settle(milliseconds: 100)
         XCTAssertEqual(fixture.store.documentText, source)
         XCTAssertFalse(fixture.store.hasUnsavedChanges)
 
@@ -963,7 +882,7 @@ final class MarkdownVisualEditorTests: PreviewPageTestCase {
         client.insertText("나", replacementRange: none)
         let typed = await waitUntil { fixture.store.documentText == "A하나\n" }
         XCTAssertTrue(typed, fixture.store.documentText.debugDescription)
-        try await Task.sleep(nanoseconds: 200_000_000)
+        try await fixture.settle(milliseconds: 100)
         XCTAssertEqual(fixture.store.documentText, "A하나\n")
         let page = try await fixture.evaluate("window.MonknotEditor.source()") as? String
         XCTAssertEqual(page, "A하나\n")
@@ -986,7 +905,7 @@ final class MarkdownVisualEditorTests: PreviewPageTestCase {
           return true;
         })()
         """)
-        try await Task.sleep(nanoseconds: 200_000_000)
+        try await fixture.settle(milliseconds: 100)
         XCTAssertEqual(fixture.store.documentText, "A\n", "The marked ㄴ is not written while it is composed")
         _ = try await fixture.evaluate("""
         (() => {
@@ -1014,7 +933,7 @@ final class MarkdownVisualEditorTests: PreviewPageTestCase {
           return event.defaultPrevented;
         })()
         """)
-        try await Task.sleep(nanoseconds: 200_000_000)
+        try await fixture.settle(milliseconds: 100)
         XCTAssertEqual(fixture.store.documentText, "- One\n- Two\n", "The item was not indented")
     }
 
@@ -1035,7 +954,7 @@ final class MarkdownVisualEditorTests: PreviewPageTestCase {
           return true;
         })()
         """)
-        try await Task.sleep(nanoseconds: 200_000_000)
+        try await fixture.settle(milliseconds: 100)
         XCTAssertEqual(fixture.store.documentText, source, "Code keeps the two hyphens")
         XCTAssertFalse(fixture.store.hasUnsavedChanges)
     }
@@ -1078,27 +997,9 @@ final class MarkdownVisualEditorTests: PreviewPageTestCase {
 
     // MARK: - Icons
 
-    /// A selection the app sets (a restored caret, a revealed search match) is not a gesture: the format
-    /// bar stays hidden until the person selects something themselves.
+    /// A selection the app sets is not a gesture: the format bar stays hidden for the one a document
+    /// reopens with and for a revealed search match, until the person selects something themselves.
     func testFormatBarWaitsForThePersonsOwnSelection() async throws {
-        let markdown = "A paragraph with plain words to select.\n"
-        let fixture = try await makeFixture(markdown: markdown)
-        _ = try await fixture.evaluate("(() => { const s = document.createElement('style'); s.textContent = '.mk-floating { transition: none !important; }'; document.head.appendChild(s); return true; })()")
-        let plain = (markdown as NSString).range(of: "plain").location
-        try await fixture.setSelection(plain, plain + 5)
-        try await Task.sleep(nanoseconds: 300_000_000)
-        let shownForHost = try await fixture.evaluate("Boolean(document.querySelector('.mk-toolbar.mk-visible'))") as? Bool
-        XCTAssertEqual(shownForHost, false, "The app's selection shows no format bar")
-
-        _ = try await fixture.evaluate("document.getElementById('content').dispatchEvent(new MouseEvent('mouseup', {bubbles: true})); true")
-        try await Task.sleep(nanoseconds: 300_000_000)
-        let shownForPerson = try await fixture.evaluate("Boolean(document.querySelector('.mk-toolbar.mk-visible'))") as? Bool
-        XCTAssertEqual(shownForPerson, true, "Selecting with the mouse shows it")
-    }
-
-    /// A document reopens with the selection it was left with, and restoring it is no gesture either:
-    /// the format bar stays hidden until the person selects something.
-    func testARestoredSelectionComesBackWithoutTheFormatBar() async throws {
         let markdown = "A paragraph with plain words to select.\n"
         let plain = (markdown as NSString).range(of: "plain")
         let fixture = try await makeFixture(
@@ -1106,12 +1007,23 @@ final class MarkdownVisualEditorTests: PreviewPageTestCase {
             viewportState: DocumentViewportState(textSelection: DocumentTextSelection(location: plain.location, length: plain.length))
         )
         _ = try await fixture.evaluate("(() => { const s = document.createElement('style'); s.textContent = '.mk-floating { transition: none !important; }'; document.head.appendChild(s); return true; })()")
-        try await Task.sleep(nanoseconds: 300_000_000)
-
+        func showsBar() async throws -> Bool? {
+            try await fixture.settle(milliseconds: 150)
+            return try await fixture.evaluate("Boolean(document.querySelector('.mk-toolbar.mk-visible'))") as? Bool
+        }
+        let restored = try await showsBar()
+        XCTAssertEqual(restored, false, "A restored selection shows no format bar")
         let selection = try await fixture.evaluate("JSON.stringify(window.MonknotEditor.selection())") as? String
         XCTAssertTrue(selection?.contains("\(plain.location)") == true, "The selection comes back: \(selection ?? "none")")
-        let shown = try await fixture.evaluate("Boolean(document.querySelector('.mk-toolbar.mk-visible'))") as? Bool
-        XCTAssertEqual(shown, false, "A restored selection shows no format bar")
+
+        let words = (markdown as NSString).range(of: "words")
+        try await fixture.setSelection(words.location, NSMaxRange(words))
+        let revealed = try await showsBar()
+        XCTAssertEqual(revealed, false, "The app's selection shows no format bar")
+
+        _ = try await fixture.evaluate("document.getElementById('content').dispatchEvent(new MouseEvent('mouseup', {bubbles: true})); true")
+        let selected = try await showsBar()
+        XCTAssertEqual(selected, true, "Selecting with the mouse shows it")
     }
 
     /// The format bar's and link card's buttons are built once; when the page builds them before
@@ -1120,7 +1032,7 @@ final class MarkdownVisualEditorTests: PreviewPageTestCase {
         let fixture = try await makeFixture(markdown: "Make this strong\n")
         try await fixture.setSelection(10, 16)
         _ = try await fixture.evaluate("document.dispatchEvent(new MouseEvent('mouseup')); true")
-        try await Task.sleep(nanoseconds: 300_000_000)
+        try await fixture.settle(milliseconds: 100)
         let drawn = try await fixture.evaluate("[...document.querySelectorAll('.mk-layer .mk-icon')].filter(s => !s.style.webkitMaskImage).length") as? Int
         XCTAssertEqual(drawn, 0, "Every built glyph has its image")
 
@@ -1224,7 +1136,7 @@ final class MarkdownVisualEditorTests: PreviewPageTestCase {
         let fixture = try await makeFixture(markdown: "Hello world\n\n| A | B |\n| --- | --- |\n| x | y |\n")
         try await fixture.setSelection(11)
         fixture.type("/")
-        try await Task.sleep(nanoseconds: 200_000_000)
+        try await fixture.settle(milliseconds: 100)
         let midSentence = try await fixture.evaluate(Self.slashMenuShown) as? Bool
         XCTAssertEqual(midSentence, false, "A / typed after text is just a slash")
         fixture.press(.backspace)
@@ -1232,7 +1144,7 @@ final class MarkdownVisualEditorTests: PreviewPageTestCase {
         let cell = (fixture.store.documentText as NSString).range(of: "x").location + 1
         try await fixture.setSelection(cell)
         fixture.type("/")
-        try await Task.sleep(nanoseconds: 200_000_000)
+        try await fixture.settle(milliseconds: 100)
         let inCell = try await fixture.evaluate(Self.slashMenuShown) as? Bool
         XCTAssertEqual(inCell, false, "A table cell takes a / as text")
         fixture.press(.backspace)
@@ -1873,7 +1785,7 @@ final class MarkdownVisualEditorTests: PreviewPageTestCase {
             _ = try await fixture.evaluate("document.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true, cancelable: true })); document.dispatchEvent(new MouseEvent('mouseup', { bubbles: true, button: 0 })); true")
 
             _ = try await fixture.evaluate("document.querySelector('#content h1').dispatchEvent(new MouseEvent('mousemove', { bubbles: true })); true")
-            try await Task.sleep(nanoseconds: 300_000_000)
+            try await fixture.settle(milliseconds: 100)
             let words = (markdown as NSString).range(of: "centred paragraph").location
             try await fixture.setSelection(words, words + 17)
             _ = try await fixture.evaluate("document.getElementById('content').dispatchEvent(new MouseEvent('mouseup', {bubbles: true})); true")

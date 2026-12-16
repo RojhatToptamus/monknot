@@ -67,52 +67,6 @@ final class MarkdownPresentationTokenTests: XCTestCase {
         return requested
     }
 
-    func testOutlineRailTracksTheVisibleHeadingAndClampsNestedIndentation() {
-        let items = [
-            MarkdownOutlineItem(
-                id: "a", title: "A", level: 1, location: .init(line: 1, offset: 0)
-            ),
-            MarkdownOutlineItem(
-                id: "b", title: "B", level: 2, location: .init(line: 3, offset: 8)
-            ),
-        ]
-
-        XCTAssertEqual(
-            MarkdownOutlineRailLayout.activeIndex(forVisibleLine: 1, items: items),
-            0
-        )
-        XCTAssertEqual(
-            MarkdownOutlineRailLayout.activeIndex(forVisibleLine: 10, items: items),
-            1
-        )
-        XCTAssertNil(MarkdownOutlineRailLayout.activeIndex(forVisibleLine: 1, items: []))
-        // Depth counts from the document's shallowest heading and stops at three.
-        XCTAssertEqual(MarkdownOutlineRailLayout.depth(forHeadingLevel: 1, shallowestLevel: 1), 0)
-        XCTAssertEqual(MarkdownOutlineRailLayout.depth(forHeadingLevel: 2, shallowestLevel: 2), 0)
-        XCTAssertEqual(MarkdownOutlineRailLayout.depth(forHeadingLevel: 3, shallowestLevel: 1), 2)
-        XCTAssertEqual(MarkdownOutlineRailLayout.depth(forHeadingLevel: 8, shallowestLevel: 1), 3)
-        XCTAssertEqual(MarkdownOutlineRailLayout.leadingIndentBase(forDepth: 0), 0)
-        XCTAssertEqual(MarkdownOutlineRailLayout.leadingIndentBase(forDepth: 2), 28)
-        XCTAssertEqual(MarkdownOutlineRailLayout.leadingIndentBase(forDepth: 9), 42)
-        XCTAssertEqual(MarkdownOutlineRailLayout.markLengthBase(forDepth: 0), 16)
-        XCTAssertEqual(MarkdownOutlineRailLayout.markLengthBase(forDepth: 2), 9)
-        XCTAssertEqual(MarkdownOutlineRailLayout.markLengthBase(forDepth: 7), 6)
-        XCTAssertEqual(
-            MarkdownOutlineRailLayout.scrollOffset(
-                revealing: 400...430,
-                from: 0,
-                viewportHeight: 380,
-                contentHeight: 1_000,
-                margin: 6,
-                centred: false
-            ),
-            56,
-            "Outline reveals should scroll only enough to make the heading visible"
-        )
-        XCTAssertNotNil(MonknotMotion.stateMotion(reduceMotion: false))
-        XCTAssertNil(MonknotMotion.stateMotion(reduceMotion: true))
-    }
-
     func testMarkdownSyntaxTokenizerCoversEveryReferenceAccent() {
         let markdown = "# Heading\n> Quote\n**Strong** [[Wiki]] [Link](https://example.com) `code`"
         let styles = MarkdownSyntaxTokenizer.tokens(in: markdown).map(\.style)

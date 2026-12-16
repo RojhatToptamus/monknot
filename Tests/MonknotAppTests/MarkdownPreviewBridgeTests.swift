@@ -1,25 +1,25 @@
 import Foundation
+import MonknotCore
 import XCTest
 @testable import MonknotApp
 
 final class MarkdownPreviewBridgeTests: XCTestCase {
     private let identity = MarkdownPreviewRenderIdentity(documentID: "/workspace/Note.md", renderID: 7)
 
-    func testBridgeParsesLinkAndTaskMessages() {
-        XCTAssertEqual(
-            MarkdownPreviewView.Coordinator.bridgeInteraction(
-                from: payload(action: "link", extra: [
-                    "kind": "wikilink",
-                    "destination": "Daily Note#Plan",
-                ]),
-                expectedIdentity: identity
-            ),
-            .link(MarkdownPreviewLinkRequest(
-                identity: identity,
-                kind: .wikilink,
-                destination: "Daily Note#Plan"
-            ))
-        )
+    func testBridgeParsesLinkAndTaskMessages() throws {
+        for (kind, destination) in [("wikilink", "Daily Note#Plan"), ("markdown", "Folder/Guide.md#Setup")] {
+            XCTAssertEqual(
+                MarkdownPreviewView.Coordinator.bridgeInteraction(
+                    from: payload(action: "link", extra: ["kind": kind, "destination": destination]),
+                    expectedIdentity: identity
+                ),
+                .link(MarkdownPreviewLinkRequest(
+                    identity: identity,
+                    kind: try XCTUnwrap(MarkdownWorkspaceLinkKind(rawValue: kind)),
+                    destination: destination
+                ))
+            )
+        }
         XCTAssertEqual(
             MarkdownPreviewView.Coordinator.bridgeInteraction(
                 from: payload(action: "task", extra: [
@@ -34,23 +34,6 @@ final class MarkdownPreviewBridgeTests: XCTestCase {
                 sourceLine: 12,
                 expectedChecked: false,
                 desiredChecked: true
-            ))
-        )
-    }
-
-    func testReferenceStyleDestinationUsesExistingMarkdownLinkBridge() {
-        XCTAssertEqual(
-            MarkdownPreviewView.Coordinator.bridgeInteraction(
-                from: payload(action: "link", extra: [
-                    "kind": "markdown",
-                    "destination": "Folder/Guide.md#Setup",
-                ]),
-                expectedIdentity: identity
-            ),
-            .link(MarkdownPreviewLinkRequest(
-                identity: identity,
-                kind: .markdown,
-                destination: "Folder/Guide.md#Setup"
             ))
         )
     }

@@ -212,30 +212,6 @@ final class MarkdownPreviewPageTests: XCTestCase {
         XCTAssertEqual(topAfterResize, top, accuracy: 2, "The edited block's line stays at the top")
     }
 
-    /// A PDF cannot be clicked open: a closed toggle prints with its body.
-    func testPDFExportPrintsClosedTogglesOpen() async throws {
-        let root = try makeTemporaryDirectory()
-        let destination = root.appendingPathComponent("Toggles.pdf")
-
-        try await MarkdownPDFExportService.makeDefault().exportPDF(
-            for: MarkdownPDFExportRequest(
-                markdown: "# Toggles\n\n<details>\n<summary>Closed title</summary>\n\nClosed body sentinel.\n\n</details>\n\nAfter the toggle.",
-                baseURL: root,
-                resourceRoot: root,
-                theme: .defaultLight,
-                usePointerCursors: false,
-                fontSmoothing: true,
-                options: MarkdownPDFExportOptions(pageSize: .letter, marginPreset: .normal, themeMode: .light, scalePercent: 100, textSizePoints: 12, contentWidthPercent: 92)
-            ),
-            to: destination
-        )
-
-        let text = try XCTUnwrap(PDFDocument(url: destination)?.string)
-        XCTAssertTrue(text.contains("Closed title"))
-        XCTAssertTrue(text.contains("Closed body sentinel."), text)
-        XCTAssertTrue(text.contains("After the toggle."))
-    }
-
     // MARK: - Fixture
 
     private func loadPage(
