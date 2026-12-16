@@ -2816,7 +2816,11 @@ struct ContentView: View {
         symbolQuickOpen.dismiss()
         dismissWorkspaceSearch(restoreFocus: false)
         paletteFocusRestorer.capture(from: responderWindow)
-        quickOpen.present(documents: store.documents)
+        quickOpen.present(
+            documents: store.documents,
+            // The open file is the one place not worth going to.
+            recentIDs: store.recentDocuments().map(\.documentID).filter { $0 != store.selectedDocumentID }
+        )
     }
 
     private func showGoToSymbol() {

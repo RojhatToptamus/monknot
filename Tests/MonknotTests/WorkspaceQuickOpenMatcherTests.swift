@@ -13,6 +13,17 @@ final class WorkspaceQuickOpenMatcherTests: XCTestCase {
         let matches = WorkspaceQuickOpenMatcher.rankedDocuments(query: "", documents: scan.documents)
 
         XCTAssertEqual(matches.map(\.relativePath), ["alpha.md", "beta.md"])
+
+        let recent = [scan.documents[1].id, "/no/longer/there.md"]
+        XCTAssertEqual(
+            WorkspaceQuickOpenMatcher.rankedDocuments(query: "", documents: scan.documents, recentIDs: recent).map(\.relativePath),
+            ["beta.md", "alpha.md"],
+            "The files opened last come first"
+        )
+        XCTAssertEqual(
+            WorkspaceQuickOpenMatcher.rankedDocuments(query: "", documents: scan.documents, recentIDs: recent, limit: 1).map(\.relativePath),
+            ["beta.md"]
+        )
     }
 
     func testFuzzyMatchPrefersPathSegmentStarts() throws {

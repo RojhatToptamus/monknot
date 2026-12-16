@@ -3,14 +3,19 @@ import Foundation
 public enum WorkspaceQuickOpenMatcher {
     /// The documents whose path has the query's characters in order, best match first. Runs on each
     /// key, so it never sorts every match: in a large workspace most match a short query.
+    ///
+    /// Without a query the files opened last come first, then the others in the sidebar's order.
     public static func rankedDocuments(
         query: String,
         documents: [WorkspaceDocument],
+        recentIDs: [String] = [],
         limit: Int = 50
     ) -> [WorkspaceDocument] {
         let trimmed = query.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !trimmed.isEmpty else {
-            return Array(documents.prefix(limit))
+            let wanted = Set(recentIDs)
+            let recents = Dictionary(documents.lazy.filter { wanted.contains($0.id) }.map { ($0.id, $0) }, uniquingKeysWith: { first, _ in first })
+            return Array((recentIDs.compactMap { recents[$0] } + documents.lazy.filter { !wanted.contains($0.id) }.prefix(limit)).prefix(limit))
         }
         guard limit > 0 else { return [] }
 

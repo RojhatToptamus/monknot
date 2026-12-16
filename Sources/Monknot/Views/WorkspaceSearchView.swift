@@ -846,8 +846,9 @@ private struct WorkspaceSearchFileRow: View {
 /// occurrence's range. Two matches on one line therefore read differently.
 enum WorkspaceSearchSnippet {
     /// Characters of context kept before the match when the line is clipped, and the least it keeps.
-    static let leadingContext = 18
-    static let minimumContext = 8
+    /// A 240 sidebar shows about 20 characters, so the match itself stays in view there too.
+    static let leadingContext = 10
+    static let minimumContext = 4
 
     static func make(
         preview: String,
