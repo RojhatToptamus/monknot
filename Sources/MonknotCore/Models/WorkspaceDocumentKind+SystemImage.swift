@@ -8,6 +8,7 @@ public enum WorkspaceFileGlyph: String, CaseIterable, Sendable {
     case markdown
     case pdf
     case plainText
+    case webPage
     case code
     case data
     case table
@@ -70,17 +71,17 @@ public enum WorkspaceFileGlyph: String, CaseIterable, Sendable {
                 ? .code
                 : .plainText
         }
+        if WorkspaceDocumentSupport.htmlExtensions.contains(pathExtension) { return .webPage }
         // Source, scripts, markup and notebooks Monknot lists by name, and any type the system calls
         // source code; an extension nothing knows ("Release 1.2") is plain text.
         if WorkspaceDocumentSupport.textExtensions.contains(pathExtension)
-            || WorkspaceDocumentSupport.htmlExtensions.contains(pathExtension)
             || pathExtension == "svg"
             || WorkspaceDocumentSupport.notebookExtensions.contains(pathExtension) {
             return .code
         }
-        if let type = UTType(filenameExtension: pathExtension), !type.isDynamic,
-           type.conforms(to: .sourceCode) || type.conforms(to: .script) || type.conforms(to: .html) {
-            return .code
+        if let type = UTType(filenameExtension: pathExtension), !type.isDynamic {
+            if type.conforms(to: .html) { return .webPage }
+            if type.conforms(to: .sourceCode) || type.conforms(to: .script) { return .code }
         }
         return .plainText
     }
@@ -90,9 +91,11 @@ public enum WorkspaceFileGlyph: String, CaseIterable, Sendable {
         case .markdown:
             return "doc.text"
         case .pdf:
-            return "doc.richtext"
+            return "book.closed"
         case .plainText:
             return "doc.plaintext"
+        case .webPage:
+            return "globe"
         case .code:
             return "chevron.left.forwardslash.chevron.right"
         case .data:

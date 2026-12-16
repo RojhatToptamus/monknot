@@ -324,6 +324,7 @@ struct SidebarView: View {
                 VStack(spacing: 0) {
                     SidebarScrollContainer(
                         theme: theme,
+                        zoomScale: zoomScale,
                         revealedRow: revealedRow(in: nodes),
                         keyDown: handleTreeKeyDown(_:),
                         canPaste: canPaste,
@@ -2532,6 +2533,7 @@ private struct SidebarFileDropDelegate: DropDelegate {
 
 private struct SidebarScrollContainer<Content: View>: FillingViewRepresentable {
     let thumbColor: NSColor
+    let edgeFade: MonknotChromeScrollView.EdgeFade
     let revealedRow: SidebarRevealedRow?
     let keyDown: (NSEvent) -> Bool
     let canPaste: () -> Bool
@@ -2542,6 +2544,7 @@ private struct SidebarScrollContainer<Content: View>: FillingViewRepresentable {
 
     init(
         theme: AppTheme,
+        zoomScale: Double,
         revealedRow: SidebarRevealedRow?,
         keyDown: @escaping (NSEvent) -> Bool,
         canPaste: @escaping () -> Bool,
@@ -2550,6 +2553,10 @@ private struct SidebarScrollContainer<Content: View>: FillingViewRepresentable {
         @ViewBuilder content: () -> Content
     ) {
         self.thumbColor = MonknotScrollbarStyle.thumbColor(for: theme)
+        self.edgeFade = MonknotChromeScrollView.EdgeFade(
+            surface: NSColor(theme.chromeSurfaceColor),
+            length: MonknotMetrics.scale(MonknotMetrics.scrollEdgeFadeBase, theme: theme, zoomScale: zoomScale)
+        )
         self.revealedRow = revealedRow
         self.keyDown = keyDown
         self.canPaste = canPaste
@@ -2565,6 +2572,7 @@ private struct SidebarScrollContainer<Content: View>: FillingViewRepresentable {
     func makeNSView(context: Context) -> SidebarNativeScrollView<Content> {
         let scrollView = SidebarNativeScrollView<Content>()
         scrollView.thumbColor = thumbColor
+        scrollView.edgeFade = edgeFade
         let hostingView = SidebarHostingView(rootView: content)
         hostingView.translatesAutoresizingMaskIntoConstraints = false
         hostingView.setContentHuggingPriority(.required, for: .vertical)
@@ -2594,6 +2602,7 @@ private struct SidebarScrollContainer<Content: View>: FillingViewRepresentable {
         hostingView.mouse = mouse
         mouse.treeView = hostingView
         scrollView.thumbColor = thumbColor
+        scrollView.edgeFade = edgeFade
         (scrollView.contentView as? SidebarClipView)?.selectNothing = selectNothing
 
         // A new selection scrolls into view once, after the rows that show it are laid out.
@@ -2864,13 +2873,7 @@ private struct SidebarSettingsButton: View {
                 isSelected: false,
                 theme: theme,
                 zoomScale: zoomScale
-            ) {
-                MonknotShortcutLabel(
-                    shortcut: "⌘,",
-                    theme: theme,
-                    zoomScale: zoomScale
-                )
-            }
+            )
         }
         .buttonStyle(MonknotListRowButtonStyle(theme: theme, zoomScale: zoomScale))
         .padding(.horizontal, scaled(MonknotMetrics.listGutterBase))
@@ -2988,7 +2991,6 @@ private struct SidebarRecentDocumentsSection: View {
             } label: {
                 SidebarGroupHeaderLabel(
                     title: "Recents",
-                    count: entries.count,
                     isExpanded: isExpanded,
                     theme: theme,
                     zoomScale: zoomScale
@@ -3028,6 +3030,7 @@ private struct SidebarRecentDocumentsSection: View {
                 .padding(.bottom, scaled(6))
             }
         }
+        .padding(.top, scaled(6))
     }
 
     @ViewBuilder
@@ -3043,10 +3046,9 @@ private struct SidebarRecentDocumentsSection: View {
 }
 
 /// A collapsible group header in the sidebar: the disclosure chevron in the glyph column, a group
-/// header title (design.md §4.3) and a trailing count, on the row primitive's geometry.
+/// header title (design.md §4.3), on the row primitive's geometry.
 private struct SidebarGroupHeaderLabel: View {
     let title: String
-    let count: Int
     let isExpanded: Bool
     let theme: AppTheme
     let zoomScale: Double
@@ -3069,10 +3071,6 @@ private struct SidebarGroupHeaderLabel: View {
                 .font(MonknotTypography.groupHeader(theme: theme, zoomScale: zoomScale))
 
             Spacer(minLength: 0)
-
-            Text("\(count)")
-                .font(MonknotTypography.rowDetail(theme: theme, zoomScale: zoomScale))
-                .monospacedDigit()
         }
         .monknotStateStyle(ink)
         .padding(.horizontal, scaled(MonknotMetrics.rowPaddingBase))

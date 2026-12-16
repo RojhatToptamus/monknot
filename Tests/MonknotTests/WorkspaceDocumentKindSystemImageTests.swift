@@ -14,7 +14,7 @@ final class WorkspaceDocumentKindSystemImageTests: XCTestCase {
             ("todo.txt", .plainText), ("server.log", .plainText), ("README", .plainText),
             ("LICENSE", .plainText), ("guide.rst", .plainText), ("Release 1.2", .plainText),
             ("App.swift", .code), ("index.js", .code), ("main.py", .code), ("build.sh", .code),
-            ("index.html", .code), ("analysis.ipynb", .code), ("styles.css", .code), ("logo.svg", .code),
+            ("index.html", .webPage), ("analysis.ipynb", .code), ("styles.css", .code), ("logo.svg", .code),
             ("Makefile", .code), ("Dockerfile", .code), ("page.mdx", .code), ("notes.lua", .code),
             ("config.json", .data), ("compose.yaml", .data), ("Cargo.toml", .data), ("Info.plist", .data),
             ("feed.xml", .data), (".env", .data),

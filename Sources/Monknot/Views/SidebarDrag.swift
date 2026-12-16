@@ -477,11 +477,8 @@ struct SidebarDragChip: View {
         HStack(spacing: density(MonknotMetrics.rowGlyphGapBase)) {
             MonknotFileKindGlyph(systemImage: systemImage, theme: theme, zoomScale: zoomScale)
                 .foregroundStyle(theme.mutedForegroundColor)
-            Text(title)
-                .font(MonknotTypography.rowTitle(theme: theme, zoomScale: zoomScale))
+            MonknotRowName(name: title, theme: theme, zoomScale: zoomScale)
                 .foregroundStyle(theme.foregroundColor)
-                .lineLimit(1)
-                .truncationMode(.middle)
         }
         .padding(.leading, density(MonknotMetrics.rowPaddingBase))
         .padding(.trailing, density(10))

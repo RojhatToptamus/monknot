@@ -241,9 +241,73 @@ final class MonknotScroller: NSScroller {
 /// lies over the list's gutter, so a list that grows past its height shows it without narrowing:
 /// a row keeps its width, and its name the letters it shows.
 class MonknotChromeScrollView: NSScrollView {
+    /// The surface the list fades into where it runs on past an edge, and over what length.
+    struct EdgeFade: Equatable {
+        var surface: NSColor
+        var length: CGFloat
+    }
+
+    /// Set to let rows fade at the edges of the list instead of being cut there (design.md §5.7).
+    var edgeFade: EdgeFade? {
+        didSet {
+            guard edgeFade != oldValue else { return }
+            for fade in [topFade, bottomFade] {
+                fade.surface = edgeFade?.surface
+                if edgeFade == nil { fade.removeFromSuperview() }
+                // Below the scroll bars, so the thumb keeps its strength to its ends.
+                else if fade.superview !== self { addSubview(fade, positioned: .above, relativeTo: contentView) }
+            }
+            needsLayout = true
+            tile()
+        }
+    }
+    private let topFade = EdgeFadeView(isTop: true)
+    private let bottomFade = EdgeFadeView(isTop: false)
+
     override func tile() {
         super.tile()
         if contentView.frame != bounds { contentView.frame = bounds }
+        guard let edgeFade else { return }
+        topFade.frame = NSRect(x: 0, y: 0, width: bounds.width, height: edgeFade.length)
+        bottomFade.frame = NSRect(x: 0, y: bounds.height - edgeFade.length, width: bounds.width, height: edgeFade.length)
+        updateEdgeFades()
+    }
+
+    override func reflectScrolledClipView(_ clipView: NSClipView) {
+        super.reflectScrolledClipView(clipView)
+        updateEdgeFades()
+    }
+
+    /// A fade comes in over the first points that run past its edge, so it never appears at once.
+    private func updateEdgeFades() {
+        guard let edgeFade, let documentView else { return }
+        let visible = contentView.bounds
+        topFade.alphaValue = min(1, max(0, visible.minY / edgeFade.length))
+        bottomFade.alphaValue = min(1, max(0, (documentView.frame.maxY - visible.maxY) / edgeFade.length))
+    }
+
+    private final class EdgeFadeView: NSView {
+        private let gradient = CAGradientLayer()
+        /// The tab strip's stops: nearly solid at the edge, so a cut row is gone before its edge.
+        var surface: NSColor? {
+            didSet { gradient.colors = surface.map { surface in [1, 0.92, 0].map { surface.withAlphaComponent($0).cgColor } } }
+        }
+
+        init(isTop: Bool) {
+            super.init(frame: .zero)
+            gradient.locations = [0, 0.38, 1]
+            gradient.startPoint = CGPoint(x: 0.5, y: isTop ? 0 : 1)
+            gradient.endPoint = CGPoint(x: 0.5, y: isTop ? 1 : 0)
+            layer = gradient
+            wantsLayer = true
+        }
+
+        @available(*, unavailable)
+        required init?(coder: NSCoder) { fatalError("init(coder:) has not been implemented") }
+
+        override var isFlipped: Bool { true }
+        override func hitTest(_ point: NSPoint) -> NSView? { nil }
+        override func isAccessibilityElement() -> Bool { false }
     }
 }
 

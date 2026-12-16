@@ -579,7 +579,9 @@ edge. It takes its colour from the theme's `ink`.
 - **The sidebar's tree** keeps its thumb in the gutter between its rows and the document's card
   (`MonknotChromeScrollView`), so the thumb takes no width: a list that grows past its height never
   narrows its rows, and no name loses a letter. It follows "Show scroll bars" as a document does,
-  always visible or fading, and sits 2.5 from the card it stands beside.
+  always visible or fading, and sits 2.5 from the card it stands beside. Where the rows run on past
+  the list's top or bottom they fade over 20 into the chrome, in step with the scroll offset, as tabs
+  fade at the ends of their strip: rows cut hard under the header read as a drawing fault.
 - **Other chrome lists** (search results, palettes, panels, PDF navigator, diff panes, Settings) have
   no gutter for a thumb, so they always overlay it, whatever "Show scroll bars" says: it appears only
   while the list scrolls, and fades. A chrome list takes the thumb before its first layout, and again
@@ -842,9 +844,10 @@ in a tab, a sidebar row, Recents, Quick Open and Find in Workspace:
 | File | Glyph |
 |---|---|
 | Markdown note | `doc.text` |
-| PDF | `doc.richtext` |
+| PDF | `book.closed`: an outline that stays clear in a long column, where a page with a picture turns into a spot |
 | Plain text: `.txt`, `.log`, `.rst`, README, LICENSE | `doc.plaintext` |
-| Code: source, scripts, HTML, notebooks, SVG, Makefile | `chevron.left.forwardslash.chevron.right` |
+| HTML, which Preview shows as a page | `globe` |
+| Code: source, scripts, notebooks, SVG, Makefile | `chevron.left.forwardslash.chevron.right` |
 | Data: JSON, YAML, TOML, XML, plist, `.env` | `curlybraces` |
 | Table: CSV, TSV | `tablecells` |
 | Image | `photo` |
@@ -970,7 +973,7 @@ Everything else zooms with the workspace — including **every page of Settings*
 │ ▣ Workspace ⌄  ⌕ ✎╭───────────────────────────╮ ╭──────────╮ │
 │ › Notes          │                           │ │ terminal │ │
 │   Product brief  │        document card       │ │   card   │ │
-│ Settings     ⌘,  ╰───────────────────────────╯ ╰──────────╯ │
+│ Settings         ╰───────────────────────────╯ ╰──────────╯ │
 └──────────────────────────────────────────────────────────────┘
 ```
 
@@ -1269,16 +1272,18 @@ several selected; the whole drag is designed, frame by frame (`SidebarDragSessio
   more than that cannot be undone, so the history ends there rather than skip past it
   (`WorkspaceFileOperationHistory`, `WorkspaceStore.undoFileOperation`).
 
-**Recents** is a collapsible group between the tree and the footer: the chevron in the glyph column, a
-group header (§4.3) and a trailing count in 12 `ink3`. Its entries are file rows one level in, whose
+**Recents** is a collapsible group between the tree and the footer, 6 below the tree: the chevron in
+the glyph column and a group header (§4.3), with no count, which would change with every file opened
+and help with nothing. Its entries are file rows one level in, whose
 menu is Open and the file row's location items, and they follow a rename or move. It never
 grows past a third of the sidebar; the tree keeps the rest. It is a jump list and never marks a
 selection.
 
-**Names.** A name that does not fit keeps its start, and a file's its extension: `Weekly plan for
-t….md` (`MonknotRowName`). The start tells siblings apart (a number, a date, a first word), and while
-the sidebar changes width only the letter before the ellipsis changes; cut in the middle, a name
-changes at both of its ends with every point.
+**Names.** A name that does not fit keeps its start, and a file's its extension, the ellipsis standing
+for the dot too: `Weekly plan for t…md` (`FileNameElision`). A space or a mark before the ellipsis is
+dropped. The start tells siblings apart (a number, a date, a first word), and while the sidebar changes
+width only the letter before the ellipsis changes; cut in the middle, a name changes at both of its
+ends with every point.
 
 **Dividers** (sidebar and terminal alike). A divider follows the pointer between its pane's limits and
 stops where the document and the other pane would go below their minimums; a drag never closes or

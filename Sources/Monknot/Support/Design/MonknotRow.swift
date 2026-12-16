@@ -434,32 +434,28 @@ struct MonknotDisclosureChevron: View {
     }
 }
 
-/// A row's name on one line. Short of room it keeps its start and, for a file, its extension:
-/// `Weekly plan for the n….md`. The start is what tells siblings apart (a number, a date), and while
-/// the width changes only the letter before the ellipsis does (design.md §10.4).
+/// A row's name on one line, cut as `FileNameElision` cuts it when it does not fit.
 struct MonknotRowName: View {
-    private let stem: String
-    private let fileExtension: String
-
-    init(_ name: String) {
-        let pathExtension = (name as NSString).pathExtension
-        let isFileName = !pathExtension.isEmpty && WorkspaceDocumentSupport.isKnownFileExtension(pathExtension)
-        fileExtension = isFileName ? ".\(pathExtension)" : ""
-        stem = String(name.dropLast(fileExtension.count))
-    }
+    let name: String
+    let theme: AppTheme
+    let zoomScale: Double
 
     var body: some View {
-        HStack(spacing: 0) {
-            Text(stem)
-                .truncationMode(.tail)
-            if !fileExtension.isEmpty {
-                Text(fileExtension)
-                    .fixedSize()
+        let font = NSFont.systemFont(ofSize: MonknotMetrics.interfaceText(13, theme: theme, zoomScale: zoomScale))
+        // The whole name takes the room there is; what shows is the name as that room fits it.
+        Text(name)
+            .lineLimit(1)
+            .hidden()
+            .overlay {
+                GeometryReader { proxy in
+                    Text(FileNameElision.elided(name, toFit: proxy.size.width, font: font))
+                        .fixedSize()
+                        .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .leading)
+                }
             }
-        }
-        .lineLimit(1)
-        .accessibilityElement(children: .ignore)
-        .accessibilityLabel(stem + fileExtension)
+            .font(MonknotTypography.rowTitle(theme: theme, zoomScale: zoomScale))
+            .accessibilityElement(children: .ignore)
+            .accessibilityLabel(name)
     }
 }
 
@@ -497,8 +493,7 @@ struct MonknotListRowLabel<Trailing: View>: View {
                 .monknotStateStyle(glyphColor)
                 .accessibilityHidden(true)
 
-            MonknotRowName(title)
-                .font(MonknotTypography.rowTitle(theme: theme, zoomScale: zoomScale))
+            MonknotRowName(name: title, theme: theme, zoomScale: zoomScale)
                 .monknotStateStyle(labelColor)
                 .frame(maxWidth: .infinity, alignment: .leading)
 

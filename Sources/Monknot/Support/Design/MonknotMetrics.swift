@@ -39,6 +39,8 @@ enum MonknotMetrics {
     static let rowIndentBase: CGFloat = 14
     static let listGutterBase: CGFloat = 10
     static let listTopInsetBase: CGFloat = 4
+    /// How far a list's rows fade where the list runs on past its edge (design.md §5.7).
+    static let scrollEdgeFadeBase: CGFloat = 20
     /// A menu row, as in the editor's menus (editor.css `.mk-menu-row`): 30 tall, 8 padding, the glyph
     /// in an 18 column, 10 gap, a 13 / 400 label, inside a 6 list inset (design.md §10.10).
     static let menuRowHeightBase: CGFloat = 30
