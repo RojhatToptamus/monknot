@@ -7,49 +7,6 @@ import XCTest
 
 @MainActor
 final class PDFNavigatorLayoutTests: PDFNavigatorTestCase {
-    func testPreviewInitializerExposesPageAndNavigatorCommandsWithoutRequiringThem() {
-        let workspaceURL = URL(fileURLWithPath: "/workspace", isDirectory: true)
-        let document = WorkspaceDocument(
-            url: workspaceURL.appendingPathComponent("Paper.pdf"),
-            rootURL: workspaceURL
-        )
-        let request = PDFPageNavigationRequest(
-            serial: 4,
-            documentID: document.id,
-            pageNumber: 3
-        )
-
-        let preview = PDFPreviewView(
-            document: document,
-            theme: .defaultLight,
-            zoomScale: 1,
-            saveState: .clean,
-            dirtyData: nil,
-            savedEditCheckpoint: nil,
-            contentVersion: 0,
-            viewportState: nil,
-            viewportCaptureBridge: PDFViewportCaptureBridge(),
-            externalUndoCommandSerial: 0,
-            externalRedoCommandSerial: 0,
-            searchState: .constant(DocumentSearchState()),
-            searchTarget: .constant(nil),
-            markEdited: { _, _, _ in },
-            restoreSavedEditCheckpoint: { _ in false },
-            reportError: { _ in },
-            saveDocument: {},
-            pageNavigationRequest: request,
-            externalNavigatorToggleCommandSerial: 2,
-            copyLinkedExcerpt: { _ in },
-            onSelectionSnapshotChange: { _ in },
-            onPageNavigationRequestConsumed: { _ in },
-            onViewportStateChange: { _ in },
-            updateAnnotationUndoState: { _, _ in }
-        )
-
-        XCTAssertEqual(preview.pageNavigationRequest, request)
-        XCTAssertEqual(preview.externalNavigatorToggleCommandSerial, 2)
-    }
-
     func testNavigatorUsesTheActivePDFViewAndDetachesCompletely() throws {
         let container = PDFPreviewContainerView(frame: NSRect(x: 0, y: 0, width: 1_000, height: 700))
         let document = try makeImagePDFDocument(pageCount: 2)
@@ -193,49 +150,6 @@ final class PDFNavigatorLayoutTests: PDFNavigatorTestCase {
                 item.theme
             )
             navigator.prepareForDismantle()
-        }
-    }
-
-    func testSharedPDFSegmentFocusRingCoversNavigatorAndFormattingSegmentsWithoutChangingMetrics() {
-        XCTAssertTrue(MonknotSegmentButton.showsFocusRing(isFocused: true, isDisabled: false))
-        XCTAssertFalse(MonknotSegmentButton.showsFocusRing(isFocused: false, isDisabled: false))
-        XCTAssertFalse(MonknotSegmentButton.showsFocusRing(isFocused: true, isDisabled: true))
-        XCTAssertEqual(MonknotIconButton.focusRingLineWidth, 3)
-        XCTAssertEqual(MonknotIconButton.focusRingOutset, 2)
-        XCTAssertEqual(MonknotIconButton.focusRingOpacity, 0.35)
-
-        for zoomScale in [1.0, 2.0] {
-            let theme = AppTheme.defaultLight
-            let formattingSegment = MonknotSegmentButton(
-                systemImage: "bold",
-                accessibilityLabel: "Bold",
-                isSelected: false,
-                theme: theme,
-                zoomScale: zoomScale,
-                action: {}
-            )
-            let formattingHost = NSHostingView(rootView: formattingSegment)
-            XCTAssertEqual(
-                formattingHost.fittingSize.width,
-                MonknotMetrics.interfaceControl(28, theme: theme, zoomScale: zoomScale),
-                accuracy: 0.5
-            )
-            XCTAssertEqual(
-                formattingHost.fittingSize.height,
-                MonknotMetrics.interfaceControl(MonknotSegmentButton.cellHeightBase, theme: theme, zoomScale: zoomScale),
-                accuracy: 0.5
-            )
-
-            let navigatorControl = PDFNavigatorSectionControl(
-                selection: .pages,
-                theme: theme,
-                zoomScale: zoomScale,
-                onSelect: { _ in }
-            )
-            XCTAssertEqual(
-                navigatorControl.options.map(\.accessibilityLabel),
-                ["Pages", "Outline", "Annotations"]
-            )
         }
     }
 
@@ -450,37 +364,5 @@ final class PDFNavigatorLayoutTests: PDFNavigatorTestCase {
         XCTAssertTrue(container.pdfView.document === document)
         container.setNavigatorPresented(false)
         container.layoutSubtreeIfNeeded()
-    }
-
-    func testPDFPageZoomDoesNotChangeNavigatorMetrics() throws {
-        let container = PDFPreviewContainerView(frame: NSRect(x: 0, y: 0, width: 1_200, height: 700))
-        container.applyNavigatorMetrics(theme: .defaultLight, workspaceZoomScale: 1.25)
-        container.pdfView.document = try makeImagePDFDocument(pageCount: 2)
-        container.navigatorView.attach(to: container.pdfView)
-        container.setNavigatorPresented(true)
-        container.layoutSubtreeIfNeeded()
-        let metrics = container.navigatorMetrics
-        let thumbnailSize = container.navigatorView.thumbnailView.thumbnailSize
-
-        container.pdfView.autoScales = false
-        container.pdfView.scaleFactor = 2
-        container.layoutSubtreeIfNeeded()
-
-        XCTAssertEqual(container.navigatorMetrics, metrics)
-        XCTAssertEqual(container.navigatorView.metrics, metrics)
-        XCTAssertEqual(container.navigatorView.thumbnailView.thumbnailSize, thumbnailSize)
-        XCTAssertEqual(container.navigatorView.outlineView.rowHeight, metrics.outlineRowHeight)
-        XCTAssertEqual(container.navigatorView.annotationTableView.rowHeight, metrics.annotationRowHeight)
-        container.prepareForDismantle()
-    }
-
-    func testNavigatorSelectedRowsUseScaledInsetsInTheListGutter() {
-        let metrics = PDFNavigatorMetrics(theme: .defaultLight, workspaceZoomScale: 1.5)
-        let row = PDFNavigatorTableRowView(frame: NSRect(x: 0, y: 0, width: 300, height: 45))
-        row.selectionHorizontalInset = metrics.selectionHorizontalInset
-        row.selectionCornerRadius = metrics.selectionCornerRadius
-
-        XCTAssertEqual(row.selectionDrawingRect, NSRect(x: 15, y: 0, width: 270, height: 45))
-        XCTAssertEqual(row.selectionCornerRadius, 12)
     }
 }

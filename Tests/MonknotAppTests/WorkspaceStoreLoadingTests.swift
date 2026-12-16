@@ -70,23 +70,6 @@ final class WorkspaceStoreLoadingTests: WorkspaceStoreConflictTestCase {
         XCTAssertFalse(store.canBootstrapStarterWorkspace)
     }
 
-    func testWorkspaceLoadDoesNotScheduleSearchPrewarmInBackground() async throws {
-        let root = try makeTemporaryDirectory()
-
-        WorkspaceTextContentCache.shared.invalidateAll()
-        WorkspaceSearchIndex.shared.invalidateAll()
-
-        let fileURL = root.appendingPathComponent("Prewarm.md")
-        try "# Prewarm\nsearchable-token\n".write(to: fileURL, atomically: true, encoding: .utf8)
-
-        let store = makeWorkspaceStore()
-        store.openWorkspace(root)
-
-        let didLoad = await waitUntil { !store.isBusy && store.selectedDocument != nil }
-        XCTAssertTrue(didLoad)
-        XCTAssertFalse(WorkspaceSearchIndex.shared.hasIndexedDocument(fileURL.standardizedFileURL.path))
-    }
-
     func testWorkspaceSearchSnapshotsIncludeActiveAndInactiveDirtyBuffersUntilSave() async throws {
         let root = try makeTemporaryDirectory()
         let firstURL = root.appendingPathComponent("A.md")

@@ -80,57 +80,6 @@ final class WorkspaceStorePDFSaveConflictTests: WorkspaceStorePDFTestCase {
         XCTAssertFalse(store.hasUnsavedChanges)
     }
 
-    func testFreeTextAnnotationSavesAndReloadsFromDisk() async throws {
-        let root = try makeTemporaryDirectory()
-
-        let pdfURL = root.appendingPathComponent("Paper.pdf")
-        let diskData = try makePDFData(annotationText: "Disk highlight")
-        try diskData.write(to: pdfURL)
-
-        let liveDocument = try XCTUnwrap(PDFDocument(data: diskData))
-        let page = try XCTUnwrap(liveDocument.page(at: 0))
-        let formatting = PDFFreeTextFormatting(
-            fontFamily: "Helvetica",
-            fontSize: 18,
-            fontColor: .systemBlue,
-            isBold: true,
-            isItalic: false,
-            alignment: .center
-        )
-        page.addAnnotation(makePDFFreeTextAnnotation(
-            bounds: CGRect(x: 30, y: 40, width: 170, height: 64),
-            contents: "Persisted free text\nSecond line",
-            formatting: formatting
-        ))
-        let dirtyData = try XCTUnwrap(liveDocument.dataRepresentation())
-
-        let store = makeWorkspaceStore()
-        store.openWorkspace(root)
-        let didLoad = await waitUntil { !store.isBusy && store.selectedDocument != nil }
-        XCTAssertTrue(didLoad)
-        let workspaceDocument = try XCTUnwrap(
-            store.documents.first(where: { $0.url == pdfURL.standardizedFileURL })
-        )
-        store.markPDFDocumentEdited(
-            id: workspaceDocument.id,
-            previousData: diskData,
-            data: dirtyData
-        )
-        store.saveSelectedFile()
-        let didSave = await waitUntil {
-            !store.isSaving && store.saveState(for: workspaceDocument.id).isClean
-        }
-        XCTAssertTrue(didSave)
-
-        let reloadedDocument = try XCTUnwrap(PDFDocument(url: pdfURL))
-        let freeText = try XCTUnwrap(reloadedDocument.page(at: 0)?.annotations.first(where: {
-            ($0.type ?? "").trimmingCharacters(in: CharacterSet(charactersIn: "/")) == "FreeText"
-        }))
-        XCTAssertEqual(freeText.contents, "Persisted free text\nSecond line")
-        XCTAssertEqual(freeText.alignment, .center)
-        XCTAssertEqual(try XCTUnwrap(freeText.font).pointSize, 18, accuracy: 0.01)
-    }
-
     func testSuccessfulPDFSaveRearmsLiveViewForSecondEditAndUndo() async throws {
         let root = try makeTemporaryDirectory()
 

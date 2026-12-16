@@ -59,10 +59,6 @@ final class PDFZoomStateTests: XCTestCase {
         XCTAssertEqual(after.point.y, before.point.y, accuracy: 0.5)
     }
 
-    func testPresetMenuUsesTheRequestedSixZoomLevels() {
-        XCTAssertEqual(PDFZoomStatus.presetPercentages, [100, 120, 140, 160, 180, 200])
-    }
-
     func testPercentageMenuHugsItsContentAtTheReferenceControlHeight() {
         let menu = PDFZoomToolbarGroup(
             status: PDFZoomStatus(

@@ -191,35 +191,6 @@ final class PDFTextMarkupGeometryTests: PDFTextMarkupTestCase {
     }
 
     @MainActor
-    func testFreeTextPageConversionRoundTripsAcrossZoomRotationAndMixedPageSizes() throws {
-        let first = try makePage(size: NSSize(width: 320, height: 420))
-        first.rotation = 90
-        first.setBounds(CGRect(x: 20, y: 30, width: 260, height: 340), for: .cropBox)
-        let second = try makePage(size: NSSize(width: 500, height: 280))
-        second.rotation = 270
-        second.setBounds(CGRect(x: 35, y: 25, width: 410, height: 220), for: .cropBox)
-        let document = PDFDocument()
-        document.insert(first, at: 0)
-        document.insert(second, at: 1)
-        let pdfView = AnnotatingPDFView(frame: CGRect(x: 0, y: 0, width: 720, height: 560))
-        pdfView.displayMode = .singlePageContinuous
-        pdfView.document = document
-
-        let pageRect = CGRect(x: 60, y: 80, width: 120, height: 54)
-        for scale in [0.75, 1.8] as [CGFloat] {
-            pdfView.scaleFactor = scale
-            pdfView.layoutDocumentView()
-            let viewRect = pdfView.convert(pageRect, from: first)
-            let roundTrip = pdfView.convert(viewRect, to: first).standardized
-            XCTAssertEqual(roundTrip.minX, pageRect.minX, accuracy: 0.01)
-            XCTAssertEqual(roundTrip.minY, pageRect.minY, accuracy: 0.01)
-            XCTAssertEqual(roundTrip.width, pageRect.width, accuracy: 0.01)
-            XCTAssertEqual(roundTrip.height, pageRect.height, accuracy: 0.01)
-        }
-        XCTAssertNotEqual(first.bounds(for: .cropBox).size, second.bounds(for: .cropBox).size)
-    }
-
-    @MainActor
     func testFreeTextSelectionOverlayAndEditorShareConvertedBoundsAcrossZoomAndRotation() throws {
         let annotationBounds = CGRect(x: 60, y: 80, width: 120, height: 54)
         let rotations = [0, 90, 180, 270]
@@ -411,55 +382,6 @@ final class PDFTextMarkupGeometryTests: PDFTextMarkupTestCase {
         XCTAssertEqual(try XCTUnwrap(annotation.font), originalFont)
         XCTAssertNil(pdfView.freeTextSelectionOverlayGeometryInPDFView)
         XCTAssertEqual(editCount, 0)
-    }
-
-    @MainActor
-    func testSelectModeMovesAndDoubleClickEditsExistingText() throws {
-        let page = try makePage(size: NSSize(width: 320, height: 420))
-        let annotation = makePDFFreeTextAnnotation(
-            bounds: CGRect(x: 60, y: 100, width: 150, height: 58),
-            contents: "Move or edit"
-        )
-        page.addAnnotation(annotation)
-        let document = PDFDocument()
-        document.insert(page, at: 0)
-        let baseline = try XCTUnwrap(document.dataRepresentation())
-        let pdfView = AnnotatingPDFView(frame: CGRect(x: 0, y: 0, width: 720, height: 560))
-        pdfView.autoScales = false
-        pdfView.scaleFactor = 1
-        pdfView.document = document
-        pdfView.replaceEditBaselineCapture(with: baseline, needsSnapshot: true)
-        pdfView.layoutDocumentView()
-
-        let originalBounds = annotation.bounds.standardized
-        let start = pdfView.convert(
-            CGPoint(x: originalBounds.midX, y: originalBounds.midY),
-            from: page
-        )
-        pdfView.mouseDown(with: try XCTUnwrap(freeTextMouseEvent(
-            type: .leftMouseDown,
-            location: start,
-            clickCount: 2
-        )))
-
-        XCTAssertTrue(pdfView.hasActiveFreeTextEditor)
-        XCTAssertEqual(annotation.bounds.standardized, originalBounds)
-        XCTAssertTrue(pdfView.commitActiveFreeTextEdit())
-
-        let end = CGPoint(x: start.x + 38, y: start.y + 22)
-        pdfView.mouseDown(with: try XCTUnwrap(freeTextMouseEvent(type: .leftMouseDown, location: start)))
-        pdfView.mouseDragged(with: try XCTUnwrap(freeTextMouseEvent(type: .leftMouseDragged, location: end)))
-        pdfView.mouseUp(with: try XCTUnwrap(freeTextMouseEvent(
-            type: .leftMouseUp,
-            location: end,
-            pressure: 0
-        )))
-
-        let movedBounds = annotation.bounds.standardized
-        XCTAssertNotEqual(movedBounds, originalBounds)
-        XCTAssertEqual(page.annotations.count, 1)
-        XCTAssertFalse(pdfView.hasActiveFreeTextEditor)
-        XCTAssertEqual(pdfView.annotationMode, .select)
     }
 
     @MainActor

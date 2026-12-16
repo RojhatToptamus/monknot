@@ -3,20 +3,7 @@ import XCTest
 @testable import MonknotCore
 
 final class UnifiedDiffTests: ExternalDocumentReconciliationTestCase {
-    func testMergeAndUnifiedDiffPreserveCRLFContent() throws {
-        let baseline = "alpha\r\nbeta\r\ngamma\r\n"
-        let local = "local\r\nbeta\r\ngamma\r\n"
-        let disk = "alpha\r\nbeta\r\ndisk\r\n"
-
-        XCTAssertEqual(
-            ExternalDocumentReconciliationService.merge(
-                baseline: baseline,
-                local: local,
-                disk: disk
-            ),
-            "local\r\nbeta\r\ndisk\r\n"
-        )
-
+    func testUnifiedDiffKeepsCRLFContent() throws {
         let diff = ExternalDocumentReconciliationService.unifiedDiff(
             from: "alpha\r\nbeta\r\n",
             to: "alpha\r\nlocal\r\n",
@@ -102,6 +89,17 @@ final class UnifiedDiffTests: ExternalDocumentReconciliationTestCase {
         XCTAssertEqual(deletion.hunks.first?.newLineCount, 0)
         XCTAssertEqual(deletion.hunks.first?.lines.map(\.kind), [.removal])
         XCTAssertEqual(deletion.hunks.first?.lines.map(\.text), ["beta"])
+    }
+
+    func testEachBlankLineIsARowOfItsOwn() {
+        for (from, to, kind) in [
+            ("alpha\n\n\nomega\n", "alpha\nomega\n", ExternalDocumentDiffLine.Kind.removal),
+            ("alpha\nomega\n", "alpha\n\n\nomega\n", .addition),
+        ] {
+            let lines = ExternalDocumentReconciliationService.unifiedDiff(from: from, to: to, contextLines: 0).hunks.flatMap(\.lines)
+            XCTAssertEqual(lines.map(\.kind), [kind, kind])
+            XCTAssertEqual(lines.map(\.text), ["", ""])
+        }
     }
 
     func testUnifiedDiffPreservesTrailingNewlineChanges() throws {

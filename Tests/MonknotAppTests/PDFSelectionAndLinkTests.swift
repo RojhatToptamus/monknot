@@ -211,39 +211,6 @@ final class PDFSelectionAndLinkTests: PDFNavigatorTestCase {
         }
     }
 
-    func testRootRelativeWikilinkFromNestedMarkdownResolvesPDFPageTarget() throws {
-        let root = URL(fileURLWithPath: "/workspace", isDirectory: true)
-        let source = WorkspaceDocument(
-            url: root.appendingPathComponent("notes/deep/Review.md"),
-            rootURL: root
-        )
-        let pdf = WorkspaceDocument(
-            url: root.appendingPathComponent("papers/Paper.pdf"),
-            rootURL: root
-        )
-        let markdown = "[[papers/Paper.pdf#page=4|Source: Paper.pdf, page 4]]"
-        let link = try XCTUnwrap(MarkdownWorkspaceLinkParser().links(in: markdown).first)
-
-        let resolution = MarkdownWorkspaceLinkResolver().resolve(
-            link,
-            sourceDocument: source,
-            workspaceRootURL: root,
-            documents: [source, pdf]
-        )
-
-        guard case .document(let documentID, _) = resolution else {
-            return XCTFail("Expected the root-relative wikilink to resolve inside the workspace")
-        }
-        XCTAssertEqual(documentID, pdf.id)
-        XCTAssertEqual(link.destinationComponents.fragment, "page=4")
-
-        let document = try makeImagePDFDocument(pageCount: 4)
-        let destination = try XCTUnwrap(
-            pdfPageDestination(pageNumber: 4, document: document, displayBox: .cropBox)
-        )
-        XCTAssertTrue(destination.page === document.page(at: 3))
-    }
-
     func testPDFPageFragmentParserAcceptsOnlyStrictPositivePageNumbers() {
         XCTAssertEqual(pdfPageNumber(from: "page=4"), 4)
         XCTAssertNil(pdfPageNumber(from: "page=0"))

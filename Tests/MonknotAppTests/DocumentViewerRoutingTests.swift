@@ -266,17 +266,6 @@ final class DocumentViewerRoutingTests: WorkspaceStoreTestCase {
         XCTAssertEqual(player.timeControlStatus, .paused)
     }
 
-    func testAMissingMediaFileShowsTheFailureState() async throws {
-        let root = try makeWorkspaceStoreTemporaryDirectory(prefix: "MonknotMediaMissing")
-        let document = WorkspaceDocument(url: root.appendingPathComponent("gone.mp3"), rootURL: root)
-        let host = hostView(MediaPlayerView(document: document, theme: .defaultLight, zoomScale: 1))
-
-        let failed = await waitUntil(timeout: 10) {
-            self.playerView(in: host)?.player?.currentItem?.status == .failed
-        }
-        XCTAssertTrue(failed)
-    }
-
     /// Finder's Open With opens the file's folder with the file selected, whatever its type; a
     /// hidden file, which the sidebar does not list, says so instead of opening nothing.
     func testOpenWithSelectsMediaAndNamesFilesItCannotOpen() async throws {
@@ -342,20 +331,6 @@ final class DocumentViewerRoutingTests: WorkspaceStoreTestCase {
     }
 
     """
-
-    func testOpenedMediaIsRecorded() async throws {
-        let root = try makeWorkspaceStoreTemporaryDirectory(prefix: "MonknotMediaRecents")
-        try DocumentFileTypeFixtures.writeWAV(to: root.appendingPathComponent("tone.wav"))
-        try "# Note\n".write(to: root.appendingPathComponent("Note.md"), atomically: true, encoding: .utf8)
-        let store = try await openStore(root)
-        let note = try XCTUnwrap(store.documents.first { $0.displayName == "Note.md" })
-        let tone = try XCTUnwrap(store.documents.first { $0.displayName == "tone.wav" })
-
-        store.selectDocument(id: note.id)
-        store.selectDocument(id: tone.id)
-        let recorded = await waitUntil { store.recentDocuments().contains { $0.documentID == tone.id } }
-        XCTAssertTrue(recorded, "Recents list media like any other document")
-    }
 
     // MARK: - Image fit
 

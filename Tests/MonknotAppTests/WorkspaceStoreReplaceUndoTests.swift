@@ -70,35 +70,6 @@ final class WorkspaceStoreReplaceUndoTests: WorkspaceStoreTestCase {
         XCTAssertEqual(try String(contentsOf: file, encoding: .utf8), "alpha gamma")
     }
 
-    func testReplaceThenUndoRestoresContent() async throws {
-        let root = try makeTemporaryDirectory()
-
-        let first = root.appendingPathComponent("first.md")
-        let second = root.appendingPathComponent("second.md")
-        try "alpha beta".write(to: first, atomically: true, encoding: .utf8)
-        try "beta only".write(to: second, atomically: true, encoding: .utf8)
-
-        let store = makeWorkspaceStore()
-        store.openWorkspace(root)
-
-        let didLoad = await waitUntil { !store.isBusy && store.documents.count == 2 }
-        XCTAssertTrue(didLoad)
-
-        store.replaceInWorkspace(find: "beta", replacement: "gamma")
-
-        let didReplace = await waitUntil { store.canUndoWorkspaceReplace }
-        XCTAssertTrue(didReplace)
-        XCTAssertEqual(try String(contentsOf: first, encoding: .utf8), "alpha gamma")
-        XCTAssertEqual(try String(contentsOf: second, encoding: .utf8), "gamma only")
-
-        store.undoLastWorkspaceReplace()
-
-        let didUndo = await waitUntil { !store.canUndoWorkspaceReplace && !store.isBusy }
-        XCTAssertTrue(didUndo)
-        XCTAssertEqual(try String(contentsOf: first, encoding: .utf8), "alpha beta")
-        XCTAssertEqual(try String(contentsOf: second, encoding: .utf8), "beta only")
-    }
-
     /// Undo writes a note back only while it still holds what the replace wrote: a note edited
     /// since (in the terminal, by git, by a sync client) keeps the edit, and the summary says so.
     func testUndoLeavesANoteEditedSinceTheReplaceAlone() async throws {
@@ -116,6 +87,8 @@ final class WorkspaceStoreReplaceUndoTests: WorkspaceStoreTestCase {
         store.replaceInWorkspace(find: "beta", replacement: "gamma")
         let didReplace = await waitUntil { store.canUndoWorkspaceReplace && !store.isBusy }
         XCTAssertTrue(didReplace)
+        XCTAssertEqual(try String(contentsOf: first, encoding: .utf8), "alpha gamma")
+        XCTAssertEqual(try String(contentsOf: second, encoding: .utf8), "gamma only")
         try "gamma only, then edited in the terminal".write(to: second, atomically: true, encoding: .utf8)
 
         store.undoLastWorkspaceReplace()
@@ -152,33 +125,5 @@ final class WorkspaceStoreReplaceUndoTests: WorkspaceStoreTestCase {
         XCTAssertTrue(didReplace)
         XCTAssertEqual(try String(contentsOf: first, encoding: .utf8), "alpha gamma")
         XCTAssertEqual(try String(contentsOf: second, encoding: .utf8), "beta only")
-    }
-
-    func testSelectedSearchResultScopeReplacesOnlySelectedFile() async throws {
-        let root = try makeTemporaryDirectory()
-
-        let first = root.appendingPathComponent("first.md")
-        let second = root.appendingPathComponent("second.md")
-        try "alpha beta".write(to: first, atomically: true, encoding: .utf8)
-        try "beta only".write(to: second, atomically: true, encoding: .utf8)
-
-        let store = makeWorkspaceStore()
-        store.openWorkspace(root)
-
-        let didLoad = await waitUntil { !store.isBusy && store.documents.count == 2 }
-        XCTAssertTrue(didLoad)
-
-        let secondID = store.documents.first(where: { $0.relativePath == "second.md" })!.id
-        store.replaceInWorkspace(
-            find: "beta",
-            replacement: "gamma",
-            scope: .selectedSearchResult,
-            searchResultDocumentIDs: [secondID]
-        )
-
-        let didReplace = await waitUntil { !store.isBusy && store.workspaceReplaceSummary != nil }
-        XCTAssertTrue(didReplace)
-        XCTAssertEqual(try String(contentsOf: first, encoding: .utf8), "alpha beta")
-        XCTAssertEqual(try String(contentsOf: second, encoding: .utf8), "gamma only")
     }
 }

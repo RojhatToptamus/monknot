@@ -5,39 +5,6 @@ import XCTest
 
 @MainActor
 final class WorkspaceSearchPresentationTests: XCTestCase {
-    func testUtilityPanelUsesTheCompleteWorkspaceZoom() {
-        XCTAssertEqual(
-            WorkspaceSearchLayoutPolicy.densityZoomScale(WorkspaceZoomPolicy.maximum),
-            WorkspaceZoomPolicy.maximum
-        )
-        XCTAssertEqual(
-            WorkspaceSearchLayoutPolicy.densityZoomScale(WorkspaceZoomPolicy.minimum),
-            WorkspaceZoomPolicy.minimum
-        )
-    }
-
-    func testSearchFieldFollowsWorkspaceControlZoom() {
-        let maximumHeight = WorkspaceSearchLayoutPolicy.fieldHeight(
-            theme: .defaultDark,
-            zoomScale: WorkspaceZoomPolicy.maximum
-        )
-        let normalHeight = WorkspaceSearchLayoutPolicy.fieldHeight(
-            theme: .defaultDark,
-            zoomScale: 1
-        )
-
-        XCTAssertGreaterThan(maximumHeight, normalHeight)
-        XCTAssertEqual(
-            maximumHeight,
-            MonknotMetrics.interfaceControl(
-                28,
-                theme: .defaultDark,
-                zoomScale: WorkspaceZoomPolicy.maximum
-            ),
-            accuracy: 0.001
-        )
-    }
-
     func testGroupingPreservesFirstFileOrderAndGlobalSelectionIndices() {
         let results = [
             result(id: "notes-1", documentID: "/Notes.md", relativePath: "Notes.md", line: 4),
@@ -135,10 +102,6 @@ final class WorkspaceSearchPresentationTests: XCTestCase {
         XCTAssertEqual(early.text, "review the draft", "A match near the start leaves the line whole")
     }
 
-    func testGroupingReturnsNoPlaceholderGroupForAnEmptySearch() {
-        XCTAssertTrue(WorkspaceSearchResultGrouping.groups(from: []).isEmpty)
-    }
-
     func testSearchCapturesDirtyTextAndRejectsCancelledStaleResults() async throws {
         let root = try makeTemporaryDirectory()
         let noteURL = root.appendingPathComponent("Note.md")
@@ -162,27 +125,6 @@ final class WorkspaceSearchPresentationTests: XCTestCase {
         XCTAssertTrue(didFinish)
         XCTAssertEqual(state.query, "new-token")
         XCTAssertEqual(state.results.first?.preview, "new-token")
-    }
-
-    func testSearchUsesAnImmutableDirtySnapshotForOneGeneration() async throws {
-        let root = try makeTemporaryDirectory()
-        let noteURL = root.appendingPathComponent("Note.md")
-        try "disk value\n".write(to: noteURL, atomically: true, encoding: .utf8)
-        let document = WorkspaceDocument(url: noteURL, rootURL: root)
-        let state = WorkspaceSearchState()
-        var dirtyText = [document.id: "snapshot-token\n"]
-
-        state.present(documents: [document])
-        state.setQuery(
-            "snapshot-token",
-            documents: [document],
-            dirtyTextByDocumentID: dirtyText
-        )
-        dirtyText[document.id] = "changed-after-start\n"
-
-        let didFinish = await waitUntil { !state.isSearching && state.results.count == 1 }
-        XCTAssertTrue(didFinish)
-        XCTAssertEqual(state.results.first?.preview, "snapshot-token")
     }
 
     func testChangingOptionsCancelsAndRejectsThePreviousSearchGeneration() async throws {

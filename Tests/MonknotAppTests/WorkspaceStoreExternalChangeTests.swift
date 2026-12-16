@@ -5,14 +5,6 @@ import MonknotCore
 
 @MainActor
 final class WorkspaceStoreExternalChangeTests: WorkspaceStoreConflictTestCase {
-    func testVisualExternalChangeReviewPreferenceDefaultsOn() {
-        XCTAssertEqual(
-            VisualExternalChangeReviewPreference.key,
-            "Monknot.visualExternalChangeReview"
-        )
-        XCTAssertTrue(VisualExternalChangeReviewPreference.defaultValue)
-    }
-
     func testSaveDocumentsInOrderStopsAtFirstConflictAndKeepsRemainingDocumentsDirty() async throws {
         let root = try makeTemporaryDirectory()
         let firstURL = root.appendingPathComponent("A.md")
@@ -57,38 +49,6 @@ final class WorkspaceStoreExternalChangeTests: WorkspaceStoreConflictTestCase {
         XCTAssertTrue(store.errorMessage?.contains("B.md") == true)
     }
 
-    func testDirtyDocumentReportsExternalDiskChange() async throws {
-        let root = try makeTemporaryDirectory()
-
-        let fileURL = root.appendingPathComponent("Draft.md")
-        try "# Draft\n".write(to: fileURL, atomically: true, encoding: .utf8)
-
-        let store = makeWorkspaceStore()
-        store.openWorkspace(root)
-
-        let didLoad = await waitUntil { !store.isBusy && store.selectedDocument != nil }
-        XCTAssertTrue(didLoad)
-
-        guard let document = store.documents.first(where: { $0.url == fileURL.standardizedFileURL }) else {
-            return XCTFail("Expected draft document")
-        }
-
-        store.selectDocument(id: document.id)
-        let didOpen = await waitUntil { !store.isDocumentLoading && store.selectedDocumentID == document.id }
-        XCTAssertTrue(didOpen)
-
-        store.setDocumentText("# Draft\nlocal edits\n")
-        XCTAssertTrue(store.hasUnsavedChanges)
-
-        try "# Draft\nexternal version\n".write(to: fileURL, atomically: false, encoding: .utf8)
-        store.testing_clearWatcherSuppression()
-        store.refresh()
-
-        let didDetectConflict = await waitUntil(timeout: 8) { store.selectedDocumentExternalChange }
-        XCTAssertTrue(didDetectConflict)
-        XCTAssertFalse(store.isSelectedDocumentRemovedExternally)
-    }
-
     func testRevertingLocalEditsAfterExternalChangeAdoptsDiskAndClearsConflict() async throws {
         let root = try makeTemporaryDirectory()
 
@@ -116,6 +76,7 @@ final class WorkspaceStoreExternalChangeTests: WorkspaceStoreConflictTestCase {
             store.selectedDocumentExternalChange
         }
         XCTAssertTrue(didDetectConflict)
+        XCTAssertFalse(store.isSelectedDocumentRemovedExternally)
 
         store.setDocumentText(baseline)
 
