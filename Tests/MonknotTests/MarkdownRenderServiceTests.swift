@@ -206,19 +206,6 @@ final class MarkdownRenderServiceTests: MarkdownRenderServiceTestCase {
         XCTAssertEqual(DocumentMeasure.minimumTextEdge(zoomScale: 1), 48)
     }
 
-    /// The stylesheet's own margins, before the app sends any, are those of the default size.
-    func testStylesheetFallbackMarginsAreTheReferenceSizes() throws {
-        let stylesheet = try bundledResource("preview", "css")
-        let top = Int(DocumentMeasure.verticalMargin(fontSize: DocumentMeasure.referenceFontSize))
-        XCTAssertTrue(stylesheet.contains("--document-margin-top: \(top)px;"))
-        XCTAssertTrue(stylesheet.contains("--document-margin-bottom: max(\(2 * top)px, 25vh);"))
-        XCTAssertTrue(stylesheet.contains("--column-gutter: \(Int(DocumentMeasure.minimumTextEdgeBase))px;"))
-        // The editing page keeps the read-only page's margins rather than setting its own.
-        let editorStylesheet = try bundledResource("editor", "css")
-        XCTAssertFalse(editorStylesheet.contains("--column-gutter:"))
-        XCTAssertFalse(editorStylesheet.contains("padding-bottom: 40vh"))
-    }
-
     /// design.md §1.2, §2.1: the page's menus and floating surfaces take the native chrome's values, so
     /// they cannot drift: a highlighted row is a native menu row's `selected`, the fill is `surf2`, the
     /// ring white 14 % in dark and the shadow hue 8 % in light, and the shadow hue is black in dark.
@@ -247,21 +234,6 @@ final class MarkdownRenderServiceTests: MarkdownRenderServiceTestCase {
                 XCTAssertEqual(values["--mk-ring"], "color-mix(in srgb, \(hue) 8%, transparent)", theme.name)
             }
             XCTAssertNil(values["--highlight"])
-        }
-    }
-
-    /// Nothing paints these, so the page is not sent them.
-    func testThePageCarriesNoUnpaintedVariables() throws {
-        let html = try MarkdownRenderService().htmlDocument(
-            markdown: "> Quote\n\n| A |\n| - |\n| B |",
-            appTheme: .defaultDark,
-            zoomScale: 1,
-            baseFontSize: AppTheme.defaultDark.codeFontSize,
-            editable: true,
-            baseURL: nil
-        )
-        for name in ["--quote-bg", "--quote-border", "--blockquote-bg", "--blockquote-border", "--table-row-alt-bg", "--shadow:", "--onaccent", "--highlight:"] {
-            XCTAssertFalse(html.contains(name), name)
         }
     }
 

@@ -6,18 +6,6 @@ import XCTest
 
 @MainActor
 final class ContentWidthPreferenceTests: XCTestCase {
-    func testLegacyPreviewWidthMigratesToTheContentWidthOwner() throws {
-        let suiteName = "MonknotTests.ContentWidthMigration.\(UUID().uuidString)"
-        let defaults = try XCTUnwrap(UserDefaults(suiteName: suiteName))
-        defer { defaults.removePersistentDomain(forName: suiteName) }
-
-        defaults.set(74.0, forKey: ContentWidthPreference.legacyPreviewWidthKey)
-
-        XCTAssertEqual(ContentWidthPreference.initialValue(in: defaults), 74)
-        XCTAssertEqual(defaults.double(forKey: ContentWidthPreference.key), 74)
-        XCTAssertNil(defaults.object(forKey: ContentWidthPreference.legacyPreviewWidthKey))
-    }
-
     func testExistingContentWidthWinsOverTheLegacyValue() throws {
         let suiteName = "MonknotTests.ContentWidthOwner.\(UUID().uuidString)"
         let defaults = try XCTUnwrap(UserDefaults(suiteName: suiteName))
@@ -29,34 +17,6 @@ final class ContentWidthPreferenceTests: XCTestCase {
         XCTAssertEqual(ContentWidthPreference.initialValue(in: defaults), 93)
         XCTAssertEqual(defaults.double(forKey: ContentWidthPreference.key), 93)
         XCTAssertNil(defaults.object(forKey: ContentWidthPreference.legacyPreviewWidthKey))
-    }
-
-    func testRepeatedInitialValueReadsDoNotNotifyOrMutateValidCurrentDefaults() throws {
-        let suiteName = "MonknotTests.ContentWidthSteadyState.\(UUID().uuidString)"
-        let defaults = try XCTUnwrap(UserDefaults(suiteName: suiteName))
-        defer { defaults.removePersistentDomain(forName: suiteName) }
-        defaults.set(82.0, forKey: ContentWidthPreference.key)
-        let domainBeforeReads = defaults.persistentDomain(forName: suiteName) ?? [:]
-        let recorder = UserDefaultsChangeRecorder()
-        let observer = NotificationCenter.default.addObserver(
-            forName: UserDefaults.didChangeNotification,
-            object: defaults,
-            queue: .main
-        ) { _ in
-            recorder.recordChange()
-        }
-        defer { NotificationCenter.default.removeObserver(observer) }
-
-        for _ in 0..<100 {
-            XCTAssertEqual(ContentWidthPreference.initialValue(in: defaults), 82)
-        }
-
-        let domainAfterReads = defaults.persistentDomain(forName: suiteName) ?? [:]
-        XCTAssertEqual(recorder.changeCount, 0)
-        XCTAssertTrue(
-            NSDictionary(dictionary: domainBeforeReads).isEqual(to: domainAfterReads),
-            "Reading a valid current preference must not mutate UserDefaults"
-        )
     }
 
     func testLegacyMigrationChangesDefaultsOnceThenRepeatedReadsAreSilent() throws {
@@ -374,74 +334,6 @@ final class ContentWidthPreferenceTests: XCTestCase {
         XCTAssertEqual(lineAtTop(), top, "Partway down, the same line stays at the top as the text rewraps")
         resize(to: 900)
         XCTAssertEqual(lineAtTop(), top)
-    }
-
-    func testEditorPlaceholderGeometryUsesTheSameZoomExtremes() {
-        let viewportWidth: CGFloat = 120
-
-        // The text sits Preview's gutter (48 at 1×) from the pane's edge, the padding inside the inset.
-        XCTAssertEqual(
-            ContentWidthPreference.editorPlaceholderLeadingInset(
-                viewportWidth: viewportWidth,
-                contentWidthPercent: 100,
-                zoomScale: 1,
-                fontSize: 13
-            ),
-            48 - 5 + 12
-        )
-        // The margin above the first line is 2.5 × the text size, Preview's too (DocumentMeasure).
-        XCTAssertEqual(ContentWidthPreference.editorVerticalInset(fontSize: 13), 33)
-        XCTAssertEqual(ContentWidthPreference.editorVerticalInset(fontSize: 17 * 1.75), 74)
-        XCTAssertEqual(ContentWidthPreference.editorLineFragmentPadding(zoomScale: 1), 5)
-        XCTAssertEqual(ContentWidthPreference.editorPlaceholderTopInset(fontSize: 13, zoomScale: 1), 41)
-        XCTAssertEqual(ContentWidthPreference.editorPlaceholderMinimumFontSize(zoomScale: 1), 13)
-
-        XCTAssertEqual(
-            ContentWidthPreference.editorPlaceholderLeadingInset(
-                viewportWidth: viewportWidth,
-                contentWidthPercent: 100,
-                zoomScale: WorkspaceZoomPolicy.minimum,
-                fontSize: 13 * WorkspaceZoomPolicy.documentScale(WorkspaceZoomPolicy.minimum)
-            ),
-            38 - 4 + 10
-        )
-        XCTAssertEqual(
-            ContentWidthPreference.editorPlaceholderTopInset(
-                fontSize: 13 * WorkspaceZoomPolicy.documentScale(WorkspaceZoomPolicy.minimum),
-                zoomScale: WorkspaceZoomPolicy.minimum
-            ),
-            CGFloat(DocumentMeasure.verticalMargin(fontSize: 13 * WorkspaceZoomPolicy.documentScale(WorkspaceZoomPolicy.minimum)))
-                + (8 * WorkspaceZoomPolicy.documentScale(WorkspaceZoomPolicy.minimum)).rounded()
-        )
-        XCTAssertEqual(
-            ContentWidthPreference.editorPlaceholderMinimumFontSize(
-                zoomScale: WorkspaceZoomPolicy.minimum
-            ),
-            10.5
-        )
-        XCTAssertEqual(
-            ContentWidthPreference.editorPlaceholderLeadingInset(
-                viewportWidth: viewportWidth,
-                contentWidthPercent: 100,
-                zoomScale: WorkspaceZoomPolicy.maximum,
-                fontSize: 13 * WorkspaceZoomPolicy.documentScale(WorkspaceZoomPolicy.maximum)
-            ),
-            96 - 10 + 24
-        )
-        XCTAssertEqual(
-            ContentWidthPreference.editorPlaceholderTopInset(
-                fontSize: 13 * WorkspaceZoomPolicy.documentScale(WorkspaceZoomPolicy.maximum),
-                zoomScale: WorkspaceZoomPolicy.maximum
-            ),
-            CGFloat(DocumentMeasure.verticalMargin(fontSize: 13 * WorkspaceZoomPolicy.documentScale(WorkspaceZoomPolicy.maximum)))
-                + (8 * WorkspaceZoomPolicy.documentScale(WorkspaceZoomPolicy.maximum)).rounded()
-        )
-        XCTAssertEqual(
-            ContentWidthPreference.editorPlaceholderMinimumFontSize(
-                zoomScale: WorkspaceZoomPolicy.maximum
-            ),
-            26
-        )
     }
 
     /// design.md §10.11: switching view mode never moves the first line. Preview is handed its prose

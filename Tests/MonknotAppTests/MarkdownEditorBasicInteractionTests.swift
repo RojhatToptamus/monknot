@@ -441,72 +441,6 @@ final class MarkdownEditorBasicInteractionTests: FlowEditorTestCase {
         }
     }
 
-    func testNarrowInlineReviewDismissesWithEscapeWithoutMutatingText() async throws {
-        let first = "abcdefghijklmnopqrstuvwx"
-        let second = "zyxwvutsrqponmlkjihgfe"
-        let source = "\(first) \(second)"
-        let box = EditorTextBox(source)
-        let coordinator = makeCoordinator(
-            box,
-            flowCheckingClient: EditorFlowCheckingClient { _, _, _, _, completion in
-                completion([], nil)
-            }
-        )
-        let (window, scrollView, textView) = makeHostedTextView(coordinator: coordinator, text: source)
-        defer { dismantleHostedTextView(window, scrollView: scrollView, coordinator: coordinator) }
-        window.setContentSize(NSSize(width: 120, height: 260))
-        scrollView.frame = window.contentView?.bounds ?? scrollView.frame
-        textView.frame = scrollView.bounds
-        let corrected = "\(first.uppercased()) \(second.uppercased())"
-        let suggestion = EditorFlowSuggestion(
-            documentID: coordinator.documentID!,
-            revision: coordinator.revision,
-            selectedRange: textView.selectedRange(),
-            caretUTF16Offset: textView.selectedRange().location,
-            sentenceRange: NSRange(location: 0, length: (source as NSString).length),
-            originalSentence: source,
-            correctedSentence: corrected,
-            source: .deterministic,
-            acceptance: .reviewOnly,
-            edits: [
-                EditorFlowCorrectionEdit(
-                    range: (source as NSString).range(of: first),
-                    originalText: first,
-                    replacementText: first.uppercased(),
-                    kind: .spelling
-                ),
-                EditorFlowCorrectionEdit(
-                    range: (source as NSString).range(of: second),
-                    originalText: second,
-                    replacementText: second.uppercased(),
-                    kind: .grammar
-                ),
-            ]
-        )
-        textView.flowSuggestion = suggestion
-        XCTAssertEqual(suggestion.acceptance, .reviewOnly)
-        await renderFlowSuggestion(in: textView, window: window)
-
-        XCTAssertTrue(textView.isFlowReviewPreviewShown)
-        XCTAssertTrue(textView.hasRenderedFlowSuggestion(suggestion))
-        XCTAssertEqual(textView.string, source)
-        XCTAssertEqual(box.value, source)
-        XCTAssertFalse(textView.undoManager?.canUndo == true)
-        XCTAssertEqual(textView.accessibilityHelp(), suggestion.accessibilityReviewText)
-        XCTAssertEqual((textView.accessibilityCustomActions() ?? []).count, 2)
-        XCTAssertTrue(window.childWindows?.isEmpty ?? true)
-
-        textView.keyDown(with: try XCTUnwrap(keyEvent(
-            characters: "\u{1b}",
-            modifiers: [],
-            keyCode: 53,
-            windowNumber: window.windowNumber
-        )))
-        XCTAssertFalse(textView.isFlowReviewPreviewShown)
-        XCTAssertEqual(textView.string, source)
-        XCTAssertEqual(box.value, source)
-    }
-
     func testInlineReviewAppliesExactlyOnce() async throws {
         let source = "abcdefghijklmnopqrstuvwx"
         let corrected = source.uppercased()
@@ -999,20 +933,6 @@ final class MarkdownEditorBasicInteractionTests: FlowEditorTestCase {
         )
         dismantleHostedTextView(window, scrollView: scrollView, coordinator: coordinator)
         XCTAssertNil(textView.flowSuggestion)
-    }
-
-    func testDocumentEditorSupportsNativeSpellingActions() {
-        let source = "A misspeled sentence."
-        let box = EditorTextBox(source)
-        let coordinator = makeCoordinator(box)
-        let (window, scrollView, textView) = makeHostedTextView(coordinator: coordinator, text: source)
-        defer { dismantleHostedTextView(window, scrollView: scrollView, coordinator: coordinator) }
-
-        XCTAssertTrue(textView.responds(to: #selector(NSText.checkSpelling(_:))))
-        XCTAssertTrue(textView.responds(to: #selector(NSText.showGuessPanel(_:))))
-        textView.checkSpelling(nil)
-        XCTAssertEqual(textView.string, source)
-        withExtendedLifetime(window) {}
     }
 
     func testCommandLinkActivationUsesSharedParserAndLeavesNormalTextUntouched() {

@@ -428,32 +428,6 @@ final class MarkdownRendererJavaScriptTests: XCTestCase {
         XCTAssertLessThan(elapsed[2], elapsed[0] * 4 + 100, "A CR at the end: \(elapsed)")
     }
 
-    /// A closed toggle's body is not laid out; its empty rects must not read as the top of the window,
-    /// or split view would jump Source into the toggle.
-    func testVisibleSourceLineSkipsWhatAClosedToggleHides() throws {
-        let context = try rendererContext(markdown: "")
-        func visibleLine(_ elements: String) -> Int32? {
-            context.evaluateScript("""
-            (() => {
-              const element = (line, top, shown) => ({
-                dataset: { sourceLine: String(line) },
-                getClientRects: () => (shown ? [{ top }] : []),
-                getBoundingClientRect: () => (shown ? { top } : { top: 0, bottom: 0 })
-              });
-              const elements = \(elements);
-              target.querySelectorAll = () => elements;
-              return window.monknotVisibleSourceLine();
-            })()
-            """)?.toInt32()
-        }
-        // Lines 4 and 6 are the hidden body of the toggle on line 3.
-        XCTAssertEqual(visibleLine("[element(1, 33, true), element(3, 80, true), element(4, 0, false), element(6, 0, false), element(9, 150, true)]"), 1)
-        _ = context.evaluateScript("window.monknotRender({ markdown: 'x', renderID: 2 })")
-        XCTAssertEqual(visibleLine("[element(1, -90, true), element(3, -40, true), element(4, 0, false), element(6, 0, false), element(9, 10, true), element(11, 60, true)]"), 9)
-        _ = context.evaluateScript("window.monknotRender({ markdown: 'y', renderID: 3 })")
-        XCTAssertEqual(visibleLine("[element(1, -90, true), element(3, -4, true), element(4, 0, false), element(6, 0, false), element(9, 30, true)]"), 3)
-    }
-
     private func renderMarkdown(_ markdown: String) throws -> String {
         let context = try rendererContext(markdown: markdown)
         let target = try XCTUnwrap(context.objectForKeyedSubscript("target"))

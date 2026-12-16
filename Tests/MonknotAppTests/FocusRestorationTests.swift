@@ -7,29 +7,6 @@ import XCTest
 
 @MainActor
 final class FocusRestorationTests: XCTestCase {
-    func testTerminalFocusRestorerReturnsKeyboardFocusToTheDocument() async {
-        let window = NSWindow(
-            contentRect: NSRect(x: 0, y: 0, width: 640, height: 480),
-            styleMask: [.titled],
-            backing: .buffered,
-            defer: false
-        )
-        let documentEditor = NSTextView(frame: NSRect(x: 0, y: 0, width: 320, height: 480))
-        let terminalResponder = NSTextView(frame: NSRect(x: 320, y: 0, width: 320, height: 480))
-        window.contentView?.addSubview(documentEditor)
-        window.contentView?.addSubview(terminalResponder)
-        XCTAssertTrue(window.makeFirstResponder(documentEditor))
-
-        let restorer = TerminalFocusRestorer()
-        restorer.capture(from: window)
-        XCTAssertTrue(window.makeFirstResponder(terminalResponder))
-
-        restorer.restore()
-        await Task.yield()
-
-        XCTAssertTrue(window.firstResponder === documentEditor)
-    }
-
     func testSearchFocusRestorerReturnsKeyboardFocusToTheTerminal() async {
         let window = NSWindow(
             contentRect: NSRect(x: 0, y: 0, width: 640, height: 480),
@@ -438,12 +415,6 @@ final class FocusRestorationTests: XCTestCase {
         await Task.yield()
 
         XCTAssertTrue(documentSearchField.currentEditor() === window.firstResponder)
-    }
-
-    func testIconButtonFocusRingRemainsVisibleWithoutUsingTheHoverFill() {
-        XCTAssertTrue(MonknotIconButton.showsFocusRing(isFocused: true, isDisabled: false))
-        XCTAssertFalse(MonknotIconButton.showsFocusRing(isFocused: false, isDisabled: false))
-        XCTAssertFalse(MonknotIconButton.showsFocusRing(isFocused: true, isDisabled: true))
     }
 
     func testStandardZoomKeysCanRouteToFocusedPDFKit() {

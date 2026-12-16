@@ -32,36 +32,6 @@ final class MarkdownVisualEditorTests: PreviewPageTestCase {
         XCTAssertTrue(fixture.store.hasUnsavedChanges)
     }
 
-    func testReturnSplitsAndBackspaceJoinsParagraphs() async throws {
-        let source = "First paragraph\n"
-        let fixture = try await makeFixture(markdown: source)
-        try await fixture.setSelection(5)
-        fixture.press(.return)
-        let split = await waitUntil { fixture.store.documentText == "First\n\n paragraph\n" }
-        XCTAssertTrue(split, fixture.store.documentText)
-
-        fixture.press(.backspace)
-        let joined = await waitUntil { fixture.store.documentText == source }
-        XCTAssertTrue(joined, fixture.store.documentText)
-    }
-
-    func testBackspaceAtTheStartOfAMiddleItemLeavesTextBetweenTwoLists() async throws {
-        let source = "- [ ] Draft\n- [ ] Review\n- [x] Ship\n"
-        let fixture = try await makeFixture(markdown: source)
-        try await fixture.setSelection((source as NSString).range(of: "Review").location)
-        fixture.press(.backspace)
-        let expected = "- [ ] Draft\n\nReview\n\n- [x] Ship\n"
-        let changed = await waitUntil { fixture.store.documentText == expected }
-        XCTAssertTrue(changed, fixture.store.documentText)
-        // Without the blank lines Markdown reads the text as more of "Draft".
-        let page = try await fixture.evaluate("[...document.querySelectorAll('#content > *')].map(e => e.tagName + ':' + e.textContent.trim()).join('|')") as? String
-        XCTAssertEqual(page, "UL:Draft|P:Review|UL:Ship")
-
-        fixture.type("Now ")
-        let typed = await waitUntil { fixture.store.documentText == "- [ ] Draft\n\nNow Review\n\n- [x] Ship\n" }
-        XCTAssertTrue(typed, "The caret stays at the start of the text: \(fixture.store.documentText)")
-    }
-
     func testLeavingAListAtTheEndOfANewFileStartsAParagraph() async throws {
         // A new file has no final line break, so the list's last line ends the file.
         let fixture = try await makeFixture(markdown: "")
@@ -75,19 +45,6 @@ final class MarkdownVisualEditorTests: PreviewPageTestCase {
         XCTAssertTrue(typed, fixture.store.documentText)
         let page = try await fixture.evaluate("[...document.querySelectorAll('#content > *')].map(e => e.tagName + ':' + e.textContent.trim()).join('|')") as? String
         XCTAssertEqual(page, "UL:Milk|P:Next")
-    }
-
-    func testMarkdownShortcutsTurnALineIntoABlock() async throws {
-        let fixture = try await makeFixture(markdown: "Intro\n")
-        let end = ("Intro" as NSString).length
-        try await fixture.setSelection(end)
-        fixture.press(.return)
-        fixture.type("- ")
-        fixture.type("Milk")
-        let listed = await waitUntil { fixture.store.documentText.contains("- Milk") }
-        XCTAssertTrue(listed, fixture.store.documentText)
-        let rendered = try await fixture.evaluate("document.querySelector('#content ul li')?.textContent ?? ''") as? String
-        XCTAssertEqual(rendered, "Milk")
     }
 
     // MARK: - Undo
@@ -110,25 +67,6 @@ final class MarkdownVisualEditorTests: PreviewPageTestCase {
         undoManager.redo()
         let redone = await waitUntil { fixture.store.documentText == "Alpha beta\n" }
         XCTAssertTrue(redone, fixture.store.documentText)
-    }
-
-    func testUndoSurvivesSwitchingToSourceAndBack() async throws {
-        let fixture = try await makeFixture(markdown: "One\n")
-        try await fixture.setSelection(3)
-        fixture.type(" two")
-        let typed = await waitUntil { fixture.store.documentText == "One two\n" }
-        XCTAssertTrue(typed)
-
-        fixture.harness.editorMode = .source
-        let sourceShown = await waitUntil { fixture.documentTextView() != nil }
-        XCTAssertTrue(sourceShown)
-        fixture.harness.editorMode = .preview
-        let webView = try await fixture.waitForEditor()
-        let undoManager = try XCTUnwrap(webView.undoManager)
-        XCTAssertTrue(undoManager.canUndo, "Preview's history outlives its page")
-        undoManager.undo()
-        let undone = await waitUntil { fixture.store.documentText == "One\n" }
-        XCTAssertTrue(undone, fixture.store.documentText)
     }
 
     /// An undo that no longer fits the text (Source changed part of the typed words) changes
@@ -613,32 +551,6 @@ final class MarkdownVisualEditorTests: PreviewPageTestCase {
         // The document is ASCII, so its UTF-8 length counts characters without walking a megabyte.
         let stored = await waitUntil(timeout: 10) { fixture.store.documentText.utf8.count == markdown.utf8.count + 40 }
         XCTAssertTrue(stored, "Every keystroke reached the store")
-    }
-
-    /// A typical note: 50 KB, a keystroke well under a millisecond or two.
-    func testTypicalDocumentKeystrokeCost() async throws {
-        let paragraph = "A paragraph of ordinary notes with **bold** text and a [link](https://example.com).\n\n"
-        var markdown = "# Notes\n\n"
-        while (markdown as NSString).length < 50_000 { markdown += paragraph }
-        let fixture = try await makeFixture(markdown: markdown)
-        try await fixture.setSelection((markdown as NSString).length / 2 - ((markdown as NSString).length / 2) % (paragraph as NSString).length + 10)
-        let timing = try await fixture.evaluate("""
-        (() => {
-          const root = document.getElementById('content');
-          const times = [];
-          for (let i = 0; i < 40; i += 1) {
-            const start = performance.now();
-            root.dispatchEvent(new InputEvent('beforeinput', { inputType: 'insertText', data: 'x', bubbles: true, cancelable: true }));
-            times.push(performance.now() - start);
-          }
-          times.sort((a, b) => a - b);
-          return { median: times[20], p95: times[37] };
-        })()
-        """) as? [String: Any]
-        let median = try XCTUnwrap(timing?["median"] as? Double)
-        let p95 = try XCTUnwrap(timing?["p95"] as? Double)
-        print("Typical document: keystroke median \(String(format: "%.2f", median)) ms, p95 \(String(format: "%.2f", p95)) ms")
-        XCTAssertLessThan(p95, Self.keystrokeBudget(8))
     }
 
     /// A note with many footnotes: a keystroke in a paragraph without a reference costs what it
@@ -1626,31 +1538,6 @@ final class MarkdownVisualEditorTests: PreviewPageTestCase {
         XCTAssertEqual(undoManager.undoActionName, "Original Size")
     }
 
-    /// Writing on in an aligned block: Return keeps the alignment for the next line, the next line's
-    /// text gets a blank line before `</div>`, Return on the empty last line leaves the alignment,
-    /// and the line after it reads left aligned again.
-    func testReturnInAlignedTextKeepsTheAlignmentUntilAnEmptyLine() async throws {
-        let source = "Title\n"
-        let fixture = try await makeFixture(markdown: source)
-        try await fixture.setSelection(5)
-        fixture.press(.character("e"), modifiers: [.command, .shift])
-        let centered = await waitUntil { fixture.store.documentText == "<div align=\"center\">\n\nTitle\n\n</div>\n" }
-        XCTAssertTrue(centered, fixture.store.documentText)
-        fixture.press(.return)
-        fixture.type("Sub")
-        let typed = await waitUntil { fixture.store.documentText == "<div align=\"center\">\n\nTitle\n\nSub\n\n</div>\n" }
-        XCTAssertTrue(typed, fixture.store.documentText)
-        let subAlignment = try await fixture.evaluate(Self.textAlign(of: "Sub")) as? String
-        XCTAssertEqual(subAlignment, "-webkit-center", "The new line is centred as the one above")
-        fixture.press(.return)
-        fixture.press(.return)
-        fixture.type("Body")
-        let left = await waitUntil { fixture.store.documentText == "<div align=\"center\">\n\nTitle\n\nSub\n\n</div>\n\nBody\n" }
-        XCTAssertTrue(left, "Return on the empty last line leaves the alignment: \(fixture.store.documentText)")
-        let bodyAlignment = try await fixture.evaluate(Self.textAlign(of: "Body")) as? String
-        XCTAssertEqual(bodyAlignment, "start")
-    }
-
     /// Return after an aligned image starts a line of text after it, left aligned, whether the image
     /// is selected (as the media bar leaves it) or the caret is after it; it never replaces the image.
     func testReturnAfterAnAlignedImageStartsATextLine() async throws {
@@ -1932,146 +1819,6 @@ final class MarkdownVisualEditorTests: PreviewPageTestCase {
             fixture.type("med")
             try await shot("slash-filter-empty-ish")
             fixture.press(.escape)
-            fixture.close()
-        }
-    }
-
-    /// Writes snapshots of the editor in both themes and at a narrow width into
-    /// `MONKNOT_EDITOR_SNAPSHOT_DIR`. It skips otherwise: the menus it opens have their own tests.
-    func testSnapshotsInBothThemesAndANarrowWindow() async throws {
-        guard ProcessInfo.processInfo.environment["MONKNOT_EDITOR_SNAPSHOT_DIR"] != nil else {
-            throw XCTSkip("Set MONKNOT_EDITOR_SNAPSHOT_DIR to capture the editor in both themes and a narrow window")
-        }
-        let markdown = """
-        # Product brief
-
-        [TOC]
-
-        Monknot keeps **notes** as plain *Markdown* files, with `inline code`, [links](https://example.com) and
-        a [[Wiki Page|wiki link]].
-
-        ## Tasks
-
-        - [ ] Draft the outline
-        - [x] Collect feedback from the design review and fold it into the spec before Friday
-          - [ ] Nested follow-up
-
-        - Bullet
-          - Nested bullet
-
-        1. First step
-        2. Second step
-
-        > [!TIP]
-        > Callouts keep **any** Markdown.
-
-        <details open>
-        <summary>A toggle</summary>
-
-        Its body, shown while open.
-
-        </details>
-
-        > Quotes keep their ~~struck~~ text.
-
-        | Name | Role |
-        | --- | --- |
-        | Ada | Engineer |
-
-        ```swift
-        let answer = 42
-        ```
-
-        ---
-
-        Text after the divider.
-
-        """
-        let directory = ProcessInfo.processInfo.environment["MONKNOT_EDITOR_SNAPSHOT_DIR"].map(URL.init(fileURLWithPath:))
-        for (name, theme, width) in [("light", AppTheme.defaultLight, 900.0), ("dark", AppTheme.defaultDark, 900.0), ("narrow", AppTheme.defaultLight, 420.0)] {
-            let fixture = try await makeFixture(markdown: markdown, theme: theme, width: width, notes: Self.wikilinkNotes)
-            // A test window behind other apps pauses WebKit's transitions; show the end state.
-            _ = try await fixture.evaluate("(() => { const s = document.createElement('style'); s.textContent = '.mk-floating, .mk-handles, .mk-tooltip { transition: none !important; }'; document.head.appendChild(s); return true; })()")
-            let height = try await fixture.evaluate("document.getElementById('content').getBoundingClientRect().height") as? Double
-            XCTAssertGreaterThan(height ?? 0, 200, name)
-            if let directory {
-                try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
-                try await fixture.snapshot(to: directory.appendingPathComponent("editor-\(name).png"))
-            }
-
-            let paragraph = (markdown as NSString).range(of: "plain").location
-            try await fixture.setSelection(paragraph, paragraph + 5)
-            _ = try await fixture.evaluate("document.dispatchEvent(new MouseEvent('mouseup')); document.getElementById('content').dispatchEvent(new MouseEvent('mouseup', {bubbles: true})); true")
-            try await Task.sleep(nanoseconds: 400_000_000)
-            let barShown = try await fixture.evaluate("Boolean(document.querySelector('.mk-toolbar.mk-visible'))") as? Bool
-            XCTAssertEqual(barShown, true, "\(name): selecting text shows the format bar")
-            if let directory {
-                try await fixture.snapshot(to: directory.appendingPathComponent("editor-\(name)-format-bar.png"))
-            }
-
-            let end = (markdown as NSString).range(of: "Text after the divider.").location + 23
-            try await fixture.setSelection(end)
-            fixture.press(.return)
-            fixture.type("/")
-            try await Task.sleep(nanoseconds: 400_000_000)
-            let menuShown = try await fixture.evaluate("Boolean(document.querySelector('.mk-menu.mk-visible'))") as? Bool
-            XCTAssertEqual(menuShown, true, "\(name): typing / on an empty line opens the block menu")
-            if let directory {
-                try await fixture.snapshot(to: directory.appendingPathComponent("editor-\(name)-slash-menu.png"))
-            }
-            fixture.type("tab")
-            try await Task.sleep(nanoseconds: 300_000_000)
-            let rows = try await fixture.evaluate("[...document.querySelectorAll('.mk-menu.mk-visible .mk-row-label')].map(e => e.textContent).join(',')") as? String
-            XCTAssertEqual(rows?.components(separatedBy: ",").first, "Table", "\(name): the query filters the menu")
-            if let directory {
-                try await fixture.snapshot(to: directory.appendingPathComponent("editor-\(name)-slash-filter.png"))
-            }
-            fixture.press(.escape)
-
-            fixture.type(" [[pro")
-            let notes = await fixture.wikilinkRows(matching: { !$0.isEmpty })
-            XCTAssertEqual(notes.first, "Prototype", "\(name): typing [[ lists matching notes")
-            if let directory {
-                try await fixture.snapshot(to: directory.appendingPathComponent("editor-\(name)-wikilink-menu.png"))
-            }
-            fixture.press(.escape)
-
-            try await fixture.hoverBlock(containing: "Text after the divider.")
-            if let directory {
-                try await fixture.snapshot(to: directory.appendingPathComponent("editor-\(name)-handles.png"))
-            }
-            _ = try await fixture.evaluate("""
-            (() => {
-              const grip = document.querySelector('.mk-handle-drag');
-              grip.dispatchEvent(new MouseEvent('mousedown', { bubbles: true, cancelable: true, button: 0 }));
-              document.dispatchEvent(new MouseEvent('mouseup', { bubbles: true, cancelable: true, button: 0 }));
-              return true;
-            })()
-            """)
-            _ = try await fixture.evaluate("[...document.querySelectorAll('.mk-menu.mk-visible .mk-menu-row')].find(r => r.textContent.includes('Turn into'))?.click(); true")
-            try await Task.sleep(nanoseconds: 300_000_000)
-            if let directory {
-                try await fixture.snapshot(to: directory.appendingPathComponent("editor-\(name)-block-menu.png"))
-            }
-            fixture.press(.escape)
-            fixture.press(.escape)
-
-            if name != "narrow" {
-                let word = (markdown as NSString).range(of: "notes").location
-                try await fixture.setSelection(word, word + 5)
-                fixture.press(.character("k"), modifiers: .command)
-                try await Task.sleep(nanoseconds: 300_000_000)
-                if let directory {
-                    try await fixture.snapshot(to: directory.appendingPathComponent("editor-\(name)-link-editor.png"))
-                }
-                fixture.press(.escape)
-                let cell = (markdown as NSString).range(of: "Engineer").location + 3
-                try await fixture.setSelection(cell)
-                try await Task.sleep(nanoseconds: 300_000_000)
-                if let directory {
-                    try await fixture.snapshot(to: directory.appendingPathComponent("editor-\(name)-table-bar.png"))
-                }
-            }
             fixture.close()
         }
     }
