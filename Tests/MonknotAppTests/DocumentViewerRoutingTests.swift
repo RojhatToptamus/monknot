@@ -296,9 +296,7 @@ final class DocumentViewerRoutingTests: WorkspaceStoreTestCase {
         var shown = ""
         let rendered = await waitUntil(timeout: 10) {
             guard let webView = self.firstDescendant(of: WKWebView.self, in: host) else { return false }
-            webView.evaluateJavaScript("document.getElementById('content')?.innerText ?? ''") { result, _ in
-                shown = result as? String ?? ""
-            }
+            shown = (try? await webView.evaluateJavaScript("document.getElementById('content')?.innerText ?? ''")) as? String ?? ""
             return shown.contains("Quarterly totals") && shown.contains("print(totals)") && shown.contains("42")
         }
         XCTAssertTrue(rendered, "Preview shows: \(shown)")
