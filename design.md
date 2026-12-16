@@ -956,7 +956,7 @@ breaks before the type does, which is why the scale stops there rather than at a
 
 **PDF is the exception**, and an image with it. A page has a true physical size, so over a PDF or an
 image ⌘+ zooms the **page** and leaves the workspace alone. The chrome stays at the workspace factor. Zoom is therefore two
-independent values: the PDF bar's zoom pop-up shows the page's, Settings › Editor › Workspace zoom the
+independent values: the PDF bar's zoom pop-up shows the page's, Settings › Editor › Interface zoom the
 workspace's.
 
 Everything else zooms with the workspace — including **every page of Settings**, not just the editor.
@@ -1320,7 +1320,7 @@ document (high zoom in a small window), the button beeps rather than doing nothi
 
 A column of marks at the document's right edge, one per heading, and a panel of the headings beside
 it while the pointer or the keys are on it (`MarkdownOutlineRail`). Present whenever a Markdown
-document has two headings or more and Settings › Editor › Content mapper is on; no toolbar button.
+document has two headings or more and Settings › Editor › Outline marks is on; no toolbar button.
 In a long document it stays a compact column, so the page shows around it and every heading can
 still be pointed at.
 
@@ -1887,6 +1887,10 @@ in reverse, however it is closed.
 ---
 
 ## 12. Settings
+
+A row's second line says what the setting changes for the person, in their words, and only when its
+name does not: never how it works or what it is called inside. A page does not repeat its name as its
+first group header. No field takes the focus when a page opens, so a stray key changes nothing.
 
 Instant apply plus **Revert**. No Save button — a Save button in a preferences window implies the
 change has not happened yet, which is false in every macOS app since 10.7.

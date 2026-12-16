@@ -85,6 +85,7 @@ struct WindowChromeConfigurator: FillingViewRepresentable {
         var onFullScreenChange: ((Bool) -> Void)?
         private weak var observedWindow: NSWindow?
         private var observers: [NSObjectProtocol] = []
+        private var titlebarObservation: NSKeyValueObservation?
         private var isAligning = false
 
         init(
@@ -105,6 +106,13 @@ struct WindowChromeConfigurator: FillingViewRepresentable {
             guard observedWindow !== window else { return }
             removeObservers()
             observedWindow = window
+
+            // SwiftUI gives a window its scene's titlebar back when another window comes to the front.
+            titlebarObservation = window.observe(\.titlebarAppearsTransparent) { window, _ in
+                MainActor.assumeIsolated {
+                    if !window.titlebarAppearsTransparent { window.titlebarAppearsTransparent = true }
+                }
+            }
 
             let center = NotificationCenter.default
             // AppKit lays its titlebar out again whenever it sees fit (a resize, a new title, the

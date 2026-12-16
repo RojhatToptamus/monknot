@@ -33,6 +33,7 @@ struct PreferencesView: View {
     @StoredPreference("Monknot.settingsSection") private var selectedSectionRawValue = Section.general.rawValue
     @StoredPreference("Monknot.zoomScale") private var persistedZoomScale = WorkspaceZoomPolicy.defaultValue
     @ObservedObject private var systemAppearance = SystemAppearanceMonitor.shared
+    @State private var hostingWindow = HostingWindowReference()
     @FocusState private var focusedSection: Section?
 
     private var selectedSection: Section {
@@ -97,6 +98,9 @@ struct PreferencesView: View {
         // scroll inside it.
         .frame(width: windowSize.width, height: windowSize.height)
         .background(panelTheme.chromeSurfaceColor.ignoresSafeArea())
+        .background(HostingWindowReader(reference: hostingWindow))
+        .onAppear(perform: leaveFieldsUnfocused)
+        .onChange(of: selectedSection) { _, _ in leaveFieldsUnfocused() }
         .background(
             WindowChromeConfigurator(
                 surfaceColor: panelTheme.chromeSurfaceColor,
@@ -105,6 +109,14 @@ struct PreferencesView: View {
                 enablesStandardWindowControls: true
             )
         )
+    }
+
+    /// AppKit gives a new page's first text field the focus with its text selected, so a key meant for
+    /// nothing would rename a workspace or change a color. The fields wait for a click, or for the
+    /// Tab key with Full Keyboard Access.
+    private func leaveFieldsUnfocused() {
+        guard !NSApp.isFullKeyboardAccessEnabled else { return }
+        DispatchQueue.main.async { hostingWindow.window?.makeFirstResponder(nil) }
     }
 
     /// Settings' pages as the main window's sidebar rows (design.md §10.4, §12), inside the 10 list inset.
@@ -352,13 +364,12 @@ private struct EditorSettingsView: View {
 
     var body: some View {
         SettingsPage(theme: uiTheme, zoomScale: zoomScale) {
-            SettingsSectionHeader(theme: uiTheme, zoomScale: zoomScale, title: "Editor", isFirst: true)
             SettingsGroupCard(theme: uiTheme, zoomScale: zoomScale) {
                 SettingsToggleRow(
                     theme: uiTheme,
                     zoomScale: zoomScale,
-                    title: "Content mapper",
-                    detail: "Show heading markers in Markdown",
+                    title: "Outline marks",
+                    detail: "Show a note's headings as marks beside its text",
                     isOn: $showContentMapper
                 )
 
@@ -366,7 +377,7 @@ private struct EditorSettingsView: View {
                     theme: uiTheme,
                     zoomScale: zoomScale,
                     title: "Check spelling while typing",
-                    detail: "Underline possible mistakes using macOS",
+                    detail: "Underline words macOS does not know",
                     isOn: $checksSpelling
                 )
 
@@ -374,7 +385,7 @@ private struct EditorSettingsView: View {
                     theme: uiTheme,
                     zoomScale: zoomScale,
                     title: "Check grammar while typing",
-                    detail: "Use native language-aware grammar checking",
+                    detail: "Underline sentences macOS finds a mistake in",
                     isOn: $checksGrammar
                 )
 
@@ -382,7 +393,7 @@ private struct EditorSettingsView: View {
                     theme: uiTheme,
                     zoomScale: zoomScale,
                     title: "Inline predictions",
-                    detail: "Show system predictive text from macOS",
+                    detail: "Suggest the rest of a word or phrase as you type",
                     isOn: $inlinePredictions
                 )
 
@@ -391,7 +402,7 @@ private struct EditorSettingsView: View {
                         theme: uiTheme,
                         zoomScale: zoomScale,
                         title: "On-device writing assistance (Beta)",
-                        detail: "Use Apple Intelligence for uncertain sentence repairs and, when inline predictions are on, short continuations",
+                        detail: "Apple Intelligence suggests fixes for whole sentences and, with inline predictions on, how a sentence goes on",
                         isOn: $onDeviceProseCompletions
                     )
                 }
@@ -399,8 +410,8 @@ private struct EditorSettingsView: View {
                 SettingsWorkspaceZoomRow(
                     theme: uiTheme,
                     zoomScale: zoomScale,
-                    title: "Workspace zoom",
-                    detail: "Scale the complete workspace from 80% to 200% in verified steps",
+                    title: "Interface zoom",
+                    detail: "Size of everything in the window",
                     showsDivider: false,
                     value: $persistedZoomScale
                 )
@@ -420,7 +431,7 @@ private struct ExportSettingsView: View {
             SettingsGroupCard(theme: uiTheme, zoomScale: zoomScale) {
                 menuRow(
                     title: "Page size",
-                    detail: "Paper size for Markdown PDF exports",
+                    detail: "Auto takes the paper size of your region",
                     selection: Binding(
                         get: { options.pageSize.rawValue },
                         set: { options.pageSize = MarkdownPDFPageSize(rawValue: $0) ?? .automatic }
@@ -440,7 +451,7 @@ private struct ExportSettingsView: View {
 
                 menuRow(
                     title: "Theme",
-                    detail: "Appearance used for exported pages",
+                    detail: "Colors of the exported pages",
                     selection: Binding(
                         get: { options.themeMode.rawValue },
                         set: { options.themeMode = MarkdownPDFThemeMode(rawValue: $0) ?? .current }
@@ -456,7 +467,7 @@ private struct ExportSettingsView: View {
                     theme: uiTheme,
                     zoomScale: zoomScale,
                     title: "Scale",
-                    detail: "Scale the rendered Markdown content",
+                    detail: "Size of everything on the page",
                     value: $options.scalePercent,
                     range: 70...130,
                     suffix: "%"
@@ -466,7 +477,7 @@ private struct ExportSettingsView: View {
                     theme: uiTheme,
                     zoomScale: zoomScale,
                     title: "Text size",
-                    detail: "Base body text size in points",
+                    detail: "Size of body text",
                     value: $options.textSizePoints,
                     range: 10...18,
                     suffix: " pt"
@@ -476,7 +487,7 @@ private struct ExportSettingsView: View {
                     theme: uiTheme,
                     zoomScale: zoomScale,
                     title: "Content width",
-                    detail: "Share of the printable page used by content",
+                    detail: "How much of the space between the margins text fills",
                     showsDivider: false,
                     value: $options.contentWidthPercent,
                     range: 65...100,

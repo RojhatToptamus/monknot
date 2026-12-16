@@ -254,7 +254,7 @@ private struct ThemeEditorSection: View {
                 theme: uiTheme,
                 zoomScale: zoomScale,
                 title: "Quiet sidebar",
-                detail: "Subdue sidebar text and icons",
+                detail: "Dim the sidebar's text and icons",
                 showsDivider: false,
                 isOn: quietSidebar
             )
@@ -288,7 +288,7 @@ private struct ThemeTypographySettings: View {
                 theme: uiTheme,
                 zoomScale: zoomScale,
                 title: "UI font size",
-                detail: "Base text size for Monknot controls",
+                detail: "Text in the sidebar, tabs and menus",
                 value: uiFontSize,
                 range: 12...24
             )
@@ -297,7 +297,7 @@ private struct ThemeTypographySettings: View {
                 theme: uiTheme,
                 zoomScale: zoomScale,
                 title: "Code font size",
-                detail: "Base text size for source and preview code",
+                detail: "Text in Source and in code blocks",
                 value: codeFontSize,
                 range: 11...28
             )
