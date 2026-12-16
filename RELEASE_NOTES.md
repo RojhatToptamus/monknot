@@ -1,6 +1,6 @@
 # Monknot 0.1.10
 
-This release aligns and resizes images and video in Preview, shows PDF pages dimmed or dark, and shows HTML files as Safari does.
+This release aligns and resizes images and video in Preview, and shows PDF pages dimmed or dark.
 
 ## Editing in Preview
 
@@ -10,13 +10,6 @@ This release aligns and resizes images and video in Preview, shows PDF pages dim
 ## PDFs
 
 - Shows PDF pages as they are, dimmed, or dark with light text in the theme's colours, from a menu next to zoom in the PDF bar; moving through the menu previews each choice. View › PDF Pages and Settings › Appearance hold the same choice. The file is never changed.
-
-## HTML files
-
-- Runs a page's scripts in Preview and leaves its layout alone, so slide decks, tables and controls that scripts build now work, and the Content width setting no longer narrows the page. Styles, scripts and images load from inside the workspace folder.
-- Shows HTML files over 4 MB, such as pages with embedded images, in Preview. Source still opens files up to 4 MB.
-- Opens links from a page in a Monknot tab or in your browser instead of replacing the page, and opens `page.html#part` at that part.
-- Keeps the scroll position, without a flash, when the file changes or you edit it in Source beside the page.
 
 ## Sidebar
 
