@@ -1034,7 +1034,12 @@ The in-document ⌘F surface is find-only and one field (§5.7): the search glyp
 Case and Match Whole Word, the result count in 12 `ink3` tabular figures, previous/next and close,
 all small buttons inside it, with no rule. Replacement belongs only to Find in Workspace in the sidebar.
 Inspect Links remains an ⌥⌘L menu command and appears in the Markdown source editor's native
-context menu; it is never a titlebar affordance.
+context menu; it is never a titlebar affordance. In a row under 640 wide the open find bar takes the
+tab strip's place: a scrap of a tab beside it says nothing and would push the navigation buttons.
+
+**Menus.** A command that shows or hides something says which it does now (Show Sidebar, Hide
+Sidebar), never "Toggle", and panes, panels and split views are in View. ⌘W closes what is in front:
+the tab, or a window without tabs, Settings among them; ⇧⌘W closes a window with its tabs.
 
 ### 10.2 Markdown mode cluster
 
@@ -1045,7 +1050,7 @@ track and the selected segment's chip. **If one of them needs a different height
 not belong in the cluster.**
 
 **View mode is two cells: Source and Preview.** A side-by-side editor is a *window arrangement*, not
-a view mode — it belongs in the View menu (Toggle Split Editor, ⌘\), not in a control whose other
+a view mode — it belongs in the View menu (Show Split Editor, ⌘\), not in a control whose other
 cells switch how one pane renders.
 
 **Disabled, not hidden.** For PDFs, images, video, audio and plain text the view-mode control takes

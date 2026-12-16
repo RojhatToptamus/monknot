@@ -144,8 +144,8 @@ Release downloads are signed with a Developer ID certificate and notarized by Ap
 | Quick Open | <kbd>⌘ P</kbd> |
 | Go to Heading | <kbd>⇧ ⌘ O</kbd> |
 | Show Writing Tools | <kbd>⌃ ⌘ R</kbd> |
-| Toggle split editor | <kbd>⌘ \</kbd> |
-| Toggle terminal | <kbd>⌥ ⌘ J</kbd> |
+| Show or hide the split editor | <kbd>⌘ \</kbd> |
+| Show or hide the terminal | <kbd>⌥ ⌘ J</kbd> |
 
 ## License
 

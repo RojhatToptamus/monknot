@@ -40,10 +40,12 @@ struct MonknotCommandActions {
     let canNavigateForward: Bool
     let closeTab: () -> Void
     let canCloseTab: Bool
+    let hasOpenTabs: Bool
     let reopenClosedTab: () -> Void
     let canReopenClosedTab: Bool
     let togglePinTab: () -> Void
     let canTogglePinTab: Bool
+    let isActiveTabPinned: Bool
     let zoomIn: () -> Void
     let zoomOut: () -> Void
     let resetZoom: () -> Void
@@ -64,13 +66,17 @@ struct MonknotCommandActions {
     let setSearchWholeWord: (Bool) -> Void
     let canConfigureSearch: Bool
     let toggleTerminal: () -> Void
+    let isTerminalPresented: Bool
     let toggleTerminalFullscreen: () -> Void
     let canToggleTerminalFullscreen: Bool
+    let isTerminalFullscreen: Bool
     let toggleSidebar: () -> Void
+    let isSidebarPresented: Bool
     let isFullScreen: Bool
     let toggleFullScreen: () -> Void
     let toggleSplitView: () -> Void
     let canToggleSplitView: Bool
+    let isSplitViewPresented: Bool
     let togglePDFNavigator: () -> Void
     let canTogglePDFNavigator: Bool
     let copyPDFLinkedExcerpt: () -> Void
@@ -93,7 +99,17 @@ private struct MonknotCommandActionsKey: FocusedValueKey {
     typealias Value = MonknotCommandActions
 }
 
+private struct MonknotPDFNavigatorKey: FocusedValueKey {
+    typealias Value = Bool
+}
+
 extension FocusedValues {
+    /// Whether the open PDF shows its navigator; nil without a PDF.
+    var monknotPDFNavigatorIsPresented: Bool? {
+        get { self[MonknotPDFNavigatorKey.self] }
+        set { self[MonknotPDFNavigatorKey.self] = newValue }
+    }
+
     var monknotCommandActions: MonknotCommandActions? {
         get { self[MonknotCommandActionsKey.self] }
         set { self[MonknotCommandActionsKey.self] = newValue }
@@ -102,6 +118,7 @@ extension FocusedValues {
 
 struct MonknotCommandMenu: Commands {
     @FocusedValue(\.monknotCommandActions) private var actions
+    @FocusedValue(\.monknotPDFNavigatorIsPresented) private var showsPDFNavigator
     @StoredPreference(EditorTextCheckingOptions.spellingPreferenceKey)
     private var checksSpelling = EditorTextCheckingOptions.defaultChecksSpelling
     @StoredPreference(EditorTextCheckingOptions.grammarPreferenceKey)
@@ -215,50 +232,45 @@ struct MonknotCommandMenu: Commands {
             }
             .keyboardShortcut("r", modifiers: [.command])
             .disabled(actions == nil)
-
-            Divider()
-
-            Button("Pin or Unpin Tab") {
-                actions?.togglePinTab()
-            }
-            .keyboardShortcut("p", modifiers: [.command, .shift])
-            .disabled(actions?.canTogglePinTab != true)
-
-            Divider()
-
-            Button("Toggle Terminal") {
-                actions?.toggleTerminal()
-            }
-            .keyboardShortcut("j", modifiers: [.command, .option])
-            .disabled(actions == nil)
-
-            Button("Toggle Terminal Fullscreen") {
-                actions?.toggleTerminalFullscreen()
-            }
-            .keyboardShortcut(.return, modifiers: [.command, .control])
-            .disabled(actions?.canToggleTerminalFullscreen != true)
-
-            Button("Toggle Sidebar") {
-                actions?.toggleSidebar()
-            }
-            .keyboardShortcut("s", modifiers: [.command, .control])
-            .disabled(actions == nil)
         }
     }
 
     private var saveCommands: some Commands {
         CommandGroup(replacing: .saveItem) {
-            Button("Close Tab") {
-                actions?.closeTab()
+            Divider()
+
+            // ⌘W closes what is in front: the tab, or a window without tabs (Settings among them).
+            if actions?.hasOpenTabs == true {
+                Button("Close Tab") {
+                    actions?.closeTab()
+                }
+                .keyboardShortcut("w", modifiers: [.command])
+                .disabled(actions?.canCloseTab != true)
+
+                Button("Close Window") {
+                    NSApp.keyWindow?.performClose(nil)
+                }
+                .keyboardShortcut("w", modifiers: [.command, .shift])
+            } else {
+                Button("Close Window") {
+                    NSApp.keyWindow?.performClose(nil)
+                }
+                .keyboardShortcut("w", modifiers: [.command])
             }
-            .keyboardShortcut("w", modifiers: [.command])
-            .disabled(actions?.canCloseTab != true)
 
             Button("Reopen Closed Tab") {
                 actions?.reopenClosedTab()
             }
             .keyboardShortcut("t", modifiers: [.command, .shift])
             .disabled(actions?.canReopenClosedTab != true)
+
+            Button(actions?.isActiveTabPinned == true ? "Unpin Tab" : "Pin Tab") {
+                actions?.togglePinTab()
+            }
+            .keyboardShortcut("p", modifiers: [.command, .shift])
+            .disabled(actions?.canTogglePinTab != true)
+
+            Divider()
 
             Button("Save") {
                 actions?.saveDocument()
@@ -417,13 +429,33 @@ struct MonknotCommandMenu: Commands {
 
     private var viewCommands: some Commands {
         CommandGroup(after: .toolbar) {
-            Button("Toggle Split Editor") {
+            Button(actions?.isSidebarPresented == false ? "Show Sidebar" : "Hide Sidebar") {
+                actions?.toggleSidebar()
+            }
+            .keyboardShortcut("s", modifiers: [.command, .control])
+            .disabled(actions == nil)
+
+            Button(actions?.isTerminalPresented == true ? "Hide Terminal Panel" : "Show Terminal Panel") {
+                actions?.toggleTerminal()
+            }
+            .keyboardShortcut("j", modifiers: [.command, .option])
+            .disabled(actions == nil)
+
+            Button(actions?.isTerminalFullscreen == true ? "Restore Terminal Panel" : "Expand Terminal Panel") {
+                actions?.toggleTerminalFullscreen()
+            }
+            .keyboardShortcut(.return, modifiers: [.command, .control])
+            .disabled(actions?.canToggleTerminalFullscreen != true)
+
+            Divider()
+
+            Button(actions?.isSplitViewPresented == true ? "Hide Split Editor" : "Show Split Editor") {
                 actions?.toggleSplitView()
             }
             .keyboardShortcut("\\", modifiers: [.command])
             .disabled(actions?.canToggleSplitView != true)
 
-            Button("Toggle PDF Navigator") {
+            Button(showsPDFNavigator == true ? "Hide PDF Navigator" : "Show PDF Navigator") {
                 actions?.togglePDFNavigator()
             }
             .disabled(actions?.canTogglePDFNavigator != true)
