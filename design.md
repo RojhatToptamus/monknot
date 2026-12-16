@@ -1403,7 +1403,9 @@ Only the screen changes: the window server shows the pages through colour filter
 every save keep its colours (§16). The filters sit on a lens over the document's scroll view, under
 its scroll bars (`PDFPageAppearanceLens`), and act on what is already on screen behind it, so a page
 stays as sharp as the original; on PDFKit's own views they would first draw the pages at 1× and blur
-them (§16). The lens covers the canvas too, so the canvas is painted in the colour the filters show
+them (§16). The lens always fills the scroll view, on every frame of a resize or a pane's animation:
+it follows the scroll view's frame itself, because a scroll view never resizes a view added to it.
+The lens covers the canvas too, so the canvas is painted in the colour the filters show
 as the theme's (`PDFPageColorTransform.preimage`); Dim shows nothing lighter than 80 %, so under Dim a
 light theme's canvas shows slightly darker. Dim shows every colour at 80 % of its brightness. Dark flips each colour's
 grey level and keeps its hue: white paper takes the theme's darker base colour and black ink its

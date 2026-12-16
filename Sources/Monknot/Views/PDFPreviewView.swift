@@ -4169,6 +4169,10 @@ extension PDFPageColorTransform {
 /// the screen's resolution. A filter on PDFKit's own views would render them first, at the 1× their
 /// layers draw at, and blur them. The layer is its own, so AppKit never resets it; the lens takes no
 /// clicks and is no element for accessibility.
+///
+/// The lens always fills the scroll view it is in. A scroll view lays out only its own parts and
+/// ignores the autoresizing mask of a view added to it, so the lens follows the scroll view's frame:
+/// AppKit posts the change as it happens, before the screen shows it.
 final class PDFPageAppearanceLens: NSView {
     var filters: [CIFilter] = [] {
         didSet { layer?.backgroundFilters = filters }
@@ -4181,13 +4185,32 @@ final class PDFPageAppearanceLens: NSView {
         // A backdrop filter reaches past its view unless its layer clips to its bounds, which AppKit
         // sets from this.
         clipsToBounds = true
-        autoresizingMask = [.width, .height]
         setAccessibilityElement(false)
     }
 
     @available(*, unavailable)
     required init?(coder: NSCoder) {
         fatalError("init(coder:) has not been implemented")
+    }
+
+    override func viewDidMoveToSuperview() {
+        super.viewDidMoveToSuperview()
+        let center = NotificationCenter.default
+        center.removeObserver(self, name: NSView.frameDidChangeNotification, object: nil)
+        guard let superview else { return }
+        superview.postsFrameChangedNotifications = true
+        center.addObserver(
+            self,
+            selector: #selector(fillSuperview),
+            name: NSView.frameDidChangeNotification,
+            object: superview
+        )
+        fillSuperview()
+    }
+
+    @objc private func fillSuperview() {
+        guard let superview, frame != superview.bounds else { return }
+        frame = superview.bounds
     }
 
     override func hitTest(_ point: NSPoint) -> NSView? {
@@ -4331,7 +4354,6 @@ final class AnnotatingPDFView: PDFView, NSTextViewDelegate {
         if let scrollView = documentView?.enclosingScrollView {
             MonknotScrollbarStyle.applyDocument(to: scrollView, thumbColor: scrollThumbColor)
         }
-        // It can retile its scroll view's subviews, too.
         applyPageAppearanceFilters()
         updateFreeTextSelectionOverlay()
         updateFreeTextEditorFrame()
@@ -4341,19 +4363,22 @@ final class AnnotatingPDFView: PDFView, NSTextViewDelegate {
         onLayout()
     }
 
-    /// The lens sits right above PDFKit's clip view, under its scroll bars, while there is an
-    /// appearance to show; the editor is a text box being edited, whose text must look like the page
-    /// around it.
+    /// The lens is in PDFKit's scroll view while there is an appearance to show. The scroll view
+    /// orders its subviews itself and puts the lens in front of its scroll bars, so the layers of what
+    /// it shows over the pages (the scroll bars and the corner between them) are raised above the lens.
+    /// The editor is a text box being edited, whose text must look like the page around it.
     private func applyPageAppearanceFilters() {
         let lens = pageAppearanceLens
         if pageAppearanceFilters.isEmpty {
             lens.removeFromSuperview()
         } else if let scrollView = documentView?.enclosingScrollView {
-            let subviews = scrollView.subviews
-            if lens.superview !== scrollView
-                || subviews.firstIndex(of: lens) != subviews.firstIndex(of: scrollView.contentView).map({ $0 + 1 }) {
-                lens.frame = scrollView.bounds
-                scrollView.addSubview(lens, positioned: .above, relativeTo: scrollView.contentView)
+            if lens.superview !== scrollView {
+                scrollView.addSubview(lens)
+            }
+            for view in scrollView.subviews.drop(while: { $0 !== scrollView.contentView }).dropFirst()
+            where view !== lens {
+                view.wantsLayer = true
+                view.layer?.zPosition = 1
             }
             if lens.filters != pageAppearanceFilters {
                 lens.filters = pageAppearanceFilters

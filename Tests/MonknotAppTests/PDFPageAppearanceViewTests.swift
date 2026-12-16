@@ -27,12 +27,7 @@ final class PDFPageAppearanceViewTests: PDFNavigatorTestCase {
         let scrollView = try XCTUnwrap(documentView.enclosingScrollView)
         try assertShown(lens.filters, as: .dark, in: .defaultDark, "Dark")
         XCTAssertTrue(lens.superview === scrollView)
-        XCTAssertEqual(
-            scrollView.subviews.firstIndex(of: lens),
-            scrollView.subviews.firstIndex(of: scrollView.contentView).map { $0 + 1 },
-            "Right above the clip view, so the scroll bars keep their colours"
-        )
-        XCTAssertEqual(lens.frame, scrollView.bounds)
+        assertLensFits(pdfView, "Dark")
         XCTAssertEqual(lens.layer?.backgroundFilters?.count, 3)
         XCTAssertEqual(lens.layer?.masksToBounds, true, "A backdrop filter reaches past its view unless it clips")
         XCTAssertNil(lens.hitTest(NSPoint(x: lens.bounds.midX, y: lens.bounds.midY)), "Clicks reach the pages")
@@ -76,8 +71,8 @@ final class PDFPageAppearanceViewTests: PDFNavigatorTestCase {
                 let pdfView = AnnotatingPDFView(frame: NSRect(origin: .zero, size: size))
                 window.contentView = pdfView
                 pdfView.document = try makeTextPDFDocument(linesByPage: [[
-                    "Take-home exercise: AI DevEX Engineer",
-                    "Midnight Foundation 0123456789",
+                    "Chapter 4: Sorting and searching",
+                    "Table of contents 0123456789",
                     "The quick brown fox jumps over",
                 ]])
                 pdfView.autoScales = false
@@ -118,6 +113,274 @@ final class PDFPageAppearanceViewTests: PDFNavigatorTestCase {
         }
     }
 
+    /// PDFKit's scroll view never resizes a view added to it, so the lens has to follow it. It must fit
+    /// at once, not at the next layout, whatever changed the viewer's size or the scroll view's parts.
+    func testTheLensFitsTheViewerThroughEveryChangeOfItsSize() throws {
+        for appearance in [PDFPageAppearance.dim, .dark] {
+            let container = PDFPreviewContainerView()
+            let pdfView = container.pdfView
+            let coordinator = PDFKitPreviewRepresentable.Coordinator()
+            func apply(_ appearance: PDFPageAppearance) {
+                coordinator.applyAppearance(
+                    theme: .defaultDark,
+                    pageAppearance: appearance,
+                    workspaceZoomScale: 1,
+                    in: pdfView,
+                    navigator: container.navigatorView
+                )
+            }
+            // As a tab opens a PDF: the appearance and the document come before the view has a size.
+            apply(appearance)
+            pdfView.displayMode = .singlePageContinuous
+            pdfView.autoScales = false
+            pdfView.document = try makeLectureDocument()
+            let window = KeyTestWindow(
+                contentRect: NSRect(x: 120, y: 120, width: 420, height: 320),
+                styleMask: [.titled, .resizable],
+                backing: .buffered,
+                defer: false
+            )
+            window.isReleasedWhenClosed = false
+            window.animationBehavior = .none
+            window.contentView = container
+            window.orderFrontRegardless()
+            defer { window.orderOut(nil) }
+            func check(_ step: String, _ change: () -> Void) {
+                change()
+                assertLensFits(pdfView, "\(appearance), \(step)")
+                container.layoutSubtreeIfNeeded()
+                assertLensFits(pdfView, "\(appearance), \(step), laid out")
+                RunLoop.main.run(until: Date(timeIntervalSinceNow: 0.03))
+                assertLensFits(pdfView, "\(appearance), \(step), shown")
+                XCTAssertEqual(pdfView.documentView?.enclosingScrollView?.frame, pdfView.bounds, "\(appearance), \(step)")
+            }
+            container.layoutSubtreeIfNeeded()
+            check("opened small") {}
+            check("the window grows") { window.setContentSize(NSSize(width: 1_100, height: 760)) }
+            check("the window shrinks") { window.setContentSize(NSSize(width: 500, height: 360)) }
+            let resizes = NotificationCenter.default.addObserver(
+                forName: NSWindow.didResizeNotification,
+                object: window,
+                queue: nil
+            ) { _ in
+                MainActor.assumeIsolated { self.assertLensFits(pdfView, "\(appearance), during an animated resize") }
+            }
+            check("the window grows with an animation") {
+                window.setFrame(NSRect(x: 80, y: 80, width: 1_000, height: 700), display: true, animate: true)
+            }
+            NotificationCenter.default.removeObserver(resizes)
+            check("the navigator opens") { container.setNavigatorPresented(true) }
+            check("the window grows with the navigator open") { window.setContentSize(NSSize(width: 1_200, height: 800)) }
+            check("the navigator closes") { container.setNavigatorPresented(false) }
+            check("zoomed in") { pdfView.scaleFactor = 3 }
+            check("zoomed in, smaller") { window.setContentSize(NSSize(width: 600, height: 420)) }
+            check("zoomed out") { pdfView.scaleFactor = 0.4 }
+            check("one page at a time") { pdfView.displayMode = .singlePage }
+            check("two pages side by side") { pdfView.displayMode = .twoUpContinuous }
+            check("two pages side by side, larger") { window.setContentSize(NSSize(width: 1_000, height: 700)) }
+            apply(.original)
+            window.setContentSize(NSSize(width: 400, height: 300))
+            container.layoutSubtreeIfNeeded()
+            XCTAssertNil(pdfView.pageAppearanceLens.superview, "Original shows no lens")
+            check("chosen while small") { apply(appearance) }
+            check("chosen while small, larger") { window.setContentSize(NSSize(width: 1_000, height: 700)) }
+            let other = NSWindow(
+                contentRect: NSRect(x: 160, y: 160, width: 1_200, height: 800),
+                styleMask: [.titled],
+                backing: .buffered,
+                defer: false
+            )
+            other.isReleasedWhenClosed = false
+            other.animationBehavior = .none
+            defer { other.orderOut(nil) }
+            check("in another window") {
+                window.contentView = NSView()
+                other.contentView = container
+                other.orderFrontRegardless()
+            }
+        }
+    }
+
+    /// The split lays the document out on every frame while a side pane opens or closes. The lens must
+    /// fit on each frame the window server gets, so no strip of plain pages shows along an edge.
+    func testTheLensFitsOnEveryFrameOfASidePaneAnimation() async throws {
+        try skipFrameByFrameRecordingOnCI()
+        let root = FileManager.default.temporaryDirectory
+            .appendingPathComponent("MonknotPDFPageAppearanceSplit-\(UUID().uuidString)", isDirectory: true)
+        try FileManager.default.createDirectory(at: root, withIntermediateDirectories: true)
+        defer { try? FileManager.default.removeItem(at: root) }
+        let url = root.appendingPathComponent("Lecture.pdf")
+        XCTAssertTrue(try makeLectureDocument().write(to: url))
+        let defaultsName = "PDFPageAppearanceViewTests.\(UUID().uuidString)"
+        let defaults = try XCTUnwrap(UserDefaults(suiteName: defaultsName))
+        defer { defaults.removePersistentDomain(forName: defaultsName) }
+        defaults.set(PDFPageAppearance.dim.rawValue, forKey: PDFPageAppearance.preferenceKey)
+
+        let detail = AnyView(
+            PDFPageAppearanceHost(document: WorkspaceDocument(url: url, rootURL: root), theme: .defaultDark, zoomScale: 1)
+                .defaultAppStorage(defaults)
+        )
+        let controller = WorkspaceSplitViewController<Color, AnyView, Color>(
+            sidebar: .gray,
+            detail: detail,
+            terminal: .black,
+            isSidebarPresented: true,
+            isTerminalPresented: true,
+            isTerminalFullscreen: false,
+            layoutScale: 1,
+            handleInkColor: .labelColor,
+            onSidebarPresentationChange: { _, _ in },
+            onTerminalPresentationChange: { _, _ in },
+            autosaveName: "Monknot.PDFPageAppearanceViewTests.\(UUID().uuidString)",
+            migratesLegacyLayout: false
+        )
+        controller.splitView.autosaveName = nil
+        func present(sidebar: Bool, terminal: Bool, fullWidthTerminal: Bool = false) {
+            controller.update(
+                sidebar: .gray,
+                detail: detail,
+                terminal: .black,
+                isSidebarPresented: sidebar,
+                isTerminalPresented: terminal,
+                isTerminalFullscreen: fullWidthTerminal,
+                layoutScale: 1,
+                handleInkColor: .labelColor,
+                sidebarRevealRequest: 0,
+                terminalRevealRequest: 0,
+                onSidebarPresentationChange: { _, _ in },
+                onTerminalPresentationChange: { _, _ in },
+                animated: true
+            )
+        }
+        let window = KeyTestWindow(
+            contentRect: NSRect(x: 80, y: 80, width: 1_300, height: 700),
+            styleMask: [.titled, .resizable],
+            backing: .buffered,
+            defer: false
+        )
+        window.isReleasedWhenClosed = false
+        window.animationBehavior = .none
+        window.contentViewController = controller
+        window.setContentSize(NSSize(width: 1_300, height: 700))
+        window.orderFrontRegardless()
+        defer {
+            window.orderOut(nil)
+            window.contentViewController = nil
+        }
+        var found: AnnotatingPDFView?
+        let opened = await waitUntil {
+            found = window.contentView?.allDescendantsForTesting().compactMap { $0 as? AnnotatingPDFView }.first
+            return found?.pageAppearanceLens.superview != nil
+        }
+        XCTAssertTrue(opened)
+        let pdfView = try XCTUnwrap(found)
+
+        let steps: [(name: String, change: () -> Void)] = [
+            ("the sidebar closes", { present(sidebar: false, terminal: true) }),
+            ("the terminal closes", { present(sidebar: false, terminal: false) }),
+            ("the sidebar opens", { present(sidebar: true, terminal: false) }),
+            ("the terminal opens", { present(sidebar: true, terminal: true) }),
+            ("the terminal takes the full width", { present(sidebar: true, terminal: true, fullWidthTerminal: true) }),
+            ("the terminal gives it back", { present(sidebar: true, terminal: true) }),
+        ]
+        for (name, change) in steps {
+            var widths: [CGFloat] = []
+            // After Core Animation commits (order 2,000,000), what the views hold is on its way to
+            // the screen.
+            let observer = CFRunLoopObserverCreateWithHandler(nil, CFRunLoopActivity.beforeWaiting.rawValue, true, 2_000_001) { _, _ in
+                MainActor.assumeIsolated {
+                    self.assertLensFits(pdfView, "\(name), at width \(pdfView.bounds.width)")
+                    if widths.last != pdfView.bounds.width { widths.append(pdfView.bounds.width) }
+                }
+            }
+            CFRunLoopAddObserver(CFRunLoopGetMain(), observer, .commonModes)
+            change()
+            try await Task.sleep(nanoseconds: 700_000_000)
+            CFRunLoopRemoveObserver(CFRunLoopGetMain(), observer, .commonModes)
+            if !name.contains("width") && !name.contains("back") {
+                XCTAssertGreaterThan(widths.count, 3, "\(name): the document is laid out as the pane moves")
+            }
+        }
+    }
+
+    /// What the window server shows after the viewer grew: the page filtered to its far right and
+    /// bottom edges, and the scroll bars' lane as the original pages have it, thumb included.
+    func testTheWholeGrownViewerShowsFilteredUnderItsOwnScrollBars() async throws {
+        let size = NSSize(width: 900, height: 640)
+        var lanes: [PDFPageAppearance: [[Int]]] = [:]
+        for appearance in PDFPageAppearance.allCases {
+            let window = KeyTestWindow(
+                contentRect: NSRect(x: 160, y: 160, width: 360, height: 280),
+                styleMask: [.borderless],
+                backing: .buffered,
+                defer: false
+            )
+            window.isReleasedWhenClosed = false
+            window.animationBehavior = .none
+            let pdfView = AnnotatingPDFView(frame: .zero)
+            PDFKitPreviewRepresentable.Coordinator()
+                .applyAppearance(theme: .defaultDark, pageAppearance: appearance, workspaceZoomScale: 1, in: pdfView)
+            pdfView.displaysPageBreaks = false
+            pdfView.autoScales = false
+            pdfView.document = try makeImagePDFDocument(pageCount: 1, pageSize: NSSize(width: 700, height: 700))
+            pdfView.scaleFactor = 2
+            window.contentView = pdfView
+            window.orderFrontRegardless()
+            defer { window.orderOut(nil) }
+            try await Task.sleep(nanoseconds: 300_000_000)
+            window.setContentSize(size)
+            try await Task.sleep(nanoseconds: 300_000_000)
+            let scrollView = try XCTUnwrap(pdfView.documentView?.enclosingScrollView)
+            scrollView.scrollerStyle = .legacy
+            scrollView.tile()
+            try await Task.sleep(nanoseconds: 500_000_000)
+
+            let image = try XCTUnwrap(CGWindowListCreateImage(.null, .optionIncludingWindow, CGWindowID(window.windowNumber), [.boundsIgnoreFraming, .bestResolution]))
+            let shown = NSBitmapImageRep(cgImage: image)
+            let scale = CGFloat(shown.pixelsWide) / size.width
+            func color(_ x: CGFloat, _ y: CGFloat) -> [Int] {
+                let color = shown.colorAt(x: Int(x * scale), y: Int(y * scale))?.usingColorSpace(.sRGB)
+                return [color?.redComponent, color?.greenComponent, color?.blueComponent].map { Int((($0 ?? -1) * 255).rounded()) }
+            }
+            let clip = scrollView.contentView.frame
+            let paperColor: [Int]
+            switch appearance {
+            case .original: paperColor = [255, 255, 255]
+            case .dim: paperColor = [204, 204, 204]
+            case .dark: paperColor = try XCTUnwrap(paper(of: .defaultDark))
+            }
+            if appearance == .original, color(clip.midX, clip.midY) == [0, 0, 0] {
+                throw XCTSkip("The window server shows this window blank here (a locked screen)")
+            }
+            // The corner between the scroll bars reaches a few points over the pages.
+            for (name, x, y) in [
+                ("the middle", clip.midX, clip.midY),
+                ("the right edge", clip.maxX - 2, clip.midY),
+                ("the bottom edge", clip.midX, clip.maxY - 2),
+                ("the bottom right corner", clip.maxX - 8, clip.maxY - 8),
+            ] {
+                for (value, target) in zip(color(x, y), paperColor) {
+                    // The display's colour profile moves a dark colour by a few steps.
+                    XCTAssertEqual(value, target, accuracy: 10, "\(appearance): \(name) shows as \(color(x, y)), not \(paperColor)")
+                }
+            }
+            if scrollView.scrollerStyle == .legacy, clip.maxX < size.width {
+                // Down the middle of the thumb's lane.
+                let x = size.width - MonknotScrollbarStyle.thumbCenterInset
+                lanes[appearance] = stride(from: CGFloat(2), to: size.height, by: 2).map { color(x, $0) }
+            }
+        }
+        guard let original = lanes[.original], let dark = lanes[.dark] else {
+            throw XCTSkip("The scroll bars overlay the pages here")
+        }
+        XCTAssertGreaterThan(Set(original).count, 1, "The lane shows its thumb")
+        for (row, (shown, expected)) in zip(dark, original).enumerated() {
+            for (value, target) in zip(shown, expected) {
+                XCTAssertEqual(value, target, accuracy: 4, "Dark: the scroll bar's lane at \(row * 2) shows as \(shown), not \(expected)")
+            }
+        }
+    }
+
     /// The viewer keeps its PDF view when the file changes on disk or another PDF takes its tab;
     /// PDFKit then shows the new document in a new document view, in the same scroll view.
     func testAnotherDocumentInTheSameViewKeepsTheAppearance() throws {
@@ -131,12 +394,7 @@ final class PDFPageAppearanceViewTests: PDFNavigatorTestCase {
         window.layoutIfNeeded()
 
         XCTAssertFalse(pdfView.documentView === first)
-        let scrollView = try XCTUnwrap(pdfView.documentView?.enclosingScrollView)
-        XCTAssertTrue(pdfView.pageAppearanceLens.superview === scrollView)
-        XCTAssertEqual(
-            scrollView.subviews.firstIndex(of: pdfView.pageAppearanceLens),
-            scrollView.subviews.firstIndex(of: scrollView.contentView).map { $0 + 1 }
-        )
+        assertLensFits(pdfView, "Another document")
         try assertShown(pdfView.pageAppearanceLens.filters, as: .dark, in: .defaultDark, "Another document")
     }
 
@@ -633,6 +891,40 @@ final class PDFPageAppearanceViewTests: PDFNavigatorTestCase {
             return XCTFail("Could not make a key event")
         }
         XCTAssertTrue(menu.handleForTesting(event), "The open menu takes the key")
+    }
+
+    // MARK: - The lens
+
+    /// The lens covers PDFKit's scroll view exactly, as the views hold it and as the screen shows it,
+    /// in front of the pages and behind the scroll bars.
+    private func assertLensFits(
+        _ pdfView: AnnotatingPDFView,
+        _ message: String,
+        file: StaticString = #filePath,
+        line: UInt = #line
+    ) {
+        let lens = pdfView.pageAppearanceLens
+        guard let scrollView = pdfView.documentView?.enclosingScrollView, lens.superview === scrollView else {
+            return XCTFail("\(message): no lens over the pages", file: file, line: line)
+        }
+        XCTAssertEqual(lens.frame, scrollView.bounds, message, file: file, line: line)
+        XCTAssertEqual(lens.layer?.frame, lens.frame, "\(message): the layer", file: file, line: line)
+        // A layer that animates its size shows somewhere between the old size and the new one.
+        if let shown = lens.layer?.presentation(), let area = scrollView.layer?.presentation(),
+           [lens.layer, scrollView.layer].contains(where: { $0?.animation(forKey: "bounds") != nil }) {
+            XCTAssertEqual(shown.frame, area.bounds, "\(message): on screen", file: file, line: line)
+        }
+        // Layers draw in the order of their z positions, then of the subviews.
+        func drawsInFront(_ front: NSView, of back: NSView) -> Bool {
+            let z = (front.layer?.zPosition ?? 0, back.layer?.zPosition ?? 0)
+            let order = (scrollView.subviews.firstIndex(of: front) ?? -1, scrollView.subviews.firstIndex(of: back) ?? -1)
+            return z.0 == z.1 ? order.0 > order.1 : z.0 > z.1
+        }
+        XCTAssertTrue(drawsInFront(lens, of: scrollView.contentView), "\(message): the pages are behind the lens", file: file, line: line)
+        // AppKit can give the scroll view a scroller of its own, which the next layout replaces.
+        for scroller in [scrollView.verticalScroller, scrollView.horizontalScroller].compactMap({ $0 as? MonknotScroller }) {
+            XCTAssertTrue(drawsInFront(scroller, of: lens), "\(message): a scroll bar is in front of the lens", file: file, line: line)
+        }
     }
 
     // MARK: - Colours
