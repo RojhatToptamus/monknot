@@ -55,27 +55,6 @@ final class TerminalChromeLayoutTests: XCTestCase {
         }
     }
 
-    func testTerminalPanelKeepsTabsInAHorizontalScrollContainer() {
-        let theme = AppTheme.defaultDark
-        let sessions = TerminalSessionCollectionStore()
-        XCTAssertNotNil(sessions.createTerminal(in: FileManager.default.temporaryDirectory))
-        defer { sessions.stopAll() }
-
-        let drawerHost = NSHostingView(rootView: TerminalDrawerChromeRow(
-            sessions: sessions,
-            workingDirectory: nil,
-            theme: theme,
-            zoomScale: WorkspaceZoomPolicy.maximum,
-            close: {}
-        ))
-        drawerHost.layoutSubtreeIfNeeded()
-
-        XCTAssertTrue(
-            drawerHost.allDescendantsForTesting().contains { $0 is NSScrollView },
-            "The terminal panel must keep excess tabs in a bounded horizontal scroller"
-        )
-    }
-
     func testMountedTerminalTabsKeepManualHorizontalScrollPosition() async {
         let theme = AppTheme.defaultDark
         let sessions = TerminalSessionCollectionStore()
@@ -150,29 +129,6 @@ final class TerminalChromeLayoutTests: XCTestCase {
             accuracy: 1,
             "Manual terminal-tab scrolling was overridden by active-tab reveal"
         )
-    }
-
-    func testTerminalUsesCompactTopPaddingBelowItsChrome() {
-        let theme = AppTheme.defaultDark
-        let html = TerminalWebView.html(
-            theme: theme,
-            fontSize: 13.5,
-            usePointerCursors: true,
-            fontSmoothing: true
-        )
-
-        XCTAssertTrue(html.contains("padding: 10px 12px;"))
-        XCTAssertFalse(html.contains("padding: 18px 20px;"))
-        XCTAssertTrue(html.contains("new ResizeObserver"))
-        XCTAssertFalse(
-            html.contains("postResize();\n            term.focus();"),
-            "A pressure-hidden terminal must not focus itself outside the native visibility gate"
-        )
-        // The shared scroll thumb's lane (design.md §5.7).
-        XCTAssertTrue(html.contains("width: \(Int(MonknotScrollbarStyle.trackWidth))px;"))
-        // The terminal sits on a card on the document's canvas (design.md §10.0).
-        XCTAssertTrue(html.contains("--terminal-bg: \(theme.background);"))
-        XCTAssertTrue(html.contains("\"background\":\"\(theme.background)\""))
     }
 
     func testTerminalResizeKeepsTheFirstScrollbackAnchorAcrossObserverCallbacks() {

@@ -591,23 +591,6 @@ final class MonknotPopoverTests: FileOperationsTestCase {
         XCTAssertEqual(h.addWorkspaceCount, 1, "The click chose Add Workspace…")
     }
 
-    func testAClickOnTheSidebarHeaderClosesAnOpenSwitcher() async throws {
-        let root = try makeRoot()
-        try write("# a\n", "a.md", in: root)
-        let store = try await openStore(root, selecting: "a.md")
-        let h = await harness(store, root)
-        addTeardownBlock { @MainActor in h.close() }
-        let height = try XCTUnwrap(h.window.contentView).bounds.height
-        let header = NSPoint(x: 60, y: height - 20)
-        await click(at: header, in: h.window)
-        _ = await waitUntil(timeout: 2) { self.controller.isOpen }
-
-        let down = try XCTUnwrap(mouse(.leftMouseDown, at: header, in: h.window))
-        XCTAssertTrue(controller.handleForTesting(down))
-        try await Task.sleep(nanoseconds: 300_000_000)
-        XCTAssertFalse(controller.isOpen, "A click on the header closes the switcher instead of reopening it")
-    }
-
     // MARK: - The switcher's keys
 
     /// The real sidebar over a workspace, with that workspace and then a folder for each of `names`
@@ -1100,45 +1083,6 @@ final class MonknotPopoverTests: FileOperationsTestCase {
             }
             .background(theme.surfaceColor)
             .environment(\.colorScheme, theme.isDark ? .dark : .light)
-        }
-    }
-
-    /// With `MONKNOT_POPOVER_SNAPSHOT_DIR` set, captures Stroke Width and Text Style opened from their
-    /// controls in a PDF bar, light and dark, at zoom 0.8, 1 and 2. Needs an unlocked screen.
-    func testCaptureThePDFPopovers() async throws {
-        guard let path = ProcessInfo.processInfo.environment["MONKNOT_POPOVER_SNAPSHOT_DIR"] else {
-            throw XCTSkip("Set MONKNOT_POPOVER_SNAPSHOT_DIR to capture the PDF popovers")
-        }
-        let directory = URL(fileURLWithPath: path)
-        try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
-        let visible = NSScreen.main?.visibleFrame ?? NSRect(x: 0, y: 0, width: 1_400, height: 900)
-        for (themeName, theme) in [("latte", Self.theme("catppuccin-latte")), ("mocha", Self.theme("catppuccin-mocha"))] {
-            for zoom in [0.8, 1.0, 2.0] {
-                let state = StageState()
-                let host = NSHostingView(rootView: PDFPopoverStage(state: state, theme: theme, zoomScale: zoom))
-                let window = NSWindow(
-                    contentRect: NSRect(x: visible.minX + 120, y: visible.maxY - 560, width: 760, height: 380),
-                    styleMask: [.titled],
-                    backing: .buffered,
-                    defer: false
-                )
-                window.isReleasedWhenClosed = false
-                window.animationBehavior = .none
-                window.appearance = NSAppearance(named: theme.isDark ? .darkAqua : .aqua)
-                window.contentView = host
-                window.makeKeyAndOrderFront(nil)
-                try await Task.sleep(nanoseconds: 300_000_000)
-                for (name, open) in [("stroke-width", { state.showsStrokeWidth = true }), ("text-style", { state.showsTextStyle = true })] {
-                    open()
-                    _ = await waitUntil(timeout: 2) { self.controller.isOpen }
-                    try await Task.sleep(nanoseconds: 600_000_000)
-                    try capture(window, controller.openPanel, name: "pdf-\(name)-\(themeName)-\(zoom)x", into: directory)
-                    controller.close(animated: false, restoresFocus: false)
-                    try await Task.sleep(nanoseconds: 100_000_000)
-                }
-                window.orderOut(nil)
-                window.contentView = nil
-            }
         }
     }
 

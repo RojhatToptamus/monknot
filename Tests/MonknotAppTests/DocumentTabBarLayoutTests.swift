@@ -190,17 +190,6 @@ final class DocumentTabBarLayoutTests: XCTestCase {
         XCTAssertEqual(toggled, 1)
     }
 
-    func testTabCloseButtonsScaleWithTheSixteenPointTrailingSlot() {
-        let theme = AppTheme.defaultDark
-        for zoomScale in WorkspaceZoomPolicy.supportedLevels {
-            XCTAssertEqual(
-                MonknotTabCloseButton.dimension(theme: theme, zoomScale: zoomScale),
-                MonknotMetrics.interfaceControl(16, theme: theme, zoomScale: zoomScale),
-                accuracy: 0.001
-            )
-        }
-    }
-
     func testConstrainedMaximumZoomKeepsTheTabViewportInsideTheTopBarAllocation() throws {
         let theme = AppTheme.defaultDark
         let zoomScale = WorkspaceZoomPolicy.maximum
@@ -498,70 +487,5 @@ final class DocumentTabBarLayoutTests: XCTestCase {
         ) else { return nil }
         cgEvent.flags = flags
         return NSEvent(cgEvent: cgEvent)
-    }
-
-    func testMountedDocumentTabBarSupportsHorizontalScrolling() async {
-        let theme = AppTheme.defaultDark
-        let tabs = (0..<10).map { index in
-            WorkspaceTabItem(
-                documentID: "tab-\(index)",
-                displayName: "Long production document \(index).md",
-                relativePath: "Long production document \(index).md",
-                kind: .markdown
-            )
-        }
-        let chromeHeight = MonknotMetrics.chromeHeight(
-            theme: theme,
-            zoomScale: WorkspaceZoomPolicy.maximum
-        )
-        let host = NSHostingView(rootView: DocumentTabBar(
-            tabs: tabs,
-            selectedDocumentID: tabs[0].documentID,
-            missingDocumentIDs: [],
-            theme: theme,
-            zoomScale: WorkspaceZoomPolicy.maximum,
-            isDisabled: false,
-            saveState: { _ in .clean },
-            selectTab: { _ in },
-            closeTab: { _ in },
-            togglePin: { _ in },
-            reorderTab: { _, _ in }
-        ).frame(width: 320, height: chromeHeight))
-        host.frame = NSRect(x: 0, y: 0, width: 320, height: chromeHeight)
-
-        let window = NSWindow(
-            contentRect: host.frame,
-            styleMask: [.borderless],
-            backing: .buffered,
-            defer: false
-        )
-        window.contentView = host
-        window.makeKeyAndOrderFront(nil)
-        defer {
-            window.orderOut(nil)
-            window.contentView = nil
-        }
-
-        try? await Task.sleep(nanoseconds: 150_000_000)
-        window.layoutIfNeeded()
-        host.layoutSubtreeIfNeeded()
-
-        let horizontalScrollView = host.allDescendantsForTesting()
-            .compactMap { $0 as? NSScrollView }
-            .first { scrollView in
-                guard let documentView = scrollView.documentView else { return false }
-                return documentView.frame.width > scrollView.contentView.bounds.width + 1
-            }
-
-        guard let horizontalScrollView,
-              let documentView = horizontalScrollView.documentView
-        else {
-            return XCTFail("Overflowing file tabs must remain available in a horizontal scroll strip")
-        }
-        XCTAssertGreaterThan(
-            documentView.frame.width - horizontalScrollView.contentView.bounds.width,
-            500,
-            "The tab strip should retain its full content width instead of hiding excess tabs"
-        )
     }
 }

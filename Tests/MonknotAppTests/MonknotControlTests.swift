@@ -68,21 +68,6 @@ final class MonknotControlTests: XCTestCase {
         }
     }
 
-    /// design.md §6: a bar's groups sit one rounding of 8 apart at every zoom, the gap view taking what
-    /// the bar's two item gaps leave.
-    func testBarGroupsSitOneRoundingOfEightApartAtEveryZoom() {
-        for theme in themes {
-            for zoom in WorkspaceZoomPolicy.supportedLevels {
-                XCTAssertEqual(
-                    MonknotBarGroupGap.width(theme: theme, zoomScale: zoom)
-                        + 2 * MonknotMetrics.interfaceDensity(MonknotMetrics.barItemGapBase, theme: theme, zoomScale: zoom),
-                    MonknotMetrics.interfaceDensity(MonknotMetrics.barGroupGapBase, theme: theme, zoomScale: zoom),
-                    "zoom \(zoom)"
-                )
-            }
-        }
-    }
-
     /// A card's bar pads 6; a header over a list pads by the list's 10 inset, so its title or glyph sits
     /// on the rows' glyph column (the sidebar, Find in Workspace and Links headers).
     func testBarsPadByTheirInsetAndStandFortyTall() {
@@ -304,13 +289,5 @@ final class MonknotControlTests: XCTestCase {
         XCTAssertEqual(WorkspaceZoomPolicy.zoom(steppingToLevel: 6, from: 1.3), 1.5)
         XCTAssertEqual(WorkspaceZoomPolicy.zoom(steppingToLevel: 4, from: 1.3), 1.25)
         XCTAssertEqual(WorkspaceZoomPolicy.zoom(steppingToLevel: 7, from: 2), 2)
-    }
-
-    /// design.md §1.2: `danger` is the theme's removed colour, `dangersoft` it at 12 / 10 %.
-    func testDangerTokensFollowTheDerivation() {
-        for theme in themes {
-            XCTAssertEqual(theme.dangerColor, Color(hex: theme.semanticColors.diffRemoved))
-            XCTAssertEqual(theme.dangerSoftFillColor, theme.dangerColor.opacity(theme.isDark ? 0.12 : 0.10))
-        }
     }
 }

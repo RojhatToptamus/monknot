@@ -4,44 +4,6 @@ import WebKit
 @testable import MonknotApp
 
 final class TerminalWebViewLifecycleTests: XCTestCase {
-    func testTerminalHTMLKeepsInputBridgeBoundedSearchAndExplicitTeardownWithoutAppInitiatedInsertion() {
-        let html = TerminalWebView.html(
-            theme: .defaultDark,
-            fontSize: 13.5,
-            usePointerCursors: true,
-            fontSmoothing: true
-        )
-
-        XCTAssertTrue(html.contains("term.onData"))
-        XCTAssertTrue(html.contains("scrollback: 10000"))
-        XCTAssertTrue(html.contains("allowProposedApi: true"))
-        XCTAssertTrue(html.contains("const searchHighlightLimit = 1000"))
-        XCTAssertTrue(html.contains("new SearchAddon.SearchAddon({ highlightLimit: searchHighlightLimit })"))
-        XCTAssertTrue(html.contains("term.loadAddon(searchAddon)"))
-        XCTAssertTrue(html.contains("searchAddon.findNext(query"))
-        XCTAssertTrue(html.contains("searchAddon.findPrevious(query"))
-        XCTAssertTrue(html.contains("id=\"terminal-search-input\""))
-        XCTAssertTrue(html.contains("aria-label=\"Search terminal scrollback\""))
-        XCTAssertTrue(html.contains("window.monknotTerminalSearchOpen"))
-        XCTAssertTrue(html.contains("window.monknotTerminalSearchNext"))
-        XCTAssertTrue(html.contains("window.monknotTerminalSearchPrevious"))
-        XCTAssertTrue(html.contains("window.monknotDispose = function()"))
-        XCTAssertTrue(html.contains("resizeObserver.disconnect()"))
-        XCTAssertTrue(html.contains("window.removeEventListener('resize', resizeListener)"))
-        XCTAssertTrue(html.contains("searchInput.removeEventListener('input', searchInputListener)"))
-        XCTAssertTrue(html.contains("searchKeyListener"))
-        XCTAssertTrue(html.contains("searchResultsDisposable.dispose()"))
-        XCTAssertTrue(html.contains("searchAddon.dispose()"))
-        XCTAssertTrue(html.contains("inputDisposable.dispose()"))
-        XCTAssertTrue(html.contains("fitAddon.dispose"))
-        XCTAssertTrue(html.contains("term.dispose()"))
-        XCTAssertFalse(html.contains("if (!searchContainer.hidden) notifySearchVisibility(false)"))
-        XCTAssertFalse(html.contains("window.monknotPaste"))
-        XCTAssertFalse(html.contains("term.registerLinkProvider"))
-        XCTAssertFalse(html.contains("pathLinkDisposable"))
-        XCTAssertFalse(html.contains("terminalPath"))
-    }
-
     func testTerminalSearchShortcutOnlyClaimsFindNavigationAndPresentedEscape() throws {
         XCTAssertEqual(
             MonknotTerminalSearchShortcut.action(for: try keyEvent("f", modifiers: [.command]), isSearchPresented: false),

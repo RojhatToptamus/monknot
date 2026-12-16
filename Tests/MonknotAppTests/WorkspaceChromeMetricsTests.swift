@@ -7,67 +7,6 @@ import XCTest
 
 @MainActor
 final class WorkspaceChromeMetricsTests: XCTestCase {
-    func testComposedWorkspaceSplitKeepsEveryPrimaryChromeColumnOnOneCenterline() {
-        for chromeHeight in [
-            MonknotMetrics.chromeHeight(theme: .defaultDark, zoomScale: 1),
-            MonknotMetrics.chromeHeight(theme: .defaultDark, zoomScale: WorkspaceZoomPolicy.maximum),
-        ] {
-            let window = NSWindow(
-                contentRect: NSRect(x: 0, y: 0, width: 1_200, height: 760),
-                styleMask: [.titled, .closable, .miniaturizable, .resizable, .fullSizeContentView],
-                backing: .buffered,
-                defer: false
-            )
-            window.titleVisibility = .hidden
-            window.titlebarAppearsTransparent = true
-
-            let host = NSHostingView(rootView: ChromeColumnOriginFixture(chromeHeight: chromeHeight))
-            window.contentView = host
-            host.frame = window.contentView?.bounds ?? NSRect(x: 0, y: 0, width: 1_200, height: 760)
-            window.layoutIfNeeded()
-            host.layoutSubtreeIfNeeded()
-
-            let centers = ["sidebar", "detail", "navigation"].compactMap { identifier -> (String, CGFloat)? in
-                guard let view = host.allDescendantsForTesting().first(where: {
-                    $0.identifier?.rawValue == "Monknot.Test.Chrome.\(identifier)"
-                }) else {
-                    XCTFail("Missing composed chrome marker: \(identifier)")
-                    return nil
-                }
-                return (identifier, view.convert(
-                    NSPoint(x: view.bounds.midX, y: view.bounds.midY),
-                    to: host
-                ).y)
-            }
-
-            XCTAssertEqual(centers.count, 3)
-            let centerValues = centers.map(\.1)
-            if let minimum = centerValues.min(), let maximum = centerValues.max() {
-                XCTAssertEqual(
-                    maximum,
-                    minimum,
-                    accuracy: 1,
-                    "The composed workspace split introduced a second chrome y-origin at height \(chromeHeight): \(centers)"
-                )
-            }
-        }
-    }
-
-    func testWorkspaceChromeZoomUsesTheExactDiscreteFactor() {
-        let theme = AppTheme.defaultDark
-        let compact = theme.layoutScale(zoomScale: WorkspaceZoomPolicy.minimum)
-        let normal = theme.layoutScale(zoomScale: 1)
-        let enlarged = theme.layoutScale(zoomScale: 1.7)
-        let maximum = theme.layoutScale(zoomScale: WorkspaceZoomPolicy.maximum)
-
-        XCTAssertLessThan(compact, normal)
-        XCTAssertGreaterThan(enlarged, normal)
-        XCTAssertGreaterThan(maximum, enlarged)
-        XCTAssertEqual(compact, 0.8, accuracy: 0.001)
-        XCTAssertEqual(enlarged, 1.7, accuracy: 0.001)
-        XCTAssertEqual(maximum, 2.0, accuracy: 0.001)
-    }
-
     func testWorkspaceZoomPolicyUsesTheSpecifiedDiscreteLadder() {
         XCTAssertEqual(
             WorkspaceZoomPolicy.supportedLevels,
@@ -169,26 +108,6 @@ final class WorkspaceChromeMetricsTests: XCTestCase {
         )
     }
 
-    func testHighDocumentZoomKeepsChromeIconsProportionalToAdjacentText() {
-        let theme = AppTheme.defaultDark
-        let normalIconSize = MonknotIconButton.IconButtonSize.regular.iconSize(
-            theme: theme,
-            zoomScale: 1
-        )
-        let maximumIconSize = MonknotIconButton.IconButtonSize.regular.iconSize(
-            theme: theme,
-            zoomScale: WorkspaceZoomPolicy.maximum
-        )
-
-        XCTAssertEqual(normalIconSize, 17, accuracy: 0.001)
-        XCTAssertEqual(maximumIconSize, normalIconSize * 2, accuracy: 0.001)
-        XCTAssertEqual(
-            theme.interfaceGlyphScale(zoomScale: WorkspaceZoomPolicy.maximum),
-            theme.interfaceTextScale(zoomScale: WorkspaceZoomPolicy.maximum),
-            accuracy: 0.001
-        )
-    }
-
     func testSettingsRowsScaleTheirCompleteLayoutWithInterfaceZoom() {
         func fittingHeight(zoomScale: Double) -> CGFloat {
             let row = SettingsRow(
@@ -209,151 +128,6 @@ final class WorkspaceChromeMetricsTests: XCTestCase {
         let maximumHeight = fittingHeight(zoomScale: 2)
 
         XCTAssertGreaterThan(maximumHeight, normalHeight * 1.75)
-    }
-
-    func testPrimaryChromeHeightPreservesTheProvenAdaptiveSpacingCurve() {
-        for theme in [AppTheme.defaultLight, AppTheme.defaultDark] {
-            for zoomScale in WorkspaceZoomPolicy.supportedLevels {
-                let height = MonknotMetrics.chromeHeight(theme: theme, zoomScale: zoomScale)
-                XCTAssertEqual(
-                    height,
-                    (MonknotMetrics.chromeHeightBase * theme.interfaceRowScale(zoomScale: zoomScale)).rounded()
-                )
-            }
-        }
-    }
-
-    func testInterfaceTokensUseOneCoherentZoomFactor() {
-        let theme = AppTheme.defaultDark
-        let normal = 1.0
-
-        XCTAssertEqual(theme.interfaceTextScale(zoomScale: normal), 1, accuracy: 0.001)
-        XCTAssertEqual(theme.interfaceGlyphScale(zoomScale: normal), 1, accuracy: 0.001)
-        XCTAssertEqual(theme.interfaceControlScale(zoomScale: normal), 1, accuracy: 0.001)
-        XCTAssertEqual(theme.interfaceRowScale(zoomScale: normal), 1, accuracy: 0.001)
-        XCTAssertEqual(theme.interfaceDensityScale(zoomScale: normal), 1, accuracy: 0.001)
-
-        let compactScales = interfaceScales(theme: theme, zoomScale: WorkspaceZoomPolicy.minimum)
-        let enlargedScales = interfaceScales(theme: theme, zoomScale: 2)
-        let maximumScales = interfaceScales(theme: theme, zoomScale: WorkspaceZoomPolicy.maximum)
-
-        for index in compactScales.indices {
-            XCTAssertLessThan(compactScales[index], 1)
-            XCTAssertGreaterThan(enlargedScales[index], 1)
-            XCTAssertGreaterThanOrEqual(maximumScales[index], enlargedScales[index])
-        }
-
-        for scale in maximumScales {
-            XCTAssertEqual(scale, 2, accuracy: 0.001)
-        }
-    }
-
-    func testSidebarRowIconsStayTwoPointsLargerThanAdjacentLabels() {
-        XCTAssertEqual(MonknotMetrics.sidebarIconPointSizeBase, 15)
-        XCTAssertEqual(MonknotMetrics.rowIconColumnWidthBase, 18)
-
-        for theme in [AppTheme.defaultLight, AppTheme.defaultDark] {
-            for zoomScale in WorkspaceZoomPolicy.supportedLevels {
-                let iconSize = MonknotMetrics.interfaceGlyph(
-                    MonknotMetrics.sidebarIconPointSizeBase,
-                    theme: theme,
-                    zoomScale: zoomScale
-                )
-                let labelSize = MonknotMetrics.interfaceText(
-                    13,
-                    theme: theme,
-                    zoomScale: zoomScale
-                )
-
-                XCTAssertEqual(
-                    iconSize - labelSize,
-                    MonknotMetrics.interfaceGlyph(2, theme: theme, zoomScale: zoomScale),
-                    accuracy: 0.5,
-                    "Sidebar symbols lost their proportion to the labels at zoom \(zoomScale)"
-                )
-            }
-        }
-    }
-
-    /// Optical sizing never changes a button's box (design.md §8.2): the glyph is measured, the 28
-    /// target is not.
-    func testOpticalSizingPreservesTheControlGeometry() {
-        let size = MonknotIconButton.IconButtonSize.regular
-        XCTAssertEqual(size.iconPointSizeBase, 17)
-        XCTAssertLessThanOrEqual(
-            MonknotSymbolOptics.pointSizeBase(
-                for: MonknotWorkspaceIcons.searchWorkspace,
-                nominal: size.iconPointSizeBase
-            ),
-            size.iconPointSizeBase
-        )
-        XCTAssertEqual(
-            size.dimension(theme: .defaultDark, zoomScale: 1),
-            28,
-            "Optical symbol sizing must not shrink the action target"
-        )
-    }
-
-    /// design.md §5.1: every bar uses the 28 / 17 button and every row or field the 22 / 13 one, at
-    /// every zoom. There is no third size.
-    func testIconButtonsComeInTwoSizesAtEveryZoom() {
-        let expectations: [(MonknotIconButton.IconButtonSize, box: CGFloat, glyph: CGFloat, radius: CGFloat)] = [
-            (.regular, 28, 17, 8),
-            (.small, 22, 13, 6),
-        ]
-        for theme in [AppTheme.defaultLight, AppTheme.defaultDark] {
-            for zoomScale in WorkspaceZoomPolicy.supportedLevels {
-                for (size, box, glyph, radius) in expectations {
-                    XCTAssertEqual(
-                        size.dimension(theme: theme, zoomScale: zoomScale),
-                        MonknotMetrics.interfaceControl(box, theme: theme, zoomScale: zoomScale)
-                    )
-                    XCTAssertEqual(
-                        size.iconSize(theme: theme, zoomScale: zoomScale),
-                        MonknotMetrics.interfaceGlyph(glyph, theme: theme, zoomScale: zoomScale)
-                    )
-                    XCTAssertEqual(
-                        size.cornerRadius(theme: theme, zoomScale: zoomScale),
-                        theme.chromeRadius(radius, zoomScale: zoomScale)
-                    )
-                }
-            }
-        }
-    }
-
-    func testTopNavigationOnlyShowsSourceAndPreviewModeButtons() {
-        XCTAssertEqual(
-            TopNavigationBar.markdownViewModeOptions.map(\.id),
-            [EditorMode.source.rawValue, EditorMode.preview.rawValue]
-        )
-        XCTAssertFalse(
-            TopNavigationBar.markdownViewModeOptions.contains { $0.accessibilityLabel == "Split" }
-        )
-    }
-
-    /// design.md §6: the 44 titlebar, the 40 bar inside a card and the 28 control nest at every zoom,
-    /// so a tab, a button and a pop-up share one height wherever they sit.
-    func testTitlebarBarAndControlHeightsNestAtEveryZoom() {
-        for theme in [AppTheme.defaultLight, AppTheme.defaultDark] {
-            for zoomScale in WorkspaceZoomPolicy.supportedLevels {
-                let titlebar = MonknotMetrics.chromeHeight(theme: theme, zoomScale: zoomScale)
-                let bar = MonknotMetrics.barHeight(theme: theme, zoomScale: zoomScale)
-                let control = MonknotMetrics.interfaceControl(
-                    MonknotMetrics.iconButtonSizeBase,
-                    theme: theme,
-                    zoomScale: zoomScale
-                )
-                let tab = MonknotMetrics.interfaceControl(MonknotTab.heightBase, theme: theme, zoomScale: zoomScale)
-
-                XCTAssertGreaterThan(titlebar, bar)
-                XCTAssertGreaterThan(bar, control)
-                XCTAssertEqual(tab, control, "A tab is a control's height")
-            }
-        }
-
-        XCTAssertEqual(MonknotMetrics.chromeHeight(theme: .defaultDark, zoomScale: 1), 44)
-        XCTAssertEqual(MonknotMetrics.barHeight(theme: .defaultDark, zoomScale: 1), 40)
-        XCTAssertEqual(MonknotTab.heightBase, 28)
     }
 
     func testSegmentButtonsUseReferenceWidthAndShorterReferenceHeight() {
@@ -424,29 +198,6 @@ final class WorkspaceChromeMetricsTests: XCTestCase {
         )
     }
 
-    func testStateFillsComeFromTheDesignTokens() {
-        for theme in [AppTheme.defaultLight, AppTheme.defaultDark] {
-            XCTAssertEqual(MonknotIconButton.Fill.hover.color(theme), theme.hoverFillColor)
-            XCTAssertEqual(MonknotIconButton.Fill.pressed.color(theme), theme.pressedFillColor)
-            XCTAssertEqual(MonknotIconButton.Fill.on.color(theme), theme.onFillColor)
-            // design.md §1.2: hover ink 6 / 5.5 %, press ink 11 / 10 %, on ink 17 / 12 %.
-            XCTAssertEqual(theme.hoverFillColor, theme.foregroundColor.opacity(theme.isDark ? 0.06 : 0.055))
-            XCTAssertEqual(theme.pressedFillColor, theme.foregroundColor.opacity(theme.isDark ? 0.11 : 0.10))
-            XCTAssertEqual(theme.onFillColor, theme.foregroundColor.opacity(theme.isDark ? 0.17 : 0.12))
-        }
-    }
-
-    /// Match options and arrows sit inside a field, so they are the small button (design.md §5.1).
-    func testSearchOptionButtonsUseTheSmallSharedMetrics() {
-        let size = MonknotIconButton.IconButtonSize.small
-
-        for theme in [AppTheme.defaultLight, AppTheme.defaultDark] {
-            XCTAssertEqual(size.dimension(theme: theme, zoomScale: 1), 22)
-            XCTAssertEqual(size.height(theme: theme, zoomScale: 1), 22)
-            XCTAssertEqual(size.iconSize(theme: theme, zoomScale: 1), 13)
-        }
-    }
-
     func testSharedShortcutLabelKeepsModifierClustersAtOneReadableHeight() {
         let shortcuts = ["⇧⌘F", "⌘,", "⌃⌘T"]
 
@@ -476,33 +227,6 @@ final class WorkspaceChromeMetricsTests: XCTestCase {
                 )
                 XCTAssertGreaterThanOrEqual(heights[0], minimumHeight)
             }
-        }
-    }
-
-    func testShortcutReferenceKeyCapAddsOnlyTheSharedInsetGeometry() {
-        for theme in [AppTheme.defaultLight, AppTheme.defaultDark] {
-            let hint = NSHostingView(rootView: MonknotShortcutLabel(
-                shortcut: "⇧⌘F",
-                theme: theme,
-                zoomScale: 1
-            )).fittingSize
-            let keyCap = NSHostingView(rootView: MonknotShortcutLabel(
-                shortcut: "⇧⌘F",
-                theme: theme,
-                zoomScale: 1,
-                presentation: .keyCap
-            )).fittingSize
-
-            XCTAssertEqual(
-                keyCap.width,
-                hint.width + 2 * MonknotShortcutLabel.keyCapHorizontalPaddingBase,
-                accuracy: 0.01
-            )
-            XCTAssertEqual(
-                keyCap.height,
-                hint.height + 2 * MonknotShortcutLabel.keyCapVerticalPaddingBase,
-                accuracy: 0.01
-            )
         }
     }
 

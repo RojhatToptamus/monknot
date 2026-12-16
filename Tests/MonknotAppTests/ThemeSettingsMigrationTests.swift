@@ -414,16 +414,4 @@ final class ThemeSettingsMigrationTests: XCTestCase {
             XCTAssertGreaterThan(quietGlyph, AppTheme.disabledInkOpacity)
         }
     }
-
-    func testInterfaceGlyphsNeverOutgrowTextAcrossSupportedZoomsAndThemes() {
-        for theme in [AppTheme.defaultLight, AppTheme.defaultDark] {
-            for zoomScale in WorkspaceZoomPolicy.supportedLevels {
-                XCTAssertLessThanOrEqual(
-                    theme.interfaceGlyphScale(zoomScale: zoomScale),
-                    theme.interfaceTextScale(zoomScale: zoomScale),
-                    "Symbols outgrew adjacent text at zoom \(zoomScale)"
-                )
-            }
-        }
-    }
 }

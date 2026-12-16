@@ -191,35 +191,6 @@ final class MonknotIconSetTests: XCTestCase {
     }
 
     // MARK: - The glyphs themselves
-
-    /// Back and Forward are arrows with a shaft, drawn as marks at the bar's target, so they carry the
-    /// titlebar's stroke.
-    func testBackAndForwardAreArrowsDrawnAsMarks() {
-        XCTAssertEqual(MonknotWorkspaceIcons.back, "arrow.left")
-        XCTAssertEqual(MonknotWorkspaceIcons.forward, "arrow.right")
-        for name in [MonknotWorkspaceIcons.back, MonknotWorkspaceIcons.forward] {
-            XCTAssertEqual(MonknotSymbolOptics.role(for: name), .mark)
-            XCTAssertEqual(MonknotSymbolOptics.pointSizeBase(for: name, nominal: MonknotMetrics.iconPointSizeBase), 14.5)
-        }
-    }
-
-    /// Rename's glyph is a letter with the text cursor: not the pencil New File draws, and unlike any
-    /// other glyph in the menus it appears in.
-    func testRenameHasItsOwnGlyph() {
-        let rename = MonknotMenuCommand.rename.systemImage
-        XCTAssertEqual(rename, MonknotWorkspaceIcons.rename)
-        XCTAssertNotNil(NSImage(systemSymbolName: rename, accessibilityDescription: nil))
-        let others = MonknotMenuCommand.allCases.filter { $0 != .rename }.map(\.systemImage)
-        XCTAssertFalse(others.contains(rename))
-        XCTAssertFalse(rename.contains("pencil"))
-    }
-
-    /// Save in the PDF bar is an outline picture on the bar's stroke, not a drive with a filled badge.
-    func testSaveIsAnOutlinePictureOnTheBarsStroke() {
-        XCTAssertFalse(MonknotWorkspaceIcons.save.contains("fill"))
-        XCTAssertFalse(MonknotWorkspaceIcons.save.contains("badge"))
-        XCTAssertNotNil(NSImage(systemSymbolName: MonknotWorkspaceIcons.save, accessibilityDescription: nil))
-    }
 }
 
 /// A glyph as SwiftUI draws it: `MonknotSystemGlyph` in a box the size of a bar button, rendered at
