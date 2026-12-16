@@ -1033,6 +1033,7 @@ struct ContentView: View {
                 usePointerCursors: usePointerCursors,
                 fontSmoothing: fontSmoothing,
                 activeViewportState: activeDocumentViewportState,
+                storedViewportState: { [viewportCache] in viewportCache.states[$0] },
                 pdfViewportCaptureBridge: pdfViewportCaptureBridge,
                 updateViewportState: updateDocumentViewportState(documentID:change:),
                 pdfUndoCommandSerial: pdfUndoCommandSerial,
@@ -1981,6 +1982,9 @@ struct ContentView: View {
         case .htmlPreviewScrollPosition(let position):
             guard position.isMeaningfullyDifferent(from: state.htmlPreviewScrollPosition) else { return }
             state.htmlPreviewScrollPosition = position
+        case .htmlPreviewFragment(let fragment):
+            guard fragment != state.htmlPreviewFragment else { return }
+            state.htmlPreviewFragment = fragment
         case .pdfViewportState(let viewportState):
             guard viewportState.isMeaningfullyDifferent(from: state.pdfViewportState) else { return }
             state.pdfViewportState = viewportState
@@ -2152,6 +2156,13 @@ struct ContentView: View {
         guard let document = store.document(id: documentID) else {
             store.errorMessage = "The linked document is no longer available."
             return
+        }
+        if document.capabilities.canPreviewHTML, let rawFragment {
+            // Its Preview opens at the part linked to, not where it was last scrolled.
+            var state = viewportCache.states[documentID] ?? DocumentViewportState()
+            state.htmlPreviewFragment = rawFragment
+            state.htmlPreviewScrollPosition = nil
+            viewportCache.states[documentID] = state
         }
         openDocumentTab(id: documentID)
 

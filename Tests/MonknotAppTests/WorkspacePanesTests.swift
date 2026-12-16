@@ -155,11 +155,12 @@ final class WorkspacePanesTests: XCTestCase {
         XCTAssertEqual(layout.terminal.width, 500)
     }
 
-    /// A web view cannot follow an edge that moves every frame, so it holds still over the card's
-    /// old and new areas while a pane moves (`.reflow`: Preview) or keeps its start frame (`.still`:
-    /// an HTML file's page), and takes the card's area again, uncovered, once the transition ends.
-    func testAWebViewHoldsStillWhileThePaneMovesAndTakesTheCardAgainAfter() async throws {
-        for mode in [WebViewPaneTransitionHold.Mode.reflow, .still] {
+    /// A web view cannot follow an edge that moves every frame, so it keeps one size while a pane moves:
+    /// still over the card's old and new areas (`.reflow`: Preview), or as wide as the card gets and
+    /// riding its leading edge (`.ride`: an HTML file's page). It takes the card's area again, uncovered,
+    /// once the transition ends.
+    func testAWebViewKeepsItsSizeWhileThePaneMovesAndTakesTheCardAgainAfter() async throws {
+        for mode in [WebViewPaneTransitionHold.Mode.reflow, .ride] {
             let window = NSWindow(
                 contentRect: NSRect(x: 0, y: 0, width: 1_000, height: 600),
                 styleMask: [.titled],
@@ -192,10 +193,12 @@ final class WorkspacePanesTests: XCTestCase {
             let info = [WorkspacePaneTransition.userInfoKey: transition]
             NotificationCenter.default.post(name: .workspacePaneTransitionWillBegin, object: window, userInfo: info)
             NotificationCenter.default.post(name: .workspacePaneTransitionDidStart, object: window, userInfo: info)
-            let held = mode == .reflow ? start.union(end) : start
-            XCTAssertEqual(inWindow(), held, "\(mode): held from the start")
+            func held(_ cardMinX: CGFloat) -> NSRect {
+                NSRect(x: mode == .reflow ? 0 : cardMinX, y: 0, width: 1_000, height: 600)
+            }
+            XCTAssertEqual(inWindow(), held(300), "\(mode): held from the start")
             card.frame = NSRect(x: 150, y: 0, width: 850, height: 600)
-            XCTAssertEqual(inWindow(), held, "\(mode): still held as the card moves")
+            XCTAssertEqual(inWindow(), held(150), "\(mode): the same size as the card moves")
 
             card.frame = end
             NotificationCenter.default.post(name: .workspacePaneTransitionDidEnd, object: window, userInfo: info)

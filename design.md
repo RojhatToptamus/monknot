@@ -247,7 +247,8 @@ their panel with `accent` (note), `ok` (tip), `skill` (important) or `danger` (w
 Writing assistance marks the words it changes with `accent` mixed into `surface` and draws a
 completion in `ink` mixed toward `accent`, in Source and Preview alike (§10.10). Search matches tint
 with the accent: in Preview at 28 %, the current one at 54 % with a 74 % outline; in Source at 18 %
-light and 24 % dark, the current one at 30 % and 44 % with a thick underline.
+light and 24 % dark, the current one at 30 % and 44 % with a thick underline. An HTML file's page has
+colours of its own, so its matches are yellow and the current one orange whatever the theme.
 
 ### 1.4 Ink ladder
 
@@ -1466,6 +1467,23 @@ the file. A file that is missing or cannot be played shows the empty-state layou
 warning glyph, the way a damaged PDF or image does. AVI and other containers AVFoundation does not
 reliably play are not listed.
 
+### 10.9a HTML pages
+
+An HTML file in Preview is the page Safari shows for the same file. Nothing of Monknot's is laid over
+it or styled into it: its margins, width, colours, background and scroll bar are its own, a page that
+names no background is white in a dark window too, and Content Width does not apply (§10.11). It takes
+the window's light or dark appearance for `prefers-color-scheme`, and the workspace's zoom as page zoom.
+
+**It never flashes.** A page that loads again (the file changed, or typing in Source paused for 0.4 s)
+stays on screen until the new one has drawn at the same scroll position. A page that opens shows the
+card's `surface` until it has drawn.
+
+**It stays in its tab.** A link opens as one in Markdown Preview does: a workspace file in a tab, a web
+address in the browser. A page's messages, file choices and downloads are macOS sheets on the window;
+from the second message on, the sheet offers **Stop messages from this page**. The page runs only
+while its tab shows: leaving the tab or closing the window ends it, and coming back opens it at the
+same scroll position and `#` part.
+
 ### 10.10 Editing in Preview
 
 Preview is where most writing happens: an editable Markdown document is edited in place, in the same
@@ -1754,7 +1772,8 @@ fix's mark holds still at its settled strength. Nothing animates while typing.
 
 ### 10.11 The document column
 
-Source and Preview set text in one column, so switching view mode never moves a line sideways.
+Source and Preview set text in one column, so switching view mode never moves a line sideways. An HTML
+file's page lays itself out (§10.9a): only its Source is set in the column.
 
 **Width.** The column is the Content Width setting's share of the pane, up to a comfortable line
 length: 640 pt of 13 pt text at the default 88 % (about 80 characters of the code face, 90 of the
@@ -1810,7 +1829,8 @@ in reverse, however it is closed.
   layout. Preview's web view cannot follow a moving edge frame by frame (it lays out in another
   process and shows a stale frame at each new size), so it holds still over the card's old and new
   areas while its page reflows inside them (`WebViewPaneTransitionHold`, renderer.js
-  `monknotPaneTransition`). The page first draws itself where it starts, under a picture of the same
+  `monknotPaneTransition`). Nothing can reflow an HTML file's own page in step, so it takes the wider
+  of the card's two widths and rides the card's leading edge: no strip of the card is ever empty. The page first draws itself where it starts, under a picture of the same
   thing; then the panes and the page start together on one wall clock, a few frames after the click.
   In Low Power Mode WebKit draws at 30 fps, so there Preview's reflow steps at 30 fps. The line at the
   top of the window stays put in both modes as the text rewraps. Nothing else moves: the titlebar's

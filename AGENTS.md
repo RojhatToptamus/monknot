@@ -170,12 +170,13 @@ Shorter and more specific is preferable to polished but meaningless copy.
 1. `MonknotApp` creates shared `WorkspaceStore` and `ThemeSettingsStore`, then renders `ContentView`.
 2. `ContentView` owns UI preferences via `@AppStorage`, restores the previous workspace, coordinates lightweight document tabs, sidebar/detail layout, document search, workspace search, Markdown outline parsing, source jumps, terminal visibility, and Markdown PDF export.
 3. `SidebarView` displays the workspace tree from `WorkspaceStore.rootNode`, recent documents, optional git status badges when a status map is supplied, selects and opens folders, selects several items with ⇧/⌘-click, takes keyboard focus when clicked, on a file's row and in Recents too (`SidebarDocumentOpenFocus.tree`), and below the rows, where a click selects nothing (`SidebarClipView`), so ⌘V from the sidebar pastes into the workspace rather than the open note (arrow keys, Home/End and type-to-select move the selection without opening files; ⌘↓ opens, and a document shown for typing then takes focus once it has loaded and mounted, `TerminalFocusRestorer.focusDocumentWhenShown` and `documentViewDidMount`; Return, ⌘D, ⌘⌫ and ⌘A act on the selection), handles drops, manages file/folder context menu actions, routes file opens through `ContentView` tab actions, and presents `WorkspaceSearchView`.
-4. Markdown/HTML split editor: `EditorPaneView` can show source and preview side by side via `HSplitView` when split view is enabled (View menu or ⌘\\). Split view preference persists per document via `DocumentSplitViewPersistence` (`Monknot.markdownSplitView.<path-hash>` with legacy fallback to `Monknot.markdownSplitView`). Split divider ratio (source pane fraction) persists per document via `Monknot.markdownSplitRatio.<path-hash>` and is applied through `DocumentSplitViewRatioAccessor` (NSSplitView delegate on the editor split). Markdown split syncs scroll by source line via `MarkdownScrollSync`, `renderer.js` (`monknotScrollToLine` / `monknotVisibleSourceLine`), and `MarkdownPreviewView`/`NativeMarkdownEditorView` callbacks. HTML split uses proportional line sync via `HTMLScrollSync` and `HTMLPreviewView` (`monknotHTMLScrollToLine` / `monknotHTMLVisibleSourceLine`). PDF and other kinds are unchanged.
+4. Markdown/HTML split editor: `EditorPaneView` can show source and preview side by side via `HSplitView` when split view is enabled (View menu or ⌘\\). Split view preference persists per document via `DocumentSplitViewPersistence` (`Monknot.markdownSplitView.<path-hash>` with legacy fallback to `Monknot.markdownSplitView`). Split divider ratio (source pane fraction) persists per document via `Monknot.markdownSplitRatio.<path-hash>` and is applied through `DocumentSplitViewRatioAccessor` (NSSplitView delegate on the editor split). Markdown split syncs scroll by source line via `MarkdownScrollSync`, `renderer.js` (`monknotScrollToLine` / `monknotVisibleSourceLine`), and `MarkdownPreviewView`/`NativeMarkdownEditorView` callbacks. HTML split uses proportional line sync via `HTMLScrollSync` and `HTMLPreviewView`'s page script (`scrollToLine` / `visibleLine`). PDF and other kinds are unchanged.
 5. `EditorPaneView` switches on `WorkspaceDocument.kind`:
    - The `DocumentTabBar` above the editor renders open tab metadata only; inactive tabs do not instantiate hidden editors/previews.
    - Sidebar/recent/search/quick-open navigation opens regular lightweight tabs. Inactive tabs keep metadata only and do not instantiate hidden editors/previews.
    - Markdown source: `MarkdownTextEditor`.
    - Markdown preview: `MarkdownPreviewView`. In Preview (not beside Source) an editable Markdown document gets a `MarkdownVisualEditingConfiguration` and is edited in place; see "Visual editing in Preview" below.
+   - HTML (`canPreviewHTML`): `MarkdownTextEditor` in Source; `HTMLPreviewView` in Preview, see "HTML Preview" below.
    - Text/source/data text files: `MarkdownTextEditor` as a generic plain text editor.
    - PDF: `PDFPreviewView`.
    - Image (raster formats in `WorkspaceDocumentSupport.imageExtensions`): `PDFPreviewView` on an `ImageMarkupPage`. SVG stays a text document.
@@ -286,6 +287,36 @@ Shorter and more specific is preferable to polished but meaningless copy.
   switches to Source (`MarkdownTextEditor`'s `writingToolsRequested`) and opens them there. Beside
   Source the preview is read-only.
 
+## HTML Preview
+
+- `HTMLPreviewView` shows an HTML file as Safari shows the same file from disk. WebKit loads the file
+  from its URL (`loadFileURL`, with the workspace as the readable folder), so the page's scripts run,
+  its files load from inside the workspace only, and WebKit's own rules for `file:` pages keep its
+  scripts from reading other files. `WorkspaceResourceSchemeHandler` is not involved: it serves
+  Markdown Preview and PDF export.
+- Unsaved text shows on the page's own URL (`loadSimulatedRequest`), 0.4 s after the last change. WebKit
+  lets a page read the workspace only after a file has loaded from its URL, so in a new web view the
+  saved file loads first, with its scripts off and under a cover. The request's URL must equal the
+  current one, fragment included, or WebKit only scrolls. `HTMLPreviewSource.alreadyShows` decides
+  what reloads the page: saving, or touching the file, does not.
+- Each load is covered by a picture of the page (a new web view by the theme's surface) until the new
+  page is at its old scroll position, so nothing flashes or jumps.
+- The store's text is not needed: the page shows while the store reads the file, and when the editor
+  refuses it (`WorkspaceStore.previewsFromDisk`: over `interactiveTextOpenMaxBytes`, or not UTF-8).
+- Monknot's page script (find, scrolling, the user's presses) and its message handler live in the
+  content world `Monknot`, which the page cannot see or change; evaluate page functions only there. It
+  never changes the document: find draws matches with the CSS Custom Highlight API, and Content Width
+  does not apply.
+- The web view only ever shows its own document. Links, `target="_blank"`, `window.open` and scripts
+  that change the address open through `onMarkdownPreviewLinkRequest`, the route of Markdown
+  Preview's links, and only within a second of a press in the page or a choice in its context menu.
+  A link to part of an HTML file (`page.html#part`) opens its Preview there
+  (`DocumentViewportState.htmlPreviewFragment`, which also keeps a deck's slide across tab switches).
+- A page's alert, confirm and prompt, its file inputs and its downloads show sheets. Sound needs a
+  press, and camera and microphone are refused.
+- Each document has its own web view. Leaving the tab or closing the window loads a blank page, so
+  scripts, timers and sound end at once, and a page stuck in a script ends with its process.
+
 ## Core Domain And Service Boundaries
 
 Prefer putting logic in `MonknotCore` when it can be tested without SwiftUI/AppKit view state.
@@ -364,6 +395,7 @@ Use Apple-native APIs where they fit the feature:
 - Image viewing and markup: images reuse `PDFPreviewView` through a `PDFPage` subclass (`ImageMarkupPage`) that draws the decoded `CGImage`; `PDFPage(image:)` is not used because PDFKit recompresses the pixels. Decoding, orientation, DPI and saving go through ImageIO (`CGImageSource` / `CGImageDestination`). Unsaved markup travels as a small annotations-only PDF; never serialize the image into it on each edit. `WorkspaceDocumentKind.opensInPDFViewer` covers both kinds in the store and commands.
 - PDF search/text extraction: `PDFDocument` and `PDFSelection` in `WorkspaceSearchService`; keep this out of the file-selection/render hot path.
 - Markdown preview/export rendering: `WKWebView`; the HTML shell comes from `MarkdownRenderService`.
+- HTML files: `WKWebView.loadFileURL(_:allowingReadAccessTo:)` and `loadSimulatedRequest(_:responseHTML:)` in `HTMLPreviewView`. Relevant docs: https://developer.apple.com/documentation/webkit/wkwebview/loadfileurl(_:allowingreadaccessto:) and https://developer.apple.com/documentation/webkit/wkcontentworld.
 - PDF export: `WKWebView.createPDF(configuration:)` plus `PDFKit.PDFDocument` pagination.
 - Video and audio playback: `MediaPlayerView` hosts AVKit's `AVPlayerView` (`MediaPlayerNSView`). Media files are listed by extension only (`WorkspaceDocumentSupport.mediaExtensions`, formats AVFoundation plays; AVI, which it seldom plays, is listed as `.unsupported` and opens in its own app) and are never read during scanning or search. The player is created only while a media document is the visible tab, never autoplays, and is paused and released when the tab is switched or closed or the window closes. Missing or unplayable files show Monknot's empty state with a warning glyph, as a damaged PDF or image does. Space plays and pauses while the player has focus.
 - Generic native previews: disabled. Raster images and video/audio are workspace documents opened on demand in their own viewers, never decoded during scanning or search; Office, archive and other binary files are listed as `.unsupported` documents that are never read and open in their own app; do not route them into Quick Look without an explicit performance decision.
@@ -464,9 +496,9 @@ Before adding custom parsing, indexing, PDF handling, file watching, or renderin
   pane movement the document is laid out live on every frame, and the container posts
   `WorkspacePaneTransition` notifications (`WorkspacePaneTransition.swift`: will begin, did start, did
   end) with the card's start and end frames. A web view cannot follow a moving edge, so
-  `PaneTransitionWebView` (Preview's `MarkdownEditorWebView`, the HTML preview) holds still through
-  `WebViewPaneTransitionHold` over the card's old and new areas, and Preview's page lays out in the
-  part the card shows (`--mk-pane-left/right` in preview.css, set each frame by renderer.js
+  `PaneTransitionWebView` (Preview's `MarkdownEditorWebView`, the HTML preview) keeps its size through
+  `WebViewPaneTransitionHold`: an HTML file's page rides the card at the wider of its two widths, and
+  Preview's is held over the card's old and new areas and lays out in the part the card shows (`--mk-pane-left/right` in preview.css, set each frame by renderer.js
   `monknotPaneTransition`). A page that has to take its place first holds the start back with the
   transition's `preparation`, for a tenth of a second at most. Both modes keep the line at the top of
   the window in place across width changes (renderer.js's reading anchor, `MarkdownNSTextView`'s,
@@ -519,6 +551,7 @@ Before adding custom parsing, indexing, PDF handling, file watching, or renderin
 - App menu commands flow through `MonknotCommandActions` and `FocusedValues`. Quick Open uses ⌘P; Export PDF is menu-only.
 - Markdown preview behavior belongs in `MarkdownPreviewView` and `renderer.js`, not scattered across unrelated views.
 - PDF and image viewing behavior belongs in `PDFPreviewView`; image decoding and saving belong in `ImageMarkupDocument`.
+- HTML file behavior belongs in `HTMLPreviewView`. Do not restyle the page or add a policy of Monknot's own to WebKit's.
 - Video and audio playback belongs in `MediaPlayerView`. Keep one player per visible media tab; inactive tabs must not hold an `AVPlayer`.
 - Generic preview-only behavior is intentionally disabled; files Monknot does not show (`.unsupported`) are listed but must not mount preview runtimes.
 - Route behavior by `WorkspaceDocument.capabilities` when possible. Keep `WorkspaceDocumentKind` coarse; do not add one enum case per file extension.
@@ -628,6 +661,7 @@ Current XCTest coverage focuses on `MonknotCore`:
 - `WorkspacePaneLayoutTests`: over every window width each pane keeps its minimum, the frames of every movement, a movement turned round, and the CSS curve. `WorkspacePanesTests` (app target): the same in a real window: every frame of a movement agrees with the titlebar, a reversed pane never jumps, the window's views hear once and at rest, dragging a divider, a narrow window hiding the sidebar, widths saved by earlier versions, and a web view holding still. `ContentWidthPreferenceTests` checks Source keeping the line at the top through a width change and the end of a live resize.
 - `WorkspaceUITourTests` (app target): with `MONKNOT_UI_TRANSITION_DIR` set, `testCaptureTheSidePaneTransitions` records the window every few milliseconds while a side pane closes and opens (`MONKNOT_UI_TRANSITION_PANE=terminal`, `=fullscreen` for the terminal taking the full width and back, `=folder` for a sidebar folder clicked open and closed, `_COLD`, `_SOURCE`, `_TERMINAL`, `_FILE`, and `_LIKE_APP` for a large zoom in a full-screen window, vary it). Pages in a test process count as hidden, so it shows Source and the chrome moving but not Preview's reflow. With `MONKNOT_UI_TOUR_DIR` set, captures the whole workspace window (sidebar open and collapsed, terminal, Source and Preview, light and dark, narrow and wide, tabs, no workspace, Settings) for design reviews; `MONKNOT_UI_TOUR_ONLY` picks stops by name (`a|b`) and `MONKNOT_UI_TOUR_RAW` also keeps the window server's own image (with WebKit's scroll bars). With `MONKNOT_README_SHOTS_DIR` set, `testCaptureTheReadmeImages` takes the README's three pictures (`docs/images`) in Harbor light from a workspace the test writes, each on the README's backdrop. With `MONKNOT_WEBSITE_SHOTS_DIR` set, `testCaptureTheWebsiteImages` takes the website's product shots and social card in Harbor light and dark, each filling the laptop's screen, and `testRecordTheWritingAssistanceDemos` records the writing-assistance demo with the real spell checker and on-device model, frame by frame, for `script/make_writing_demo_gif.py` (website/README.md lists the steps). They skip otherwise. `ContentView.InitialLayout` sets the side panes a window starts with and an overlay it opens once its document shows (Quick Open, Find, Find in Workspace, Keyboard Shortcuts).
 - `NewFileOpensTabTests` (app target): in a hosted `ContentView`, New Markdown and New File open the file they make in its own tab beside the open tabs, and after every tab was closed.
+- `HTMLPreviewTests` (app target): an HTML file in the hosted editor pane, in real WebKit: its scripts run with files from the workspace only and cannot read others or see Monknot's script, its layout is its own, unsaved text shows with its files once typing pauses and where the page was, a page stuck in a loop gives way to the next text, Source and the page scroll together, find on a page its scripts wrote, a file over the text limit, a change on disk, links that open only when clicked, a link to part of another page through `ContentView`, dialogs, quiet media, the window's appearance, and scripts ending with the tab and the window. Its workspaces are in Caches: WebKit lets every page read the temporary folder.
 - `DocumentViewerRoutingTests` (app target): generated fixtures of every file type (text, unknown source formats, extensionless, uppercase, binary and oversized text, PDF, raster images, video and audio, notebooks, files that open in their own app) are scanned and opened in a hosted `EditorPaneView`, and a notebook's cells render in Preview; also image fit, media playback lifecycle, Open With and Recents.
 
 Manual Core smoke verification used in this repo when SwiftPM is blocked:

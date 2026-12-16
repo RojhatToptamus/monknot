@@ -3,7 +3,8 @@ import MonknotCore
 import UniformTypeIdentifiers
 import WebKit
 
-/// Serves workspace files to the in-app web views (Markdown preview, HTML preview, PDF export).
+/// Serves workspace files to the pages Monknot writes (Markdown preview, PDF export). An HTML file
+/// loads from its own URL instead (`HTMLPreviewView`).
 ///
 /// A page loaded with `loadHTMLString(_:baseURL:)` gets no file access, so these pages use a
 /// `monknot-file:` base URL and this handler serves files inside `rootURL` (the workspace) only.

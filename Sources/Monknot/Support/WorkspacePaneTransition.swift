@@ -86,19 +86,19 @@ final class WorkspacePanePreparation {
     }
 }
 
-/// Keeps a web view still while a side pane opens or closes. A web view cannot follow an edge that
-/// moves on every frame: it lays out in another process and shows its last frame at the new size
-/// first, so the text would lag and jump. Held instead over the card's old and new areas, it never
-/// changes size mid-transition; `.reflow` pages (Preview, through renderer.js) lay out in the part
-/// the card shows and reflow with its edges on the same clock, and `.still` pages (an HTML file's
-/// own page) keep their layout until the end. Where the held frame must change, before the start or
-/// at the end, a picture of what is on screen covers the web view until its page has drawn the same
-/// thing at the new size. Nothing moves while a cover is up, so it comes off unseen.
+/// Keeps a web view at one size while a side pane opens or closes. A web view cannot follow an edge
+/// that moves on every frame: it lays out in another process and shows its last frame at the new size
+/// first, so the text would lag and jump. A `.reflow` page (Preview, through renderer.js) is held still
+/// over the card's old and new areas, lays out in the part the card shows and reflows with its edges on
+/// the same clock. A `.ride` page (an HTML file's own page, which nothing can reflow in step) takes the
+/// wider of the card's two widths and rides the card's leading edge, so the card never shows a gap.
+/// Where the size changes, before the start or at the end, a picture of what is on screen covers the
+/// web view until its page has drawn at the new size. Nothing moves while a cover is up.
 @MainActor
 final class WebViewPaneTransitionHold {
     enum Mode {
         case reflow
-        case still
+        case ride
     }
 
     private unowned let webView: WKWebView
@@ -106,8 +106,11 @@ final class WebViewPaneTransitionHold {
     private weak var observedWindow: NSWindow?
     private var observers: [NSObjectProtocol] = []
     private var transitionID: UInt?
-    /// The held frame, in window coordinates, while a transition runs.
+    /// What a `.reflow` page is held over, in window coordinates, while a transition runs.
     private(set) var heldRect: NSRect?
+    /// The width a `.ride` page keeps while a transition runs.
+    private(set) var heldWidth: CGFloat?
+    var isHolding: Bool { heldRect != nil || heldWidth != nil }
     /// The frame SwiftUI asks for, in the superview's coordinates.
     private(set) var requestedFrame: NSRect = .zero
 
@@ -130,6 +133,7 @@ final class WebViewPaneTransitionHold {
         removeObservers()
         removeCover()
         heldRect = nil
+        heldWidth = nil
         transitionID = nil
     }
 
@@ -137,7 +141,7 @@ final class WebViewPaneTransitionHold {
     func attach(to window: NSWindow?) {
         guard window !== observedWindow else { return }
         removeObservers()
-        if heldRect != nil {
+        if isHolding {
             release(animatedCover: false)
         }
         observedWindow = window
@@ -160,9 +164,13 @@ final class WebViewPaneTransitionHold {
     }
 
     /// The frame the web view takes when SwiftUI asks for `frame`: the held one while a transition
-    /// runs, so the web view stays where it is in the window as the card around it moves.
+    /// runs. A `.reflow` page stays where it is in the window as the card around it moves; a `.ride`
+    /// page moves with the card at its own width.
     func frame(forRequested frame: NSRect) -> NSRect {
         requestedFrame = frame
+        if let heldWidth {
+            return NSRect(x: frame.minX, y: frame.minY, width: heldWidth, height: frame.height)
+        }
         guard let heldRect, let superview = webView.superview else { return frame }
         return superview.convert(heldRect, from: nil)
     }
@@ -176,7 +184,11 @@ final class WebViewPaneTransitionHold {
         let visible = heldRect == nil ? onScreen : (areaInWindow ?? onScreen)
         let wanted = areaInWindow ?? superview.convert(requestedFrame, to: nil)
         let end = transition.endRect(for: wanted)
-        var held = mode == .reflow ? visible.union(end) : onScreen
+        guard mode == .reflow else {
+            ride(transition, width: max(onScreen.width, end.width).rounded(.up), from: onScreen)
+            return
+        }
+        var held = visible.union(end)
         if let current = heldRect {
             held = held.union(current)
         }
@@ -193,10 +205,6 @@ final class WebViewPaneTransitionHold {
             // Over the whole held frame: the strip the card uncovers beside the old area would
             // otherwise show the stale frame too.
             showCover(snapshot, imageRect: webView.convert(onScreen, from: nil))
-        }
-        guard mode == .reflow else {
-            if snapshot != nil { removeCoverOnceDrawn() }
-            return
         }
         // The page takes its place in the part the card shows, measured in the held frame, and the
         // panes wait until it has drawn there.
@@ -224,6 +232,19 @@ final class WebViewPaneTransitionHold {
         }
     }
 
+    /// Where the card grows, the page reflows at its final width first, under a picture of what it shows,
+    /// and the panes wait until it has drawn; what does not fit yet lies past the card's trailing edge.
+    private func ride(_ transition: WorkspacePaneTransition, width: CGFloat, from onScreen: NSRect) {
+        transitionID = transition.id
+        let grows = width > onScreen.width + 0.5
+        let snapshot = grows ? Self.snapshot(of: webView, in: webView.bounds) : nil
+        heldWidth = width
+        applyFrame()
+        guard let snapshot else { return }
+        showCover(snapshot, imageRect: webView.convert(onScreen, from: nil))
+        removeCoverOnceDrawn(then: transition.preparation.wait())
+    }
+
     private func start(_ transition: WorkspacePaneTransition) {
         guard transitionID == transition.id, mode == .reflow else { return }
         let startedAt = transition.startedAt.timeIntervalSince1970 * 1_000
@@ -231,24 +252,24 @@ final class WebViewPaneTransitionHold {
     }
 
     private func end(_ transition: WorkspacePaneTransition) {
-        guard transitionID == transition.id, heldRect != nil else { return }
+        guard transitionID == transition.id, isHolding else { return }
         release(animatedCover: true)
     }
 
     private func release(animatedCover: Bool) {
-        guard let held = heldRect else { return }
+        guard isHolding else { return }
         transitionID = nil
+        let held = webView.convert(webView.bounds, to: nil)
         let wanted = areaInWindow ?? held
         let changesFrame = !Self.roughlyEqual(wanted, held)
-        // What is on screen of the area the web view is released into, kept where it is in the
-        // window: a `.still` page held at its start frame covers only part of a card that grew, and
-        // the cover's fill takes the rest rather than the picture stretching over it.
+        // What is on screen of the area the web view is released into, kept where it is in the window.
         let shownRect = webView.convert(wanted, from: nil).intersection(webView.bounds)
         let shownInWindow = webView.convert(shownRect, to: nil)
         let snapshot = changesFrame && animatedCover && !shownRect.isEmpty
             ? Self.snapshot(of: webView, in: shownRect)
             : nil
         heldRect = nil
+        heldWidth = nil
         applyFrame()
         if mode == .reflow {
             run(script: "window.monknotPaneTransition && window.monknotPaneTransition.end()")
@@ -261,7 +282,7 @@ final class WebViewPaneTransitionHold {
 
     /// Held, the held frame; released, the area the web view fills.
     private func applyFrame() {
-        if heldRect == nil, let superview = webView.superview {
+        if !isHolding, let superview = webView.superview {
             requestedFrame = superview.bounds
         }
         webView.frame = requestedFrame
@@ -304,7 +325,7 @@ final class WebViewPaneTransitionHold {
     }
 
     /// Once the page has drawn twice more it has drawn at the new size.
-    private func removeCoverOnceDrawn() {
+    private func removeCoverOnceDrawn(then drawn: (() -> Void)? = nil) {
         let generation = coverGeneration
         webView.callAsyncJavaScript(
             "await new Promise(r => requestAnimationFrame(() => requestAnimationFrame(r))); return true;",
@@ -313,8 +334,8 @@ final class WebViewPaneTransitionHold {
             in: .page
         ) { [weak self] _ in
             MainActor.assumeIsolated {
-                guard let self, self.coverGeneration == generation else { return }
-                self.removeCover()
+                if let self, self.coverGeneration == generation { self.removeCover() }
+                drawn?()
             }
         }
     }
@@ -352,10 +373,10 @@ final class WebViewPaneTransitionHold {
     }
 }
 
-/// A web view that keeps still while a side pane opens or closes (`WebViewPaneTransitionHold`).
+/// A web view that keeps its size while a side pane opens or closes (`WebViewPaneTransitionHold`).
 class PaneTransitionWebView: WKWebView {
-    /// How the page behaves while the web view is held: Preview reflows; another page keeps still.
-    class var paneTransitionMode: WebViewPaneTransitionHold.Mode { .still }
+    /// How the page behaves while the web view is held: Preview reflows; another page rides the card.
+    class var paneTransitionMode: WebViewPaneTransitionHold.Mode { .ride }
 
     private var paneTransitionHold: WebViewPaneTransitionHold?
 
@@ -385,7 +406,7 @@ class PaneTransitionWebView: WKWebView {
         }
         let frame = hold.frame(forRequested: NSRect(origin: hold.requestedFrame.origin, size: newSize))
         super.setFrameSize(frame.size)
-        if hold.heldRect != nil, self.frame.origin != frame.origin {
+        if hold.isHolding, self.frame.origin != frame.origin {
             super.setFrameOrigin(frame.origin)
         }
     }
