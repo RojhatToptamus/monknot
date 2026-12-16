@@ -64,6 +64,21 @@ final class MarkdownOutlineRailTests: XCTestCase {
         XCTAssertEqual(MarkdownOutlineRailLayout.rail(count: 9, availableHeight: 900, theme: theme, zoomScale: 0.8).pitch, 10)
     }
 
+    func testRailsForDifferentDocumentsWithTheSameHeadingsAreNotEqual() {
+        let position = MarkdownOutlinePosition()
+        let items = [
+            MarkdownOutlineItem(id: "1-1-Today", title: "Today", level: 1, location: MarkdownSourceLocation(line: 1, offset: 0)),
+        ]
+        func rail(_ documentID: String) -> MarkdownOutlineRail {
+            MarkdownOutlineRail(
+                documentID: documentID, items: items, position: position,
+                theme: .defaultLight, zoomScale: 1, select: { _ in }
+            )
+        }
+        XCTAssertEqual(rail("/a.md"), rail("/a.md"))
+        XCTAssertNotEqual(rail("/a.md"), rail("/b.md"), "Each rail's select records against its own document")
+    }
+
     func testThePointerFindsTheHeadingUnderItAtTheRailsEnds() {
         let rail = MarkdownOutlineRailLayout.rail(count: 10, availableHeight: 700, theme: .defaultLight, zoomScale: 1)
         XCTAssertEqual(rail.index(atY: -3), 0)

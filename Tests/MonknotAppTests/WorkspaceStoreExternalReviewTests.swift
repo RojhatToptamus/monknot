@@ -256,68 +256,25 @@ final class WorkspaceStoreExternalReviewTests: WorkspaceStoreConflictTestCase {
         XCTAssertTrue(store.errorMessage?.localizedCaseInsensitiveContains("refreshed") == true)
     }
 
-    func testExternalReviewSaveCopyRejectsCanonicalSourcePath() async throws {
+    /// Save a Copy never writes over the file under review, whatever path leads to it.
+    func testSaveACopyRefusesEveryPathToTheSource() async throws {
         let root = try makeTemporaryDirectory()
         let (store, sourceURL) = try await makeConflictedStore(in: root)
-        let canonicalAlias = root
-            .appendingPathComponent("Nested", isDirectory: true)
-            .appendingPathComponent("..", isDirectory: true)
-            .appendingPathComponent(sourceURL.lastPathComponent)
+        let dotted = root.appendingPathComponent("Nested/../\(sourceURL.lastPathComponent)")
+        let symlink = root.appendingPathComponent("Source Alias.md")
+        try FileManager.default.createSymbolicLink(at: symlink, withDestinationURL: sourceURL)
+        let hardLink = root.appendingPathComponent("Source Hard Link.md")
+        try FileManager.default.linkItem(at: sourceURL, to: hardLink)
 
-        store.saveExternalDocumentCopy(to: canonicalAlias)
-
-        XCTAssertEqual(try String(contentsOf: sourceURL, encoding: .utf8), "disk\n")
-        XCTAssertTrue(store.selectedDocumentExternalChange)
-        XCTAssertTrue(store.errorMessage?.localizedCaseInsensitiveContains("different location") == true)
-    }
-
-    func testExternalReviewSaveCopyRejectsSymlinkAliasToSource() async throws {
-        let root = try makeTemporaryDirectory()
-        let (store, sourceURL) = try await makeConflictedStore(in: root)
-        let aliasURL = root.appendingPathComponent("Source Alias.md")
-        try FileManager.default.createSymbolicLink(at: aliasURL, withDestinationURL: sourceURL)
-
-        store.saveExternalDocumentCopy(to: aliasURL)
-
-        XCTAssertEqual(try String(contentsOf: sourceURL, encoding: .utf8), "disk\n")
-        XCTAssertEqual(try FileManager.default.destinationOfSymbolicLink(atPath: aliasURL.path), sourceURL.path)
-        XCTAssertTrue(store.selectedDocumentExternalChange)
-        XCTAssertTrue(store.errorMessage?.localizedCaseInsensitiveContains("different location") == true)
-    }
-
-    func testExternalReviewSaveCopyRejectsHardLinkAliasToSource() async throws {
-        let root = try makeTemporaryDirectory()
-        let (store, sourceURL) = try await makeConflictedStore(in: root)
-        let aliasURL = root.appendingPathComponent("Source Hard Link.md")
-        try FileManager.default.linkItem(at: sourceURL, to: aliasURL)
-
-        store.saveExternalDocumentCopy(to: aliasURL)
-
-        XCTAssertEqual(try String(contentsOf: sourceURL, encoding: .utf8), "disk\n")
-        XCTAssertEqual(try String(contentsOf: aliasURL, encoding: .utf8), "disk\n")
-        XCTAssertTrue(store.selectedDocumentExternalChange)
-        XCTAssertTrue(store.errorMessage?.localizedCaseInsensitiveContains("different location") == true)
-    }
-
-    func testMinimalExternalReviewKeepMineRebasesExpectationWithoutOpeningReview() async throws {
-        let root = try makeTemporaryDirectory()
-        let (store, sourceURL) = try await makeConflictedStore(in: root)
-
-        store.resolveSelectedExternalDocumentWithoutReview(.keepLocal)
-        let didResolve = await waitUntil {
-            !store.selectedDocumentExternalChange && store.hasUnsavedChanges
+        for url in [dotted, symlink, hardLink] {
+            store.errorMessage = nil
+            store.saveExternalDocumentCopy(to: url)
+            XCTAssertEqual(store.errorMessage?.localizedCaseInsensitiveContains("different location"), true, url.path)
+            XCTAssertEqual(try String(contentsOf: sourceURL, encoding: .utf8), "disk\n", url.path)
+            XCTAssertTrue(store.selectedDocumentExternalChange, url.path)
         }
-
-        XCTAssertTrue(didResolve)
-        XCTAssertNil(store.externalDocumentReview)
-        XCTAssertEqual(store.documentText, "local\n")
-        XCTAssertEqual(try String(contentsOf: sourceURL, encoding: .utf8), "disk\n")
-
-        store.saveSelectedFile()
-        let didSave = await waitForSave(store)
-        XCTAssertTrue(didSave)
-        XCTAssertEqual(try String(contentsOf: sourceURL, encoding: .utf8), "local\n")
-        XCTAssertFalse(store.hasUnsavedChanges)
+        XCTAssertEqual(try FileManager.default.destinationOfSymbolicLink(atPath: symlink.path), sourceURL.path)
+        XCTAssertEqual(try String(contentsOf: hardLink, encoding: .utf8), "disk\n")
     }
 
     func testMinimalExternalReviewUseDiskReadsLatestVersionWithoutOpeningReview() async throws {

@@ -21,66 +21,37 @@ final class PDFExcerptSourceValidationTests: PDFLinkedExcerptTestCase {
         )
 
         XCTAssertNoThrow(try validator.validate(selection, in: data))
+        XCTAssertEqual(
+            try PDFLinkedExcerptFormatter().validatedMarkdown(for: exactSelection, sourceRelativePath: "papers/example.pdf", pdfData: data),
+            "> Selected phrase\n>\n> [[papers/example.pdf#page=2|Source: example.pdf, page 2]]"
+        )
     }
 
-    func testRejectsSelectionThatIsNoLongerPresent() throws {
-        let originalData = try makeTextPDFData(pages: ["Earlier page contents"])
-        let selection = try snapshot(
-            matching: "Earlier page contents",
-            pageNumber: 1,
-            in: originalData
-        )
-        let currentData = try makeTextPDFData(pages: ["Current page contents"])
-
-        XCTAssertThrowsError(try validator.validate(selection, in: currentData)) { error in
-            XCTAssertEqual(error as? PDFLinkedExcerptSourceValidationError, .selectionChanged)
-        }
-    }
-
-    func testRejectsSelectionFoundOnlyOnAnotherPage() throws {
-        let originalData = try makeTextPDFData(pages: ["First page", "Exact quoted text"])
-        let selection = try snapshot(
-            matching: "Exact quoted text",
-            pageNumber: 2,
-            in: originalData
-        )
-        let currentData = try makeTextPDFData(pages: ["Exact quoted text", "Different second page"])
-
-        XCTAssertThrowsError(try validator.validate(selection, in: currentData)) { error in
-            XCTAssertEqual(error as? PDFLinkedExcerptSourceValidationError, .selectionChanged)
-        }
-    }
-
-    func testRejectsUnavailablePage() throws {
-        let originalData = try makeTextPDFData(pages: ["First page", "Selected second page"])
-        let selection = try snapshot(
-            matching: "Selected second page",
-            pageNumber: 2,
-            in: originalData
-        )
-        let currentData = try makeTextPDFData(pages: ["Only page"])
-
-        XCTAssertThrowsError(try validator.validate(selection, in: currentData)) { error in
-            XCTAssertEqual(error as? PDFLinkedExcerptSourceValidationError, .pageUnavailable)
-        }
-    }
-
-    func testRejectsOriginalDuplicateOccurrenceWhenOnlyAnotherCopyRemains() throws {
-        let originalData = try makeTextPDFData(
-            pages: ["Repeated quote between Repeated quote"]
-        )
-        let selection = try snapshot(
-            matching: "Repeated quote",
-            occurrence: 2,
-            pageNumber: 1,
-            in: originalData
-        )
-        let currentData = try makeTextPDFData(
-            pages: ["Repeated quote between Replacement text"]
-        )
-
-        XCTAssertThrowsError(try validator.validate(selection, in: currentData)) { error in
-            XCTAssertEqual(error as? PDFLinkedExcerptSourceValidationError, .selectionChanged)
+    /// An excerpt is refused once its PDF no longer says it where it was selected.
+    func testAnExcerptThePDFNoLongerHoldsIsRefused() throws {
+        let rows: [(name: String, before: [String], selected: String, occurrence: Int, page: Int, now: [String], error: PDFLinkedExcerptSourceValidationError)] = [
+            ("the text changed", ["Earlier page contents"], "Earlier page contents", 1, 1, ["Current page contents"], .selectionChanged),
+            ("it moved to another page", ["First page", "Exact quoted text"], "Exact quoted text", 1, 2,
+             ["Exact quoted text", "Different second page"], .selectionChanged),
+            ("only another copy of it is left", ["Repeated quote between Repeated quote"], "Repeated quote", 2, 1,
+             ["Repeated quote between Replacement text"], .selectionChanged),
+            ("the page is gone", ["First page", "Selected second page"], "Selected second page", 1, 2, ["Only page"], .pageUnavailable),
+        ]
+        for row in rows {
+            let selection = try snapshot(
+                matching: row.selected,
+                occurrence: row.occurrence,
+                pageNumber: row.page,
+                in: makeTextPDFData(pages: row.before)
+            )
+            XCTAssertThrowsError(try validator.validate(selection, in: makeTextPDFData(pages: row.now)), row.name) { error in
+                XCTAssertEqual(error as? PDFLinkedExcerptSourceValidationError, row.error, row.name)
+            }
+            XCTAssertThrowsError(try PDFLinkedExcerptFormatter().validatedMarkdown(
+                for: selection,
+                sourceRelativePath: "papers/example.pdf",
+                pdfData: makeTextPDFData(pages: row.now)
+            ), "\(row.name): and gives no Markdown to copy")
         }
     }
 

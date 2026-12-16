@@ -5,7 +5,7 @@ import MonknotCore
 
 @MainActor
 final class WorkspaceStoreWatcherPatchTests: WorkspaceStoreConflictTestCase {
-    func testModificationOnlyExternalEventReloadsCleanDocument() async throws {
+    func testACleanNoteFollowsItsFileFromAnEventOrARescan() async throws {
         let root = try makeTemporaryDirectory()
 
         let fileURL = root.appendingPathComponent("Incremental.md")
@@ -37,6 +37,14 @@ final class WorkspaceStoreWatcherPatchTests: WorkspaceStoreConflictTestCase {
         XCTAssertFalse(store.hasUnsavedChanges)
         XCTAssertFalse(store.isBusy)
         XCTAssertGreaterThan(store.workspaceSearchContentChangeSerial, searchSerialBeforeChange)
+
+        // As after a missed event: the whole workspace is read again.
+        try "# Incremental\nread again\n".write(to: fileURL, atomically: false, encoding: .utf8)
+        store.testing_clearWatcherSuppression()
+        store.refresh()
+        let didReloadAgain = await waitUntil { store.documentText == "# Incremental\nread again\n" && !store.isBusy }
+        XCTAssertTrue(didReloadAgain)
+        XCTAssertFalse(store.hasUnsavedChanges)
     }
 
     func testExternalFileCreateEventPatchesWorkspaceWithoutFullRefresh() async throws {

@@ -2,7 +2,7 @@ import Foundation
 import XCTest
 @testable import MonknotCore
 
-final class ConditionalTextWriterTests: ExternalDocumentReconciliationTestCase {
+final class ConditionalTextWriterTests: XCTestCase {
     func testConditionalWriterRejectsStaleDiskAndPreservesIt() throws {
         let directory = try makeTemporaryDirectory()
 

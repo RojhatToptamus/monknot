@@ -6,142 +6,56 @@ import XCTest
 @testable import MonknotCore
 
 final class PDFExcerptFormattingTests: PDFLinkedExcerptTestCase {
-    func testFormatsMultilineSelectionWithWorkspaceRootPageWikilink() throws {
-        let selection = PDFSelectionSnapshot(
-            documentID: "/workspace/reference/Paper.pdf",
-            text: "First line\n\nSecond line",
-            pageNumber: 12
-        )
-
-        let markdown = try PDFLinkedExcerptFormatter().markdown(
-            for: selection,
-            sourceRelativePath: "reference/Paper.pdf"
-        )
-
-        XCTAssertEqual(
-            markdown,
-            """
-            > First line
-            >
-            > Second line
-            >
-            > [[reference/Paper.pdf#page=12|Source: Paper.pdf, page 12]]
-            """
-        )
+    func testAnExcerptIsAQuoteWithALinkToItsPage() throws {
+        for (name, text, page, path, markdown) in [
+            ("several lines", "First line\n\nSecond line", 12, "reference/Paper.pdf",
+             "> First line\n>\n> Second line\n>\n> [[reference/Paper.pdf#page=12|Source: Paper.pdf, page 12]]"),
+            ("text and a name in other scripts", "Grüße 🌍\n第二行", 1, "papers/Übersicht.pdf",
+             "> Grüße 🌍\n> 第二行\n>\n> [[papers/%C3%9Cbersicht.pdf#page=1|Source: Übersicht.pdf, page 1]]"),
+            ("a name with a link's own characters", "Quoted result", 2, "papers/Guide [draft] | 100% #1 ü.pdf",
+             "> Quoted result\n>\n> [[papers/Guide%20%5Bdraft%5D%20%7C%20100%25%20%231%20%C3%BC.pdf#page=2|Source: page 2]]"),
+            ("a line break in the name cannot add a Markdown line", "Quoted result", 2, "papers/Break\nInjected.pdf",
+             "> Quoted result\n>\n> [[papers/Break%0AInjected.pdf#page=2|Source: page 2]]"),
+        ] {
+            XCTAssertEqual(
+                try PDFLinkedExcerptFormatter().markdown(
+                    for: PDFSelectionSnapshot(documentID: "/workspace/\(path)", text: text, pageNumber: page),
+                    sourceRelativePath: path
+                ),
+                markdown,
+                name
+            )
+        }
     }
 
-    func testPreservesUnicodeAndEncodesWikilinkStructuralCharacters() throws {
-        let selection = PDFSelectionSnapshot(
-            documentID: "/workspace/papers/Guide [draft].pdf",
-            text: "Quoted result",
-            pageNumber: 2
-        )
-
-        let markdown = try PDFLinkedExcerptFormatter().markdown(
-            for: selection,
-            sourceRelativePath: "papers/Guide [draft] | 100% #1 ü.pdf"
-        )
-
-        XCTAssertEqual(
-            markdown,
-            "> Quoted result\n>\n> [[papers/Guide%20%5Bdraft%5D%20%7C%20100%25%20%231%20%C3%BC.pdf#page=2|Source: page 2]]"
-        )
-    }
-
-    func testUnsafeFilenameControlsCannotInjectMarkdownLines() throws {
-        let selection = PDFSelectionSnapshot(
-            documentID: "/workspace/papers/Break\nInjected.pdf",
-            text: "Quoted result",
-            pageNumber: 2
-        )
-
-        let markdown = try PDFLinkedExcerptFormatter().markdown(
-            for: selection,
-            sourceRelativePath: "papers/Break\nInjected.pdf"
-        )
-
-        XCTAssertEqual(
-            markdown,
-            "> Quoted result\n>\n> [[papers/Break%0AInjected.pdf#page=2|Source: page 2]]"
-        )
-        XCTAssertEqual(markdown.components(separatedBy: "\n").count, 3)
-    }
-
-    func testPreservesUnicodeExcerptText() throws {
-        let selection = PDFSelectionSnapshot(documentID: "source", text: "Grüße 🌍\n第二行", pageNumber: 1)
-
-        let markdown = try PDFLinkedExcerptFormatter().markdown(
-            for: selection,
-            sourceRelativePath: "papers/Übersicht.pdf"
-        )
-
-        XCTAssertEqual(
-            markdown,
-            "> Grüße 🌍\n> 第二行\n>\n> [[papers/%C3%9Cbersicht.pdf#page=1|Source: Übersicht.pdf, page 1]]"
-        )
-    }
-
-    func testWorkspaceRootWikilinkResolvesFromNestedMarkdownDocument() throws {
+    /// The link an excerpt gets opens its page from a note in any folder, and means the PDF it was
+    /// taken from even where another one of the same name lies beside the note.
+    func testAnExcerptsLinkOpensItsPageFromANestedNote() throws {
         let root = URL(fileURLWithPath: "/tmp/monknot-linked-excerpt", isDirectory: true)
-        let nestedNote = WorkspaceDocument(
-            url: root.appendingPathComponent("notes/research/Findings.md"),
-            rootURL: root
-        )
-        let pdf = WorkspaceDocument(
-            url: root.appendingPathComponent("papers/example.pdf"),
-            rootURL: root
-        )
-        let markdown = try PDFLinkedExcerptFormatter().markdown(
-            for: PDFSelectionSnapshot(documentID: pdf.id, text: "Quote", pageNumber: 4),
-            sourceRelativePath: pdf.relativePath
-        )
-        let link = try XCTUnwrap(MarkdownWorkspaceLinkParser().links(in: markdown).first)
-        XCTAssertEqual(link.destinationComponents.fragment, "page=4")
-
-        XCTAssertEqual(
-            MarkdownWorkspaceLinkResolver().resolve(
-                link,
-                sourceDocument: nestedNote,
-                workspaceRootURL: root,
-                documents: [nestedNote, pdf]
-            ),
-            .document(documentID: pdf.id, fragment: "page4")
-        )
-    }
-
-    func testWorkspaceRootPDFBasenameWinsNestedCollisionForGeneratedWikilink() throws {
-        let root = URL(fileURLWithPath: "/tmp/monknot-linked-excerpt-basename", isDirectory: true)
-        let nestedNote = WorkspaceDocument(
-            url: root.appendingPathComponent("notes/research/Findings.md"),
-            rootURL: root
-        )
-        let rootPDF = WorkspaceDocument(
-            url: root.appendingPathComponent("example.pdf"),
-            rootURL: root
-        )
-        let nestedPDF = WorkspaceDocument(
-            url: root.appendingPathComponent("notes/research/example.pdf"),
-            rootURL: root
-        )
-        let markdown = try PDFLinkedExcerptFormatter().markdown(
-            for: PDFSelectionSnapshot(documentID: rootPDF.id, text: "Quote", pageNumber: 4),
-            sourceRelativePath: rootPDF.relativePath
-        )
-        let link = try XCTUnwrap(MarkdownWorkspaceLinkParser().links(in: markdown).first)
-
-        XCTAssertEqual(
-            markdown,
-            "> Quote\n>\n> [[example.pdf#page=4|Source: example.pdf, page 4]]"
-        )
-        XCTAssertEqual(
-            MarkdownWorkspaceLinkResolver().resolve(
-                link,
-                sourceDocument: nestedNote,
-                workspaceRootURL: root,
-                documents: [nestedNote, rootPDF, nestedPDF]
-            ),
-            .document(documentID: rootPDF.id, fragment: "page4")
-        )
+        func document(_ path: String) -> WorkspaceDocument {
+            WorkspaceDocument(url: root.appendingPathComponent(path), rootURL: root)
+        }
+        let note = document("notes/research/Findings.md")
+        for (pdf, others) in [
+            (document("papers/example.pdf"), []),
+            (document("example.pdf"), [document("notes/research/example.pdf")]),
+        ] {
+            let markdown = try PDFLinkedExcerptFormatter().markdown(
+                for: PDFSelectionSnapshot(documentID: pdf.id, text: "Quote", pageNumber: 4),
+                sourceRelativePath: pdf.relativePath
+            )
+            let link = try XCTUnwrap(MarkdownWorkspaceLinkParser().links(in: markdown).first)
+            XCTAssertEqual(link.destinationComponents.fragment, "page=4")
+            XCTAssertEqual(
+                MarkdownWorkspaceLinkResolver().resolve(
+                    link,
+                    sourceDocument: note,
+                    workspaceRootURL: root,
+                    documents: [note, pdf] + others
+                ),
+                .document(documentID: pdf.id, fragment: "page4")
+            )
+        }
     }
 
     func testRejectsEmptySelectionInvalidPageAndEscapingWorkspacePath() {

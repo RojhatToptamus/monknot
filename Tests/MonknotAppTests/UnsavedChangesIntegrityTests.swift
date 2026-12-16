@@ -37,7 +37,9 @@ final class UnsavedChangesIntegrityTests: WorkspaceStoreTestCase {
         // Both documents have been open before, so switching keeps the same editor.
         for id in [b, a, b] {
             XCTAssertTrue(store.selectDocument(id: id))
-            await settle(0.5)
+            let text = id == a ? "alpha\n" : "bravo charlie delta\n"
+            let shown = await waitUntil { self.documentTextView(in: host)?.string == text }
+            XCTAssertTrue(shown, id)
         }
         XCTAssertTrue(store.selectDocument(id: a))
         let shownA = await waitUntil { self.documentTextView(in: host)?.string == "alpha\n" }
@@ -78,10 +80,8 @@ final class UnsavedChangesIntegrityTests: WorkspaceStoreTestCase {
         defer { observation.cancel() }
         try touch(url)
         deliverModification(of: url, to: store)
-        await settle(0.6)
         try Data("# Note\n\nBody\n".utf8).write(to: url, options: .atomic)
         deliverModification(of: url, to: store)
-        await settle(0.6)
         assertClean(store, "after touch")
         XCTAssertEqual(store.documentText, "# Note\n\nBody\n")
         XCTAssertEqual(reloads, 0, "the editor keeps the text it already shows")
@@ -93,35 +93,33 @@ final class UnsavedChangesIntegrityTests: WorkspaceStoreTestCase {
         assertClean(store, "after a real change")
     }
 
-    func testTouchingAnEditedDocumentIsNotAnExternalChange() async throws {
-        let (store, url) = try await openNote()
-        store.setDocumentText("# Note\n\nEdited\n")
-        XCTAssertTrue(store.hasUnsavedChanges)
-        try touch(url)
-        deliverModification(of: url, to: store)
-        await settle(0.6)
-        XCTAssertFalse(store.selectedDocumentExternalChange, "an mtime-only change is not a content change")
+    /// Something touches the file, writes the same text again, or changes its permissions and Finder
+    /// tags: its contents are what the edits started from, so nothing is reported and Save works.
+    func testAFileWithTheSameTextIsNotAnExternalChange() async throws {
+        let changes: [(String, (URL) throws -> Void)] = [
+            ("touched", { try self.touch($0) }),
+            ("written again", { try Data("# Note\n\nBody\n".utf8).write(to: $0, options: .atomic) }),
+            ("permissions and tags", { url in
+                try FileManager.default.setAttributes([.posixPermissions: 0o600], ofItemAtPath: url.path)
+                _ = url.withUnsafeFileSystemRepresentation { path in
+                    setxattr(path, "com.apple.metadata:_kMDItemUserTags", "x", 1, 0, 0)
+                }
+            }),
+        ]
+        for (name, change) in changes {
+            let (store, url) = try await openNote()
+            store.setDocumentText("# Note\n\nEdited\n")
+            XCTAssertTrue(store.hasUnsavedChanges, name)
+            try change(url)
+            deliverModification(of: url, to: store)
+            XCTAssertFalse(store.selectedDocumentExternalChange, name)
 
-        store.saveSelectedFile()
-        let saved = await waitUntil { !store.isSaving && store.saveState(for: url.path).isClean }
-        XCTAssertTrue(saved, "save failed: \(store.errorMessage ?? "")")
-        assertClean(store, "after saving")
-        XCTAssertEqual(try String(contentsOf: url, encoding: .utf8), "# Note\n\nEdited\n")
-    }
-
-    func testAnIdenticalAtomicRewriteOfAnEditedDocumentIsNotAnExternalChange() async throws {
-        let (store, url) = try await openNote()
-        store.setDocumentText("# Note\n\nEdited\n")
-        try await Task.sleep(nanoseconds: 20_000_000)
-        try Data("# Note\n\nBody\n".utf8).write(to: url, options: .atomic)
-        deliverModification(of: url, to: store)
-        await settle(0.6)
-        XCTAssertFalse(store.selectedDocumentExternalChange)
-
-        store.saveSelectedFile()
-        let saved = await waitUntil { !store.isSaving && store.saveState(for: url.path).isClean }
-        XCTAssertTrue(saved, "save failed: \(store.errorMessage ?? "")")
-        assertClean(store, "after saving")
+            store.saveSelectedFile()
+            let saved = await waitUntil { !store.isSaving && store.saveState(for: url.path).isClean }
+            XCTAssertTrue(saved, "\(name): \(store.errorMessage ?? "")")
+            assertClean(store, "\(name), after saving")
+            XCTAssertEqual(try String(contentsOf: url, encoding: .utf8), "# Note\n\nEdited\n", name)
+        }
     }
 
     func testAnEditedDocumentTouchedWhileInAnotherTabIsNotAnExternalChange() async throws {
@@ -182,7 +180,6 @@ final class UnsavedChangesIntegrityTests: WorkspaceStoreTestCase {
 
         try touch(url)
         deliverModification(of: url, to: store)
-        await settle(0.6)
         XCTAssertFalse(store.selectedDocumentExternalChange, "an mtime-only change is not a content change")
         XCTAssertTrue(store.hasUnsavedChanges)
     }
@@ -199,15 +196,16 @@ final class UnsavedChangesIntegrityTests: WorkspaceStoreTestCase {
         let resolved = await waitUntil { !store.selectedDocumentExternalChange }
         XCTAssertTrue(resolved)
         XCTAssertTrue(store.hasUnsavedChanges, "the kept text differs from the file")
+        XCTAssertNil(store.externalDocumentReview, "keeping it opens no review")
+        XCTAssertEqual(try String(contentsOf: url, encoding: .utf8), "# Note\n\nTheirs\n", "and writes nothing yet")
         try touch(url)
         deliverModification(of: url, to: store)
-        await settle(0.6)
         XCTAssertFalse(store.selectedDocumentExternalChange)
 
         store.saveSelectedFile()
         let saved = await waitUntil { !store.isSaving && store.documentSaveStates.isEmpty }
         XCTAssertTrue(saved, store.errorMessage ?? "")
-        await settle(2)
+        deliverModification(of: url, to: store)
         assertClean(store, "after saving the kept text")
         XCTAssertEqual(try String(contentsOf: url, encoding: .utf8), "# Note\n\nMine\n")
     }
@@ -286,21 +284,6 @@ final class UnsavedChangesIntegrityTests: WorkspaceStoreTestCase {
     }
 
     // MARK: - Saving and reloading
-
-    func testMetadataChangesToAnEditedDocumentAreNotExternalChanges() async throws {
-        let (store, url) = try await openNote()
-        store.setDocumentText("# Note\n\nEdited\n")
-        try FileManager.default.setAttributes([.posixPermissions: 0o600], ofItemAtPath: url.path)
-        _ = url.withUnsafeFileSystemRepresentation { path in
-            setxattr(path, "com.apple.metadata:_kMDItemUserTags", "x", 1, 0, 0)
-        }
-        deliverModification(of: url, to: store)
-        await settle(0.6)
-        XCTAssertFalse(store.selectedDocumentExternalChange)
-        store.saveSelectedFile()
-        let saved = await waitUntil { !store.isSaving && store.saveState(for: url.path).isClean }
-        XCTAssertTrue(saved, "save failed: \(store.errorMessage ?? "")")
-    }
 
     // MARK: - Helpers
 

@@ -81,8 +81,7 @@ final class PDFPageAppearanceViewTests: PDFNavigatorTestCase {
                     .applyAppearance(theme: .defaultDark, pageAppearance: appearance, workspaceZoomScale: 1, in: pdfView)
                 window.orderFrontRegardless()
                 defer { window.orderOut(nil) }
-                try await Task.sleep(nanoseconds: 900_000_000)
-                let image = try XCTUnwrap(CGWindowListCreateImage(.null, .optionIncludingWindow, CGWindowID(window.windowNumber), [.boundsIgnoreFraming, .bestResolution]))
+                let image = try await settledPicture(of: window)
                 let page = try XCTUnwrap(pdfView.document?.page(at: 0))
                 let pageRect = pdfView.convert(page.bounds(for: .mediaBox), from: page).insetBy(dx: 3, dy: 3)
                 guard let share = greyShare(of: image, in: pageRect, viewSize: size) else {
@@ -263,7 +262,8 @@ final class PDFPageAppearanceViewTests: PDFNavigatorTestCase {
             }
             CFRunLoopAddObserver(CFRunLoopGetMain(), observer, .commonModes)
             change()
-            try await Task.sleep(nanoseconds: 700_000_000)
+            let ended = await waitUntil { !panes.isMoving }
+            XCTAssertTrue(ended, name)
             CFRunLoopRemoveObserver(CFRunLoopGetMain(), observer, .commonModes)
             if !name.contains("width") && !name.contains("back") {
                 // How many frames a busy machine shows is not this test's to say.
@@ -296,15 +296,13 @@ final class PDFPageAppearanceViewTests: PDFNavigatorTestCase {
             window.contentView = pdfView
             window.orderFrontRegardless()
             defer { window.orderOut(nil) }
-            try await Task.sleep(nanoseconds: 300_000_000)
+            _ = try await settledPicture(of: window)
             window.setContentSize(size)
-            try await Task.sleep(nanoseconds: 300_000_000)
             let scrollView = try XCTUnwrap(pdfView.documentView?.enclosingScrollView)
             scrollView.scrollerStyle = .legacy
             scrollView.tile()
-            try await Task.sleep(nanoseconds: 500_000_000)
 
-            let image = try XCTUnwrap(CGWindowListCreateImage(.null, .optionIncludingWindow, CGWindowID(window.windowNumber), [.boundsIgnoreFraming, .bestResolution]))
+            let image = try await settledPicture(of: window)
             let shown = NSBitmapImageRep(cgImage: image)
             let scale = CGFloat(shown.pixelsWide) / size.width
             func color(_ x: CGFloat, _ y: CGFloat) -> [Int] {
@@ -348,6 +346,20 @@ final class PDFPageAppearanceViewTests: PDFNavigatorTestCase {
                 XCTAssertEqual(value, target, accuracy: 4, "Dark: the scroll bar's lane at \(row * 2) shows as \(shown), not \(expected)")
             }
         }
+    }
+
+    /// What the window server shows of `window` once it has stopped changing: a window just ordered in
+    /// has no picture yet, and PDFKit draws a page in steps, coarse first.
+    private func settledPicture(of window: NSWindow) async throws -> CGImage {
+        var last: CGImage?
+        var same = 0
+        for _ in 0..<40 where same < 3 {
+            try await Task.sleep(nanoseconds: 70_000_000)
+            let next = CGWindowListCreateImage(.null, .optionIncludingWindow, CGWindowID(window.windowNumber), [.boundsIgnoreFraming, .bestResolution])
+            same = next != nil && next?.dataProvider?.data == last?.dataProvider?.data ? same + 1 : 0
+            last = next
+        }
+        return try XCTUnwrap(last, "The window server shows no picture of the window")
     }
 
     /// The viewer keeps its PDF view when the file changes on disk or another PDF takes its tab;

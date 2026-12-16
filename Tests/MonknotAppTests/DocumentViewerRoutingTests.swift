@@ -44,28 +44,16 @@ final class DocumentViewerRoutingTests: WorkspaceStoreTestCase {
         try await super.tearDown()
     }
 
-    // MARK: - Scanning
-
-    func testEveryFileTypeIsListedWithItsKind() async throws {
-        let (root, fixtures) = try await makeWorkspace()
-
-        let result = try WorkspaceDocumentScanner().scan(rootURL: root)
-        let listed = Dictionary(uniqueKeysWithValues: result.documents.map { ($0.displayName, $0.kind) })
-
-        XCTAssertEqual(
-            listed,
-            Dictionary(uniqueKeysWithValues: fixtures.map { ($0.name, $0.kind) }),
-            "Unexpected listing: \(listed.keys.sorted())"
-        )
-        XCTAssertEqual(listed["clip.avi"], .unsupported, "AVI is not a format AVFoundation reliably plays")
-        XCTAssertNil(listed[".env"], "Hidden files stay hidden")
-    }
-
     // MARK: - Opening
 
-    func testEachFileOpensInItsViewerWithoutError() async throws {
+    func testEachFileIsListedAndOpensInItsViewer() async throws {
         let (root, fixtures) = try await makeWorkspace()
         let store = try await openStore(root)
+        XCTAssertEqual(
+            Dictionary(uniqueKeysWithValues: store.documents.map { ($0.displayName, $0.kind) }),
+            Dictionary(uniqueKeysWithValues: fixtures.map { ($0.name, $0.kind) }),
+            "Every file but the hidden .env"
+        )
         let host = hostEditorPane(store: store)
 
         for fixture in fixtures {

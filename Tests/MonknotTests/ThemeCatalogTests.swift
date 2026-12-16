@@ -2,7 +2,7 @@ import Foundation
 import XCTest
 @testable import MonknotCore
 
-final class ThemeCatalogTests: MarkdownRenderServiceTestCase {
+final class ThemeCatalogTests: XCTestCase {
     func testThemeCatalogKeepsVersionedHarborDefaultTokens() {
         XCTAssertEqual(MonknotThemeCatalog.sourceVersion, "monknot-theme-v4")
         XCTAssertEqual(AppTheme.defaultLight.id, "harbor-light")

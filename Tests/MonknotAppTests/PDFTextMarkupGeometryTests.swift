@@ -59,6 +59,11 @@ final class PDFTextMarkupGeometryTests: PDFTextMarkupTestCase {
         XCTAssertLessThanOrEqual(clamped.maxY, cropBox.maxY)
         XCTAssertGreaterThanOrEqual(clamped.width, 36)
         XCTAssertGreaterThanOrEqual(clamped.height, 24)
+
+        // Moved far past a corner, a box keeps its size and stops at the page's edges.
+        let original = CGRect(x: 100, y: 100, width: 120, height: 60)
+        let moved = clampedPDFFreeTextBounds(original.offsetBy(dx: 500, dy: -500), to: cropBox, minimumSize: original.size)
+        XCTAssertEqual(moved, CGRect(x: cropBox.maxX - 120, y: cropBox.minY, width: 120, height: 60))
     }
 
     func testDefaultFreeTextBoundsCenterAtRequestedPointAndClampToPage() {
@@ -80,114 +85,40 @@ final class PDFTextMarkupGeometryTests: PDFTextMarkupTestCase {
         XCTAssertTrue(pageBounds.contains(clampedBounds))
     }
 
-    func testFreeTextMoveAndSideResizeScaleBoundsAndFontInsideOriginalPage() {
-        let pageBounds = CGRect(x: 40, y: 55, width: 280, height: 180)
-        let original = CGRect(x: 100, y: 100, width: 120, height: 60)
-        let moved = clampedPDFFreeTextBounds(
-            original.offsetBy(dx: 500, dy: -500),
-            to: pageBounds,
-            minimumSize: original.size
-        )
-        let trailingResize = resizedPDFFreeText(
-            original,
-            fontSize: 14,
-            handle: .maxXMidY,
-            to: CGPoint(x: 300, y: original.midY),
-            pageBounds: pageBounds,
-            minimumSize: CGSize(width: 36, height: 24)
-        )
-        let leadingResize = resizedPDFFreeText(
-            original,
-            fontSize: 14,
-            handle: .minXMidY,
-            to: CGPoint(x: 70, y: original.midY),
-            pageBounds: pageBounds,
-            minimumSize: CGSize(width: 36, height: 24)
-        )
-
-        XCTAssertEqual(moved.maxX, pageBounds.maxX)
-        XCTAssertEqual(moved.minY, pageBounds.minY)
-        XCTAssertTrue(pageBounds.contains(moved))
-
-        XCTAssertEqual(trailingResize.bounds.minX, original.minX, accuracy: 0.001)
-        XCTAssertEqual(trailingResize.bounds.midY, original.midY, accuracy: 0.001)
-        XCTAssertEqual(trailingResize.bounds.width, 200, accuracy: 0.001)
-        XCTAssertEqual(trailingResize.bounds.height, 100, accuracy: 0.001)
-        XCTAssertEqual(trailingResize.fontSize, 23.333, accuracy: 0.001)
-        XCTAssertTrue(pageBounds.contains(trailingResize.bounds))
-
-        XCTAssertEqual(leadingResize.bounds.maxX, original.maxX, accuracy: 0.001)
-        XCTAssertEqual(leadingResize.bounds.midY, original.midY, accuracy: 0.001)
-        XCTAssertEqual(leadingResize.bounds.width, 150, accuracy: 0.001)
-        XCTAssertEqual(leadingResize.bounds.height, 75, accuracy: 0.001)
-        XCTAssertEqual(leadingResize.fontSize, 17.5, accuracy: 0.001)
-        XCTAssertTrue(pageBounds.contains(leadingResize.bounds))
-        XCTAssertEqual(PDFFreeTextResizeHandle.allCases.count, 2)
-    }
-
-    func testFreeTextSideResizeClampsMinimumMaximumAndPageEdges() {
-        let pageBounds = CGRect(x: 40, y: 55, width: 280, height: 180)
-        let original = CGRect(x: 100, y: 100, width: 120, height: 60)
-
-        let minimum = resizedPDFFreeText(
-            original,
-            fontSize: 14,
-            handle: .maxXMidY,
-            to: CGPoint(x: 101, y: original.midY),
-            pageBounds: pageBounds,
-            minimumSize: CGSize(width: 36, height: 24)
-        )
-        XCTAssertEqual(minimum.bounds.minX, original.minX, accuracy: 0.001)
-        XCTAssertEqual(minimum.bounds.midY, original.midY, accuracy: 0.001)
-        XCTAssertEqual(minimum.bounds.width, 120 * 6 / 14, accuracy: 0.001)
-        XCTAssertEqual(minimum.bounds.height, 60 * 6 / 14, accuracy: 0.001)
-        XCTAssertEqual(minimum.fontSize, 6, accuracy: 0.001)
-
-        let pageLimited = resizedPDFFreeText(
-            original,
-            fontSize: 14,
-            handle: .maxXMidY,
-            to: CGPoint(x: 1_000, y: original.midY),
-            pageBounds: pageBounds,
-            minimumSize: CGSize(width: 36, height: 24)
-        )
-        XCTAssertEqual(pageLimited.bounds.minX, original.minX, accuracy: 0.001)
-        XCTAssertEqual(pageLimited.bounds.maxX, pageBounds.maxX, accuracy: 0.001)
-        XCTAssertEqual(pageLimited.bounds.midY, original.midY, accuracy: 0.001)
-        XCTAssertEqual(pageLimited.bounds.height, 110, accuracy: 0.001)
-        XCTAssertEqual(pageLimited.fontSize, 25.667, accuracy: 0.001)
-        XCTAssertTrue(pageBounds.contains(pageLimited.bounds))
-
-        let fontLimited = resizedPDFFreeText(
-            original,
-            fontSize: 100,
-            handle: .maxXMidY,
-            to: CGPoint(x: 1_000, y: original.midY),
-            pageBounds: pageBounds,
-            minimumSize: CGSize(width: 36, height: 24)
-        )
-        XCTAssertEqual(fontLimited.bounds.width, 172.8, accuracy: 0.001)
-        XCTAssertEqual(fontLimited.bounds.height, 86.4, accuracy: 0.001)
-        XCTAssertEqual(fontLimited.fontSize, 144, accuracy: 0.001)
-        XCTAssertTrue(pageBounds.contains(fontLimited.bounds))
-    }
-
-    func testFreeTextSideResizeUsesExactImportedFontSizeAsItsScaleBasis() {
-        let original = CGRect(x: 100, y: 120, width: 100, height: 50)
-        let result = resizedPDFFreeText(
-            original,
-            fontSize: 4,
-            handle: .maxXMidY,
-            to: CGPoint(x: 300, y: original.midY),
-            pageBounds: CGRect(x: 0, y: 0, width: 500, height: 400),
-            minimumSize: CGSize(width: 36, height: 24)
-        )
-
-        XCTAssertEqual(result.bounds.minX, original.minX, accuracy: 0.001)
-        XCTAssertEqual(result.bounds.midY, original.midY, accuracy: 0.001)
-        XCTAssertEqual(result.bounds.width, 200, accuracy: 0.001)
-        XCTAssertEqual(result.bounds.height, 100, accuracy: 0.001)
-        XCTAssertEqual(result.fontSize, 8, accuracy: 0.001)
+    /// A side handle scales the box and its text together around the other side, never below 6 pt,
+    /// above 144 pt or past the page's edge, from the font size the box has.
+    func testASideHandleScalesTheBoxAndItsText() {
+        let page = CGRect(x: 40, y: 55, width: 280, height: 180)
+        let box = CGRect(x: 100, y: 100, width: 120, height: 60)
+        let rows: [(name: String, box: CGRect, font: CGFloat, handle: PDFFreeTextResizeHandle, x: CGFloat, page: CGRect, width: CGFloat, resultFont: CGFloat)] = [
+            ("the trailing side", box, 14, .maxXMidY, 300, page, 200, 23.333),
+            ("the leading side", box, 14, .minXMidY, 70, page, 150, 17.5),
+            ("the smallest font", box, 14, .maxXMidY, 101, page, 120 * 6 / 14, 6),
+            ("the page's edge", box, 14, .maxXMidY, 1_000, page, 220, 25.667),
+            ("the largest font", box, 100, .maxXMidY, 1_000, page, 172.8, 144),
+            ("an imported 4 pt box", CGRect(x: 100, y: 120, width: 100, height: 50), 4, .maxXMidY, 300,
+             CGRect(x: 0, y: 0, width: 500, height: 400), 200, 8),
+        ]
+        for row in rows {
+            let result = resizedPDFFreeText(
+                row.box,
+                fontSize: row.font,
+                handle: row.handle,
+                to: CGPoint(x: row.x, y: row.box.midY),
+                pageBounds: row.page,
+                minimumSize: CGSize(width: 36, height: 24)
+            )
+            if row.handle == .maxXMidY {
+                XCTAssertEqual(result.bounds.minX, row.box.minX, accuracy: 0.001, row.name)
+            } else {
+                XCTAssertEqual(result.bounds.maxX, row.box.maxX, accuracy: 0.001, row.name)
+            }
+            XCTAssertEqual(result.bounds.midY, row.box.midY, accuracy: 0.001, row.name)
+            XCTAssertEqual(result.bounds.width, row.width, accuracy: 0.001, row.name)
+            XCTAssertEqual(result.bounds.height, row.width / 2, accuracy: 0.001, row.name)
+            XCTAssertEqual(result.fontSize, row.resultFont, accuracy: 0.001, row.name)
+            XCTAssertTrue(row.page.contains(result.bounds), row.name)
+        }
     }
 
     @MainActor

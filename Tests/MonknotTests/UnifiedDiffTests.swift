@@ -2,7 +2,7 @@ import Foundation
 import XCTest
 @testable import MonknotCore
 
-final class UnifiedDiffTests: ExternalDocumentReconciliationTestCase {
+final class UnifiedDiffTests: XCTestCase {
     func testUnifiedDiffKeepsCRLFContent() throws {
         let diff = ExternalDocumentReconciliationService.unifiedDiff(
             from: "alpha\r\nbeta\r\n",

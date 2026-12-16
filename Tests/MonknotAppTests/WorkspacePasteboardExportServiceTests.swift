@@ -206,78 +206,8 @@ final class WorkspacePasteboardExportServiceTests: XCTestCase {
         XCTAssertTrue(WorkspacePasteboardExportService.holdsTransfer(stamp, on: pasteboard))
     }
 
-    func testValidatedLinkedExcerptCopiesExactMarkdown() throws {
-        let pasteboard = makePasteboard()
-        defer { pasteboard.clearContents() }
-        let pdfData = try makeTextPDFData("Selected PDF text")
-        let selection = try makeSelectionSnapshot(in: pdfData)
-        let markdown = try PDFLinkedExcerptFormatter().validatedMarkdown(
-            for: selection,
-            sourceRelativePath: "papers/example.pdf",
-            pdfData: pdfData
-        )
-
-        try WorkspacePasteboardExportService.copyPlainText(markdown, to: pasteboard)
-
-        XCTAssertEqual(
-            pasteboard.string(forType: .string),
-            "> Selected PDF text\n>\n> [[papers/example.pdf#page=1|Source: example.pdf, page 1]]"
-        )
-    }
-
-    func testStaleLinkedExcerptValidationLeavesClipboardUnchanged() throws {
-        let pasteboard = makePasteboard()
-        defer { pasteboard.clearContents() }
-        pasteboard.clearContents()
-        XCTAssertTrue(pasteboard.setString("keep me", forType: .string))
-        let selection = try makeSelectionSnapshot(
-            in: makeTextPDFData("Earlier text")
-        )
-
-        XCTAssertThrowsError(
-            try PDFLinkedExcerptFormatter().validatedMarkdown(
-                for: selection,
-                sourceRelativePath: "papers/example.pdf",
-                pdfData: try makeTextPDFData("Current text")
-            )
-        )
-        XCTAssertEqual(pasteboard.string(forType: .string), "keep me")
-    }
-
-    private func makeSelectionSnapshot(in data: Data) throws -> PDFSelectionSnapshot {
-        let document = try XCTUnwrap(PDFDocument(data: data))
-        let page = try XCTUnwrap(document.page(at: 0))
-        let text = try XCTUnwrap(page.string)
-        let range = NSRange(location: 0, length: (text as NSString).length)
-        let selection = try XCTUnwrap(page.selection(for: range))
-        let rangeCount = selection.numberOfTextRanges(on: page)
-        return PDFSelectionSnapshot(
-            documentID: "/workspace/papers/example.pdf",
-            text: try XCTUnwrap(selection.string),
-            pageNumber: 1,
-            textRanges: (0..<rangeCount).map { selection.range(at: $0, on: page) }
-        )
-    }
-
     private func makePasteboard() -> NSPasteboard {
         NSPasteboard(name: NSPasteboard.Name("monknot-export-\(UUID().uuidString)"))
-    }
-
-    private func makeTextPDFData(_ text: String) throws -> Data {
-        let data = NSMutableData()
-        var mediaBox = CGRect(x: 0, y: 0, width: 420, height: 240)
-        let consumer = try XCTUnwrap(CGDataConsumer(data: data))
-        let context = try XCTUnwrap(CGContext(consumer: consumer, mediaBox: &mediaBox, nil))
-        context.beginPDFPage(nil)
-        context.textPosition = CGPoint(x: 28, y: 180)
-        let line = CTLineCreateWithAttributedString(NSAttributedString(
-            string: text,
-            attributes: [.font: CTFontCreateWithName("Helvetica" as CFString, 14, nil)]
-        ))
-        CTLineDraw(line, context)
-        context.endPDFPage()
-        context.closePDF()
-        return data as Data
     }
 }
 

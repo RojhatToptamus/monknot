@@ -2,7 +2,7 @@ import Foundation
 import XCTest
 @testable import MonknotCore
 
-final class ConditionalDataWriterTests: ExternalDocumentReconciliationTestCase {
+final class ConditionalDataWriterTests: XCTestCase {
     func testConditionalDataWriterRejectsStaleBinaryAndPreservesDisk() throws {
         let directory = try makeTemporaryDirectory()
         let url = directory.appendingPathComponent("Paper.pdf")

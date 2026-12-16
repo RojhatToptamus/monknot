@@ -2,7 +2,7 @@ import Foundation
 import XCTest
 @testable import MonknotCore
 
-final class MarkdownRenderServiceTests: MarkdownRenderServiceTestCase {
+final class MarkdownRenderServiceTests: XCTestCase {
     func testHTMLDocumentEscapesMarkdownForJavaScriptString() throws {
         let service = MarkdownRenderService(stylesheet: "", rendererJavaScript: "")
         let html = try service.htmlDocument(markdown: #"quote " slash \ newline"#, theme: .light, baseURL: nil)
