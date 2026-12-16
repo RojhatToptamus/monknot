@@ -613,69 +613,77 @@ swift run monknot-export --help
 swift run monknot-capture --help
 ```
 
-The XCTest command parallelizes only the audited editor-flow allowlist with two workers and
-runs all remaining tests serially. CI runs it as three shards on three machines at once
+The tests run one at a time. CI runs them as three shards on three machines at once
 (`script/test_suite.sh editor|workspace|app`), and a run that prints nothing for 300 seconds is
-stopped with the test process's stacks. See `Tests/README.md` for the shards and the isolation
-classification.
-Use `MONKNOT_TEST_WORKERS=1 script/test_suite.sh` for a fully serial diagnostic run. Do not
-enable whole-suite parallel testing.
+stopped with the test process's stacks. `Tests/README.md` describes the shards, the shared fixtures
+and how to write a test that does not depend on the machine it runs on. Do not enable parallel
+testing.
 
 If SwiftPM fails before test compilation with a CommandLineTools module-map issue (`SwiftBridging` redefinition and Foundation/CoreServices module build failures), record the exact output and use the manual build/smoke verification paths below until the toolchain is repaired.
 
-Current XCTest coverage focuses on `MonknotCore`:
+The suites by area (`MonknotTests` without a UI, `MonknotAppTests` in real windows):
 
-- `WorkspaceDocumentScannerTests` and `WorkspaceDocumentSupportTests`: scanning, classification, capabilities, paths, and symlink boundaries.
-- `MarkdownRenderServiceTests`, `ThemeCatalogTests`, and `ThemePreferenceTests`: rendering and theme contracts.
-- `WorkspaceTextSearchServiceTests` and `WorkspacePDFSearchServiceTests`: text and PDF search behavior.
-- `WorkspaceSearchUpdatesTests`: the last update equal to an ordered search (text, long and short PDFs, unsaved text and PDFs, skipped files, options and limits), pages read once across cancelled searches and a stop, PDFs past the memory limit, and `WorkspaceSearchableText` against Foundation on random Unicode text.
-- Search cache and index suites: observable reuse, invalidation, and bounded eviction.
-- `MarkdownOutlineParserTests`: Markdown heading extraction behavior.
-- `JupyterNotebookMarkdownTests`: notebook cells, outputs, fences, attachments, nbformat 3 and unreadable files.
-- `MarkdownPDFExportOptionsTests`: export option defaults, clamping, persistence behavior.
-- `PDFPageAppearanceTests`: the stored values, Dim's brightness, Dark's paper and ink from every bundled theme, Dark flipping lightness while keeping hue, and the colour each transform shows as another (`preimage`, the canvas's colour).
-- `PDFPageAppearanceViewTests` (app target): the lens over the pages and the canvas showing the theme's colour through it, the pages as sharp through it as without it (from the window server, at two zooms), each colour as Core Image composites it, the lens filling the viewer through window, navigator, zoom and layout changes and on every frame of a side pane's animation, a grown viewer filtered to its edges with its scroll bars unfiltered (from the window server), a new document in the same view, a text box being edited, the navigator's thumbnails and labels, the setting reaching an open PDF live, an image shown as it is (and its bar offering none), the bar's pop-up clicked open (its rows and check, a highlight previewing the pages without storing it, Esc, a choice for every PDF), and a save while Dark keeping the file's colours. With `MONKNOT_PDF_PAGE_APPEARANCE_SNAPSHOT_DIR` set, captures a report with a chart, a photo and markup in each appearance, light and dark, at zoom 0.8 and 2, with the navigator open, with a text box being edited and with the bar's menu open.
-- `MarkdownScrollSyncTests`: source line ↔ character offset math for split-view scroll sync.
-- `HTMLScrollSyncTests`: proportional line ↔ scroll fraction math for HTML split-view sync scroll.
-- `DocumentSplitViewPersistenceTests`: per-document split-view storage keys, split ratio persistence/clamping/remap, legacy global fallback, and rename/move key remapping.
-- `WorkspaceDocumentSupportTests`: shared relative-path display name helper.
-- `WorkspaceReplaceScopeTests`: replace scope metadata for workspace search replace UI.
-- `WorkspaceContextAssemblerTests`: excerpt assembly, stop-word term extraction, preferred related-note path priority.
-- `WorkspaceReplaceServiceTests`: dry-run `preview()`, scoped replace, undo snapshots, summary message formatting.
-- `WorkspaceContextOrderingTests`: related-note-first ordering for context chips.
-- `RepositoryContractTests`: manual build, workflow, release, security, license, governance, Sparkle, and CLI process contracts.
-- `WorkspaceTabStateTests`: open, order, pin, close, remap, prune, and closed-tab history behavior.
-- `UnsavedChangesIntegrityTests` (app target): hosted editor and PDF viewer sweeps showing that opening, viewing, switching, saving, renaming and reviewing documents never marks unedited files as unsaved, and that a file only counts as changed on disk when its contents changed.
-- `MarkdownRendererJavaScriptTests`: renderer output in JavaScriptCore.
-- `MarkdownPreviewFlowTests` (app target): writing assistance in Preview in real WebKit with fake checker and models: a certain fix as one undo step that ⌫ takes back (only while its hint shows; a refused revert still deletes), a declined fix offered again, fixes after emoji and in list items and headings, reviewed repairs (Tab, →, Esc, a trailing space), Apple Intelligence's reviewed repair, completions (gating by setting and availability, Tab word and hold, typing that consumes, Esc, a dead-key composition right after a taken word), stale checks, Return, code, link addresses and table cells, nothing checked or asked of the models while a menu is open, a decline for an old caret, Ignore Spelling in the page's menu, WebKit's own spelling and grammar marks following the settings with its autocorrection off, Tab's list/table/menu meanings, settings off, Check Document Now and Show Writing Tools.
-- `EditorFlowRepairPolicyTests` (app target): the shared repair decisions without an editor: which fixes wait for review, issues overlapping protected Markdown, validation sentence offsets, routing after a check, the model cooldowns and the protected-range rebase.
-- `EditorFlowPipelineTests` (app target): the shared pipeline with a stand-in host: protected ranges count only for the text they were scanned from, a paused or suspended editor asks the checker nothing, a clean check clears the gate, and a check whose sentence changed ends stale for its own token; the typing cadence's pauses and their bounds, the checker silent between keys, a completion asked alongside the repair and shown once the repair keeps the sentence (and dropped when it changes it), the same text answered from the cache and the rest of a completion after its start is typed, an unusable answer not silencing the next sentence, the rest of a completion staying after ⇥ takes a word, the next completion asked at once after one is taken whole and answered from the one asked ahead, and a fix waiting for the fix pause; with several misspelled words, only the ones Apple is sure of fixed without the model, the model's choice among Apple's guesses with it, and only what Apple is sure of when the model rewrites the sentence.
-- `FlowModelSessionsTests` (app target): the completion cache (exact text, typing through, nothing remembered, recently used kept, never splitting a character) and where a streamed completion stops.
-- `FlowCompletionDocumentTests` (app target): the title, section and earlier text a completion reads (a note's `#` heading or its file name, never "Untitled"; front matter and code left out, also where the budget cuts a code block; a comment in code never the section; the nearest text within the budget), the prompt's layout, a cached completion never shown in another note, and a 1 MB note planned 100 times within 100 ms. `FlowCompletionContextExperimentTests` (opt-in, `MONKNOT_COMPLETION_*`) compares context variants on real documents with the real model.
-- `EditorFlowModelEditFilterTests` (app target): which of the on-device model's edits Flow offers: fixes to flagged words (only to Apple's suggestions where it had any), word forms, contractions, a/an, splits Apple suggests, repeated words and a sentence's first capital; never commas, other capitals, added articles, British-to-American spellings, hyphens, renamed names or rewritten phrases.
-- `FlowAccuracyEvaluationTests` and `FlowPromptExperimentTests` (app target, opt-in): run a JSON Lines corpus of real sentences (`{"id", "dataset", "kind", "category", "source", "references"}`) through the real pipeline with Apple's real checker and, with `MONKNOT_FLOW_EVAL_MODEL=1`, the real on-device model (`MONKNOT_FLOW_EVAL_CORPUS`, `MONKNOT_FLOW_EVAL_REPORT`), or ask the model directly with one prompt variant (`MONKNOT_FLOW_PROMPT_*`) and filter its answers (`MONKNOT_FLOW_FILTER_*`). The corpora come from public datasets with their own licences and stay out of the repository. `MarkdownPreviewFlowTests.testOptInRealWritingAssistanceOffersFixesAsSentencesEnd` (`MONKNOT_RUN_FLOW_E2E=1`, snapshots with `MONKNOT_FLOW_E2E_SNAPSHOT_DIR`) types sentences with real mistakes into Preview at a person's pace with the real checker, model and pauses.
-- `MarkdownVisualEditorTests` (app target): Preview editing in real WebKit: typing, Return and Delete, Markdown shortcuts, Edit-menu undo and redo (also across a switch to Source, after a Source edit or a change on disk, and refused without half-applying), an outside change racing a typed character, composition through `NSTextInputClient`, a click below the last block, smart dashes in code, a dropped file, formatting, tasks, links, paste and copy, composition, tables, external changes, the slash rule, toggles, callouts, the + handle, drag-and-drop, the block menu and its shortcuts, 50 KB and 1 MB keystroke timing (budgets four times larger when `CI` is set), alignment from its keys, the format bar, the block menu and the media bar (each one undo step), resizing an image by its side handles (live, one undo step, Esc, the 80 px and column limits, a centred image growing from both sides, double-click for its own size), and, with `MONKNOT_EDITOR_SNAPSHOT_DIR` set, theme and narrow-window snapshots of the page, menus, handles, alignment and media sizing.
-- `WorkspaceSearchStreamingTests` (app target): Find in Workspace with PDFs the test holds back: text results first, the files' order, the selected result and the status line while PDFs arrive, a closed panel reading no more, and the rows in view still in every frame.
-- `SearchBenchmarkTests` (app target, opt-in): times Find in Workspace, Find in a PDF and in a long note, and Quick Open on a release build, with `MONKNOT_SEARCH_BENCHMARK_WORKSPACE` set to a folder and `MONKNOT_SEARCH_BENCHMARK_WORDS` to a rare and a common word in it.
-- `MarkdownEditorMenuTests` (app target): the Preview editor's menus in real WebKit: one menu at a time, the table menu and bar, the code language, the link card, Turn Into's timing and every surface following a moved column.
-- `MonknotPopUpMenuTests` (app target): a real `MonknotPopUpButton` clicked open: Monknot's menu below it (above it at the screen's bottom) with the value checked and highlighted, ↓ and ↩ choosing, Esc choosing nothing, a value missing from the list, a 300-item list scrolling with Home, End and type-select keeping the row in view and the thumb fading, Settings-style previews restored on Esc, a menu button's commands, and a pop-up inside a popover leaving the popover open. With `MONKNOT_POPUP_MENU_SNAPSHOT_DIR` set, renders the zoom, colour, tool and long font menus off screen.
-- `MonknotContextMenuTests` (app target): real right-clicks over the real sidebar open Monknot's menu with the row's items, Control-click too; choosing acts on the clicked row; a quick release over a row only highlights it and a release never runs Move to Trash; the keys (↑↓, ⌃N ⌃P, Home/End, type-select, ↩, Esc); a click elsewhere only closes; a right-click elsewhere opens there; scrolling and losing key close it; text views and unreported windows keep the system's menu; layout at every zoom; placement and flipping; every command's glyph. With `MONKNOT_CONTEXT_MENU_SNAPSHOT_DIR` set, renders the surface off screen and captures it on screen.
-- `MarkdownOutlineRailTests` (app target): the rail stays a bounded column at zoom 0.8, 1 and 2 with a slot for every heading; the panel is bounded, as wide as its longest title as the menu row lays it out, opens centred on its heading and keeps each heading the rail moves to in view with the least scroll; the panel opens only after the pointer stays on the rail, the trip from rail to panel keeps it open, keyboard focus opens it at once; the document keeps its clicks around the rail. With `MONKNOT_OUTLINE_SNAPSHOT_DIR` set, captures the rail and panel in four themes at three zooms and records the panel opening and closing frame by frame.
-- `MonknotPopoverTests` (app target): real clicks on real controls open the shared popover surface 4 below the control at zoom 0.8, 1 and 2 (a list 6 outside, above where the screen ends, moved in only where it would leave the screen); the panel takes key but never main and moves with its window; controls inside take clicks and the surface follows its content; Esc and `cancelOperation` close it and give focus back; a ⌘ shortcut goes on to the window; a click outside (its own control included) only closes; a right-click outside opens no menu; scrolling, the window moving, resizing or closing, another window or app, its control going away and its binding close it; a window it opened keeps it open; one at a time; the real switcher opens below the sidebar header with its rows on the header's edges; on the real sidebar with saved workspaces, its keys move one highlight over the enabled rows without wrapping (Home/End, ⌃P/⌃N, typing with a pause starting over and a space continuing a name), ↩, Enter and Space choose and close it, ⌫ removes the highlighted workspace once and keeps it open, the pointer's row and the keys' row are one highlight, keyboard focus is that highlight and Space goes to a focused Remove, and past seven rows the keys' row stays in view. With `MONKNOT_POPOVER_SNAPSHOT_DIR` set, renders the PDF popovers off screen and captures the switcher and the PDF popovers on screen.
-- `UndoKeyRoutingTests` (app target): ⌘Z through a hosted `ContentView`'s key handling with real focus in Source and in Preview with nothing to undo: an older workspace Replace waits for a newer move, the sidebar undoes the move, then the Replace undoes from the text.
-- `SidebarSelectionTests`: ranges, toggles, arrow moves, Home/End, select all, following moves, and type-to-select.
-- `SidebarDocumentFocusTests` (app target): in a hosted `ContentView`, in Source and in Preview, a click on a note's row opens it and keeps focus in the tree, so Paste's target is the note's folder and an image pasted there lands beside the note with no `assets` folder; ↓ selects a note never opened and ⌘↓ opens it with its text focused once it has loaded. On the sidebar harness, a click in Recents gives the tree focus.
-- `SidebarMultipleSelectionTests` (app target): real clicks and keys over the hosted sidebar: ⇧- and ⌘-click without opening, arrows and ⇧-arrows, ←/→ and ⌥/⌘ variants, type-to-select, ⌘↓, ⌘D and ⌘⌫ on several items (and refusal with unsaved text), row menus acting on the selection (and a row outside it on that row alone), a collapse handing a hidden selection to the folder's row, dragging and Option-dragging several rows, multi-item Copy/Cut/Paste as one undo step, and the selection following moves. With `MONKNOT_SIDEBAR_SELECTION_SNAPSHOT_DIR` set, captures a selection in both themes.
-- `WorkspaceFileOperationsTests` and `FileOperationsScenarioTests` (app target): every file operation on real stores over temporary workspaces, through the pasteboard path the app uses: create, rename (case-only, extensions, invalid and hidden names), move, copy, Cut + Paste (across windows too), drops and imports, Move to Trash's guards, operations the disk refuses changing nothing, names a removed note's kept unsaved text holds, and saves and operations never overlapping. Each asserts what is on disk, not only what the store reports.
-- `WorkspaceFileOperationUndoTests` (app target): Edit › Undo/Redo of moves (with unsaved text and with link rewrites, including the moved note's own links), renames, Cut + Paste, a multi-item drop as one step, duplicates and copies to the Trash and back; Move to Trash undone and redone (refused when the name is taken or the Trash was emptied, waiting for unsaved changes, a partial failure keeping what reached the Trash undoable, no Trash deleting nothing); refusals when the old name is taken, the moved item is gone, a rewritten note changed, or a note or copy has unsaved changes; ordering against workspace Replace; Edit menu routing by focus; and an undone move landing back in the hosted sidebar with its folders open.
-- `SidebarDragTests` (app target): real mouse and key events over the real sidebar: the floating copy and the landing (destination open, file not opened), Esc, a drop moving what the drag picked up when the tree changes under it, a drop on no target, Option duplicating into its own folder, spring-loading opening and closing a folder, auto-scroll, refused no-op file drops and the copy's size. With `MONKNOT_SIDEBAR_DRAG_SNAPSHOT_DIR` set, captures the drag's states.
-- `MonknotIconSetTests` (app target): every glyph of every bar, segment, small button, menu and file list is drawn on its place's stroke and meets its optical size, checked on what `MonknotSystemGlyph` renders at zoom 0.8, 1 and 2, including centring; secondary marks match a row glyph's stroke; Back/Forward, Rename and Save glyphs. `WorkspaceDocumentKindSystemImageTests` (core) maps every listed file type to its glyph and keeps the Markdown page for Markdown alone.
-- `MonknotControlTests` (app target): every 28 pt control measures 28 at each zoom, the bar insets, icon-button open state, pop-up and menu-button commands, slider and stepper values, the switch's disabled state, the zoom level mapping and the danger tokens. `MonknotMotionContractTests` keeps `.animation(_:value:)` out of the app.
-- `WorkspacePaneLayoutTests`: over every window width each pane keeps its minimum, the frames of every movement, a movement turned round, and the CSS curve. `WorkspacePanesTests` (app target): the same in a real window: every frame of a movement agrees with the titlebar, a reversed pane never jumps, the window's views hear once and at rest, dragging a divider, a narrow window hiding the sidebar, widths saved by earlier versions, and a web view holding still. `ContentWidthPreferenceTests` checks Source keeping the line at the top through a width change and the end of a live resize.
-- `WorkspaceUITourTests` (app target): with `MONKNOT_UI_TRANSITION_DIR` set, `testCaptureTheSidePaneTransitions` records the window every few milliseconds while a side pane closes and opens (`MONKNOT_UI_TRANSITION_PANE=terminal`, `=fullscreen` for the terminal taking the full width and back, `=folder` for a sidebar folder clicked open and closed, `_COLD`, `_SOURCE`, `_TERMINAL`, `_FILE`, and `_LIKE_APP` for a large zoom in a full-screen window, vary it). Pages in a test process count as hidden, so it shows Source and the chrome moving but not Preview's reflow. With `MONKNOT_UI_TOUR_DIR` set, captures the whole workspace window (sidebar open and collapsed, terminal, Source and Preview, light and dark, narrow and wide, tabs, no workspace, Settings) for design reviews; `MONKNOT_UI_TOUR_ONLY` picks stops by name (`a|b`) and `MONKNOT_UI_TOUR_RAW` also keeps the window server's own image (with WebKit's scroll bars). With `MONKNOT_README_SHOTS_DIR` set, `testCaptureTheReadmeImages` takes the README's three pictures (`docs/images`) in Harbor light from a workspace the test writes, each on the README's backdrop. With `MONKNOT_WEBSITE_SHOTS_DIR` set, `testCaptureTheWebsiteImages` takes the website's product shots and social card in Harbor light and dark, each filling the laptop's screen, and `testRecordTheWritingAssistanceDemos` records the writing-assistance demo with the real spell checker and on-device model, frame by frame, for `script/make_writing_demo_gif.py` (website/README.md lists the steps). They skip otherwise. `ContentView.InitialLayout` sets the side panes a window starts with and an overlay it opens once its document shows (Quick Open, Find, Find in Workspace, Keyboard Shortcuts).
-- `NewFileOpensTabTests` (app target): in a hosted `ContentView`, New Markdown and New File open the file they make in its own tab beside the open tabs, and after every tab was closed.
-- `HTMLPreviewTests` (app target): an HTML file in the hosted editor pane, in real WebKit: its scripts run with files from the workspace only and cannot read others or see Monknot's script, its layout is its own, unsaved text shows with its files once typing pauses and where the page was, a page stuck in a loop gives way to the next text, Source and the page scroll together, find on a page its scripts wrote, a file over the text limit, a change on disk, links that open only when clicked, a link to part of another page through `ContentView`, dialogs, quiet media, the window's appearance, and scripts ending with the tab and the window. Its workspaces are in Caches: WebKit lets every page read the temporary folder.
-- `DocumentViewerRoutingTests` (app target): generated fixtures of every file type (text, unknown source formats, extensionless, uppercase, binary and oversized text, PDF, raster images, video and audio, notebooks, files that open in their own app) are scanned and opened in a hosted `EditorPaneView`, and a notebook's cells render in Preview; also image fit, media playback lifecycle, Open With and Recents.
+- Files on disk: `WorkspaceFileOperationsTests`, `FileOperationsScenarioTests` and
+  `WorkspaceFileOperationUndoTests` run every file operation and its undo on real stores and check
+  the disk. `UnsavedChangesIntegrityTests`, `WorkspaceStore*Tests`, `ExternalDocument*Tests` and
+  `Conditional*WriterTests` guard saving, conflicts and changes made outside the app.
+- Sidebar: `SidebarContextMenuTests`, `SidebarMultipleSelectionTests`, `SidebarDragTests`,
+  `SidebarInteractionTests` and `SidebarDocumentFocusTests` click and type in the real sidebar;
+  `SidebarSelectionTests` and `WorkspaceScanResultPatcherTests` check its model.
+- Preview: `MarkdownEditorCoreJavaScriptTests` checks the editor's source patches in JavaScriptCore
+  (its scenarios, and random edits whose incremental parse must equal a full parse).
+  `MarkdownVisualEditorTests`, `MarkdownEditorMenuTests` and `MarkdownPreviewPageTests` type and
+  click in real WebKit. `MarkdownRendererJavaScriptTests` covers what Markdown renders to.
+- Writing assistance: `FlowProtectedRangeTests` (what is never checked), `EditorFlowPipelineTests`,
+  `EditorFlowRepairPolicyTests` and `EditorFlowModelEditFilterTests` (what is offered, and when)
+  need no editor. `SentenceRepairCoordinatorTests`, `ProseCompletionEditorTests` and
+  `FlowPresentationTests` run in Source, `MarkdownPreviewFlowTests` in Preview.
+- Viewers: `DocumentViewerRoutingTests` opens a generated file of every type. `PDF*Tests`,
+  `ImageMarkupDocumentTests` and `HTMLPreviewTests` cover their viewers; the HTML suite's
+  workspaces are in Caches, because WebKit lets every page read the temporary folder.
+- Search: `WorkspaceTextSearchServiceTests`, `WorkspacePDFSearchServiceTests`,
+  `WorkspaceSearchUpdatesTests` and the cache suites in the core, `WorkspaceSearchStreamingTests`
+  for the panel.
+- Window and controls: `WorkspacePaneLayoutTests` and `WorkspacePanesTests` (the panes and every
+  frame of their movements), `WindowChromeInteractionTests`, `DocumentTabBarLayoutTests`,
+  `MonknotContextMenuTests`, `MonknotPopUpMenuTests`, `MonknotPopoverTests`, `MonknotControlTests`
+  and `MonknotIconSetTests`. `MonknotMotionContractTests` keeps `.animation(_:value:)` out of the
+  app. `UndoKeyRoutingTests` presses ⌘Z in the whole window.
+- Terminal: `TerminalPTYSessionTests` runs real shells and `TerminalWebViewLifecycleTests` a real
+  terminal page.
+- Repository: `RepositoryContractTests` checks the manual build's file lists, signing, the release
+  workflow's permissions and secrets, signed updates, licences and the export CLI.
+
+Some tests run only when an environment variable asks for them:
+
+- Pictures for a design review. Each variable names the folder to write to:
+  `MONKNOT_UI_TOUR_DIR` (the whole window in many states; `MONKNOT_UI_TOUR_ONLY` picks stops by name
+  (`a|b`), `MONKNOT_UI_TOUR_ZOOM` sets the zoom and `MONKNOT_UI_TOUR_RAW` also keeps the window
+  server's own image, with WebKit's scroll bars), `MONKNOT_UI_TRANSITION_DIR` (a side pane's
+  movement every few milliseconds; `MONKNOT_UI_TRANSITION_PANE=terminal|fullscreen|folder`, `_COLD`,
+  `_SOURCE`, `_TERMINAL`, `_FILE` and `_LIKE_APP` vary it, and Preview's reflow does not show because
+  pages in a test process count as hidden), `MONKNOT_EDITOR_SNAPSHOT_DIR` (with
+  `MONKNOT_EDITOR_SNAPSHOT_ZOOM`),
+  `MONKNOT_OUTLINE_SNAPSHOT_DIR`, `MONKNOT_CONTEXT_MENU_SNAPSHOT_DIR`,
+  `MONKNOT_POPUP_MENU_SNAPSHOT_DIR`, `MONKNOT_POPOVER_SNAPSHOT_DIR`,
+  `MONKNOT_SIDEBAR_SELECTION_SNAPSHOT_DIR`, `MONKNOT_SIDEBAR_DRAG_SNAPSHOT_DIR` and
+  `MONKNOT_PDF_PAGE_APPEARANCE_SNAPSHOT_DIR`.
+- The README's pictures (`MONKNOT_README_SHOTS_DIR`) and the website's, with the
+  writing-assistance demo (`MONKNOT_WEBSITE_SHOTS_DIR`; website/README.md lists the steps).
+  `ContentView.InitialLayout` sets the side panes such a window starts with and an overlay it opens
+  once its document shows.
+- The accuracy of writing assistance on real sentences: `FlowAccuracyEvaluationTests`
+  (`MONKNOT_FLOW_EVAL_CORPUS`, `MONKNOT_FLOW_EVAL_REPORT`, and `MONKNOT_FLOW_EVAL_MODEL=1` for the
+  real on-device model), `FlowPromptExperimentTests` (`MONKNOT_FLOW_PROMPT_*`,
+  `MONKNOT_FLOW_FILTER_*`) and `FlowCompletionContextExperimentTests` (`MONKNOT_COMPLETION_*`). A
+  corpus is JSON Lines of `{"id", "dataset", "kind", "category", "source", "references"}`. The
+  corpora come from public datasets with their own licences and stay out of the repository.
+  `MONKNOT_RUN_FLOW_E2E=1` types sentences with mistakes into Preview at a person's pace with the
+  real checker, model and pauses (pictures with `MONKNOT_FLOW_E2E_SNAPSHOT_DIR`).
+- Search times on a release build: `SearchBenchmarkTests`, with
+  `MONKNOT_SEARCH_BENCHMARK_WORKSPACE` set to a folder and `MONKNOT_SEARCH_BENCHMARK_WORDS` to a
+  rare and a common word in it.
+- More random edits for the Preview editor's parser: `MONKNOT_EDITOR_FUZZ_RUNS`.
 
 Manual Core smoke verification used in this repo when SwiftPM is blocked:
 
@@ -689,6 +697,7 @@ When adding logic:
 
 - Write tests to discover real issues in the app, not tests shaped only to pass the current implementation.
 - Cover realistic workflows, edge cases, failure paths, regressions, and cross-component behavior when the feature touches app-level state.
+- Do not repeat a constant, test one thing twice, or search source text for words. A test must fail when what it guards breaks; try that once.
 - A passing test suite is not enough if the tests do not exercise the risky behavior introduced or changed by the feature.
 - Put pure logic in `MonknotCore` and add XCTest coverage in `Tests/MonknotTests`.
 - Add tests for cancellation-safe service behavior when feasible.
