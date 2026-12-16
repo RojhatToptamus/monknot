@@ -552,7 +552,9 @@ Before adding custom parsing, indexing, PDF handling, file watching, or renderin
   drag gesture in `SidebarView`: the floating copy, Option, Esc, spring-loading, auto-scroll, the
   `accsoft` target region and landing tint, and the hand-off to a system file drag once the pointer
   leaves the sidebar (design.md §10.4, Moving files).
-- Sidebar-specific state and tree presentation live in `SidebarView`.
+- Sidebar-specific state and tree presentation live in `SidebarView`. Its tree builds only the rows in
+  view (`SidebarTreeRows`, `SidebarTreeViewport`), placed by `SidebarRowLayout`: SwiftUI builds every row
+  of a lazy stack inside an AppKit scroll view.
 - Detail/editor state lives in `EditorPaneView`.
 - File tabs are rendered by `DocumentTabBar` under `TopNavigationBar`. Keep tabs lightweight: labels, pinned state, close/pin actions, and save indicators only. Inactive tabs must remain metadata only; do not create per-tab editor/preview runtimes. When split view is active for markdown/HTML documents, `TopNavigationBar` shows an active split indicator (click to turn off; ⌘\\ also toggles).
 - App menu commands flow through `MonknotCommandActions` and `FocusedValues`. Quick Open uses ⌘P; Export PDF is menu-only.

@@ -580,7 +580,8 @@ edge. It takes its colour from the theme's `ink`.
   narrows its rows, and no name loses a letter. It follows "Show scroll bars" as a document does,
   always visible or fading, and sits 2.5 from the card it stands beside. Where the rows run on past
   the list's top or bottom they fade over 20 into the chrome, in step with the scroll offset, as tabs
-  fade at the ends of their strip: rows cut hard under the header read as a drawing fault.
+  fade at the ends of their strip: rows cut hard under the header read as a drawing fault. A row the
+  list scrolls to stops clear of the fade.
 - **Other chrome lists** (search results, palettes, panels, PDF navigator, diff panes, Settings) have
   no gutter for a thumb, so they always overlay it, whatever "Show scroll bars" says: it appears only
   while the list scrolls, and fades. A chrome list takes the thumb before its first layout, and again
@@ -1136,6 +1137,10 @@ both `ink` on hover or press; the selected row's label is `ink` and its glyph (a
 a folder's chevron) `accent`, on the `selected` fill (§1.3, §1.4). An unsaved file carries the tab's
 dot on its glyph (§10.3). Quiet Sidebar takes a fifth off each opacity, once, never below 52% light /
 48% dark.
+
+**Only the rows in view exist** (`SidebarTreeViewport`), so a folder of thousands of files opens like one
+of ten. A row's place is arithmetic (`SidebarRowLayout`): every row has one height, and nothing in the
+tree may take another. The tree comes back where it was when Find in Workspace closes.
 
 **Find in Workspace** replaces the tree in the same column and keeps its geometry: the title where the
 header's name sits (18 from the edge), its close button where the header's last action sits, the

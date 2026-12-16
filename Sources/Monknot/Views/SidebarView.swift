@@ -38,7 +38,7 @@ struct SidebarView: View {
     @State private var expandedWorkspacePath: String?
     @State private var sidebarPrompt: SidebarNamePrompt?
     @State private var sidebarTreeSize: CGSize = .zero
-    @State private var sidebarNodeFrames: [String: CGRect] = [:]
+    @State private var treeViewport = SidebarTreeViewport()
     /// The row being dragged; it stays dimmed until its copy has glided back after a cancel.
     @State private var draggedSidebarNodeID: String?
     /// Every item the drag moves, when the dragged row is one of several selected: their rows dim
@@ -91,8 +91,14 @@ struct SidebarView: View {
         )
     }
 
-    private var tracksSidebarMoveFrames: Bool {
-        draggedSidebarNodeID != nil || externalDropRowID != nil || isDropTargeted || landing != nil
+    private var rowLayout: SidebarRowLayout {
+        SidebarRowLayout(
+            top: scaled(MonknotMetrics.listTopInsetBase),
+            gutter: scaled(MonknotMetrics.listGutterBase),
+            rowHeight: scaled(MonknotMetrics.rowHeightBase),
+            gap: scaled(MonknotMetrics.rowGapBase),
+            treeWidth: sidebarTreeSize.width
+        )
     }
 
     /// What the tree tints: the target under a drag, or the whole tree for a file drag over the
@@ -325,15 +331,23 @@ struct SidebarView: View {
                     SidebarScrollContainer(
                         theme: theme,
                         zoomScale: zoomScale,
+                        workspacePath: store.workspaceURL?.standardizedFileURL.path,
                         revealedRow: revealedRow(in: nodes),
                         keyDown: handleTreeKeyDown(_:),
                         canPaste: canPaste,
                         selectNothing: { store.selectSidebarItems(SidebarSelection()) },
-                        mouse: treeMouse
+                        mouse: treeMouse,
+                        viewport: treeViewport,
+                        rowLayout: rowLayout
                     ) {
                         let selectedRowIDs = selectedRowIDs(in: nodes)
-                        LazyVStack(alignment: .leading, spacing: scaled(MonknotMetrics.rowGapBase)) {
-                            ForEach(Array(nodes.enumerated()), id: \.element.id) { index, visibleNode in
+                        SidebarTreeRows(
+                            viewport: treeViewport,
+                            nodes: nodes,
+                            layout: rowLayout,
+                            // The row under a drag has the gesture, so it stays while the list scrolls.
+                            keptIndex: draggedSidebarNodeID.flatMap { id in nodes.firstIndex { $0.id == id } }
+                        ) { index, visibleNode in
                                 SidebarNodeRow(
                                     visibleNode: visibleNode,
                                     isSelected: selectedRowIDs.contains(visibleNode.id),
@@ -344,7 +358,6 @@ struct SidebarView: View {
                                         store.gitStatusByRelativePath[document.relativePath]
                                     },
                                     isExpanded: visibleNode.isExpanded(in: expandedFolderIDs),
-                                    tracksMoveFrame: tracksSidebarMoveFrames,
                                     isBusy: store.isBusy,
                                     isMoveSource: !dragCopies
                                         && (draggedSidebarNodeID == visibleNode.id || draggedItemPaths.contains(visibleNode.dropTargetNode.id)),
@@ -353,19 +366,14 @@ struct SidebarView: View {
                                     actions: rowActions
                                 )
                                 .equatable()
-                            }
                         }
                         .background(alignment: .topLeading) {
                             dropTargetLayer(nodes: nodes)
                         }
                         .padding(.horizontal, scaled(MonknotMetrics.listGutterBase))
                         .padding(.vertical, scaled(MonknotMetrics.listTopInsetBase))
-                        // Inside the scroll view's hosting view, so the rows' drag gesture and
-                        // frame readers measure in the same space.
+                        // Inside the scroll view's hosting view, where `SidebarRowLayout` places the rows.
                         .coordinateSpace(name: SidebarMoveCoordinateSpace.name)
-                        .onPreferenceChange(SidebarNodeFramePreferenceKey.self) { frames in
-                            sidebarNodeFrames = frames
-                        }
                     }
                     .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
                     .layoutPriority(1)
@@ -503,22 +511,12 @@ struct SidebarView: View {
         // A row that just landed scrolls into view, as a new selection does.
         if let landing, landing.opacity > 0,
            let index = nodes.firstIndex(where: { $0.dropTargetFolderID == landing.itemID || $0.id == landing.itemID }) {
-            let rowHeight = scaled(MonknotMetrics.rowHeightBase)
-            let rowPitch = rowHeight + scaled(MonknotMetrics.rowGapBase)
-            return SidebarRevealedRow(
-                id: "landing:\(landing.itemID):\(landing.serial)",
-                frame: CGRect(x: 0, y: scaled(MonknotMetrics.listTopInsetBase) + CGFloat(index) * rowPitch, width: 1, height: rowHeight)
-            )
+            return SidebarRevealedRow(id: "landing:\(landing.itemID):\(landing.serial)", frame: rowLayout.frame(at: index))
         }
         guard let selectionID = sidebarSelectionID,
               let index = nodes.firstIndex(where: { $0.shows(selectionID) })
         else { return nil }
-        let rowHeight = scaled(MonknotMetrics.rowHeightBase)
-        let rowPitch = rowHeight + scaled(MonknotMetrics.rowGapBase)
-        return SidebarRevealedRow(
-            id: selectionID,
-            frame: CGRect(x: 0, y: scaled(MonknotMetrics.listTopInsetBase) + CGFloat(index) * rowPitch, width: 1, height: rowHeight)
-        )
+        return SidebarRevealedRow(id: selectionID, frame: rowLayout.frame(at: index))
     }
 
     // MARK: Selecting and the keyboard (design.md §10.4)
@@ -1159,10 +1157,9 @@ struct SidebarView: View {
     /// springs open the closed folder the pointer rests on.
     private func updateDragTarget() {
         guard let id = draggedSidebarNodeID, dragSession.isActive(for: id), let location = dragSession.treePoint else { return }
-        guard let rowFrame = sidebarNodeFrames[id] else { return }
-        if let row = displayedVisibleNodes.first(where: { $0.id == id }) {
-            dragSession.liftCopy(rowFrame: rowFrame, depth: row.depth)
-        }
+        let nodes = displayedVisibleNodes
+        guard let index = nodes.firstIndex(where: { $0.id == id }) else { return }
+        dragSession.liftCopy(rowFrame: rowLayout.frame(at: index), depth: nodes[index].depth)
         let target = moveDropTarget(forRow: id, at: location)
         setMoveTarget(target)
         dragSession.springLoad(folderID: springLoadableFolderID(at: location, target: target))
@@ -1171,8 +1168,9 @@ struct SidebarView: View {
     /// The closed folder row under `location` that `target` would drop into, which spring-loading
     /// opens; nil anywhere else.
     private func springLoadableFolderID(at location: CGPoint, target: SidebarMoveDropTarget?) -> String? {
+        let nodes = displayedVisibleNodes
         guard let target, case .folder = target,
-              let row = displayedVisibleNodes.first(where: { sidebarNodeFrames[$0.id]?.contains(location) == true }),
+              let row = rowLayout.index(at: location, count: nodes.count).map({ nodes[$0] }),
               row.node.kind == .folder,
               !row.isExpanded(in: expandedFolderIDs),
               row.dropTargetFolderID == target.folderID
@@ -1199,7 +1197,7 @@ struct SidebarView: View {
         let copies = dragSession.copies
         let point = dragSession.treePoint ?? location
         guard !store.isBusy,
-              sidebarNodeFrames[id] != nil,
+              displayedVisibleNodes.contains(where: { $0.id == id }),
               let dragged = dragSession.item,
               let target = moveDropTarget(forRow: id, at: point, copies: copies)
         else {
@@ -1241,9 +1239,6 @@ struct SidebarView: View {
         dragCopies = false
         setMoveTarget(nil)
         dragSession.clearSpringOpenedFolders()
-        if pendingLanding == nil, landing == nil, externalDropRowID == nil {
-            sidebarNodeFrames = [:]
-        }
     }
 
     /// Spring-opened folders close again, except those the drop landed in.
@@ -1284,9 +1279,6 @@ struct SidebarView: View {
         DispatchQueue.main.asyncAfter(deadline: .now() + SidebarLanding.duration + 0.1) {
             if landing?.serial == serial {
                 landing = nil
-                if draggedSidebarNodeID == nil, externalDropRowID == nil {
-                    sidebarNodeFrames = [:]
-                }
             }
         }
     }
@@ -1306,8 +1298,8 @@ struct SidebarView: View {
                     .transition(.opacity)
             }
             if let landing,
-               let row = nodes.first(where: { $0.dropTargetFolderID == landing.itemID || $0.id == landing.itemID }),
-               let frame = sidebarNodeFrames[row.id] {
+               let index = nodes.firstIndex(where: { $0.dropTargetFolderID == landing.itemID || $0.id == landing.itemID }) {
+                let frame = rowLayout.frame(at: index).offsetBy(dx: -rowLayout.gutter, dy: -rowLayout.top)
                 RoundedRectangle(cornerRadius: radius)
                     .fill(theme.accentSoftFillColor)
                     .frame(width: frame.width, height: frame.height)
@@ -1322,27 +1314,24 @@ struct SidebarView: View {
     /// The region `target` covers, in the rows' coordinates (the background's own origin is the
     /// list's, inside its inset).
     private func dropRegionFrame(for target: SidebarMoveDropTarget, nodes: [VisibleSidebarNode]) -> CGRect? {
-        let gutter = scaled(MonknotMetrics.listGutterBase)
-        let top = scaled(MonknotMetrics.listTopInsetBase)
+        let layout = rowLayout
         func local(_ frame: CGRect) -> CGRect {
-            frame.offsetBy(dx: -gutter, dy: -top)
+            frame.offsetBy(dx: -layout.gutter, dy: -layout.top)
         }
+        guard !nodes.isEmpty else { return nil }
         switch target {
         case .root:
-            let frames = nodes.compactMap { sidebarNodeFrames[$0.id] }
-            guard let first = frames.first else { return nil }
-            let union = frames.reduce(first) { $0.union($1) }
+            let rows = layout.frame(at: 0).union(layout.frame(at: nodes.count - 1))
             // The root is the whole tree, its empty space below the rows included.
-            let bottom = max(union.maxY, sidebarTreeSize.height - top)
-            return local(CGRect(x: union.minX, y: union.minY, width: union.width, height: bottom - union.minY))
+            let bottom = max(rows.maxY, sidebarTreeSize.height - layout.top)
+            return local(CGRect(x: rows.minX, y: rows.minY, width: rows.width, height: bottom - rows.minY))
         case .folder(let url):
             let folderPath = url.standardizedFileURL.path
-            let rows = nodes.filter { row in
+            func isInside(_ row: VisibleSidebarNode) -> Bool {
                 row.dropTargetFolderID == folderPath || row.node.url.standardizedFileURL.path.hasPrefix(folderPath + "/")
             }
-            let frames = rows.compactMap { sidebarNodeFrames[$0.id] }
-            guard let first = frames.first else { return nil }
-            return local(frames.reduce(first) { $0.union($1) })
+            guard let first = nodes.firstIndex(where: isInside), let last = nodes.lastIndex(where: isInside) else { return nil }
+            return local(layout.frame(at: first).union(layout.frame(at: last)))
         }
     }
 
@@ -1353,7 +1342,7 @@ struct SidebarView: View {
             draggedItemURLs: dragSession.item?.urls ?? [],
             location: location,
             rows: displayedVisibleNodes,
-            rowFrames: sidebarNodeFrames,
+            rowLayout: rowLayout,
             treeSize: sidebarTreeSize,
             workspaceURL: workspaceURL,
             copies: copies ?? dragCopies
@@ -1592,7 +1581,7 @@ enum SidebarMoveDropTarget: Hashable {
         draggedItemURLs: [URL] = [],
         location: CGPoint,
         rows: [VisibleSidebarNode],
-        rowFrames: [String: CGRect],
+        rowLayout: SidebarRowLayout,
         treeSize: CGSize,
         workspaceURL: URL,
         copies: Bool = false
@@ -1601,11 +1590,11 @@ enum SidebarMoveDropTarget: Hashable {
         let itemPaths = Set([draggedRow.dropTargetNode.url.standardizedFileURL.path] + draggedItemURLs.map(\.standardizedFileURL.path))
 
         let destinationURL: URL
-        if let row = rows.first(where: { rowFrames[$0.id]?.contains(location) == true }) {
+        if let row = rowLayout.index(at: location, count: rows.count).map({ rows[$0] }) {
             guard row.id != draggedRowID, !itemPaths.contains(row.dropTargetNode.url.standardizedFileURL.path) else { return nil }
             destinationURL = row.destinationURL
         } else {
-            let rowsBottom = rowFrames.values.map(\.maxY).max() ?? 0
+            let rowsBottom = rows.isEmpty ? 0 : rowLayout.frame(at: rows.count - 1).maxY
             let isEmptyTreeSpace = location.y > rowsBottom
                 && location.y <= max(treeSize.height, rowsBottom + 8)
                 && location.x >= 0
@@ -1628,22 +1617,76 @@ private enum SidebarMoveCoordinateSpace {
     static let name = "Monknot.SidebarMoveCoordinateSpace"
 }
 
-private struct SidebarNodeFramePreferenceKey: PreferenceKey {
-    static let defaultValue: [String: CGRect] = [:]
+/// Where the tree's rows lie in its scroll view. Every row has one height, so a row's place needs no
+/// measuring, and only the rows in view have to exist.
+struct SidebarRowLayout: Equatable {
+    var top: CGFloat
+    var gutter: CGFloat
+    var rowHeight: CGFloat
+    var gap: CGFloat
+    var treeWidth: CGFloat
 
-    static func reduce(value: inout [String: CGRect], nextValue: () -> [String: CGRect]) {
-        value.merge(nextValue(), uniquingKeysWith: { _, newValue in newValue })
+    var pitch: CGFloat { rowHeight + gap }
+
+    func frame(at index: Int) -> CGRect {
+        CGRect(x: gutter, y: top + CGFloat(index) * pitch, width: max(0, treeWidth - 2 * gutter), height: rowHeight)
+    }
+
+    func index(at point: CGPoint, count: Int) -> Int? {
+        guard pitch > 0, point.y >= top else { return nil }
+        let index = Int((point.y - top) / pitch)
+        return index < count && frame(at: index).contains(point) ? index : nil
     }
 }
 
-private struct SidebarNodeFrameReader: View {
-    let id: String
+/// The rows the tree builds: those in view and a few beyond, moved on in steps of a few rows. SwiftUI
+/// builds every row of a lazy stack inside an AppKit scroll view, about a millisecond each, which held
+/// the window for seconds on a folder of thousands of files.
+@MainActor
+final class SidebarTreeViewport: ObservableObject {
+    @Published private(set) var rows = 0..<48
+    private static let step = 4
+    private static let beyond = 8
+
+    func show(_ visible: CGRect, layout: SidebarRowLayout) {
+        guard layout.pitch > 0, visible.height > 0 else { return }
+        let first = Int((visible.minY - layout.top) / layout.pitch) - Self.beyond
+        let last = Int((visible.maxY - layout.top) / layout.pitch) + Self.beyond
+        let next = max(0, first / Self.step * Self.step)..<max(Self.step, (last / Self.step + 1) * Self.step)
+        if next != rows { rows = next }
+    }
+
+    /// `rows` within a list of `count`, with `keptIndex` among them.
+    func rows(of count: Int, keeping keptIndex: Int?) -> Range<Int> {
+        var lower = min(rows.lowerBound, max(0, count - rows.count))
+        var upper = min(rows.upperBound, count)
+        if let keptIndex, keptIndex < count {
+            lower = min(lower, keptIndex)
+            upper = max(upper, keptIndex + 1)
+        }
+        return lower..<max(lower, upper)
+    }
+}
+
+/// The tree's rows in view, with the room of the others above and below them.
+private struct SidebarTreeRows<Row: View>: View {
+    @ObservedObject var viewport: SidebarTreeViewport
+    let nodes: [VisibleSidebarNode]
+    let layout: SidebarRowLayout
+    let keptIndex: Int?
+    @ViewBuilder let row: (Int, VisibleSidebarNode) -> Row
 
     var body: some View {
-        GeometryReader { proxy in
-            Color.clear.preference(key: SidebarNodeFramePreferenceKey.self, value: [
-                id: proxy.frame(in: .named(SidebarMoveCoordinateSpace.name))
-            ])
+        let rows = viewport.rows(of: nodes.count, keeping: keptIndex)
+        VStack(alignment: .leading, spacing: 0) {
+            Color.clear
+                .frame(height: CGFloat(rows.lowerBound) * layout.pitch)
+            ForEach(rows.map { (index: $0, node: nodes[$0]) }, id: \.node.id) { item in
+                row(item.index, item.node)
+                    .padding(.bottom, layout.gap)
+            }
+            Color.clear
+                .frame(height: CGFloat(nodes.count - rows.upperBound) * layout.pitch)
         }
     }
 }
@@ -2215,7 +2258,6 @@ extension SidebarNodeRow: Equatable {
             lhs.saveState == rhs.saveState &&
             lhs.gitStatus == rhs.gitStatus &&
             lhs.isExpanded == rhs.isExpanded &&
-            lhs.tracksMoveFrame == rhs.tracksMoveFrame &&
             lhs.isBusy == rhs.isBusy &&
             lhs.isMoveSource == rhs.isMoveSource &&
             lhs.zoomScale == rhs.zoomScale &&
@@ -2232,7 +2274,6 @@ private struct SidebarNodeRow: View {
     let saveState: DocumentSaveState
     let gitStatus: WorkspaceGitFileStatus?
     let isExpanded: Bool
-    let tracksMoveFrame: Bool
     let isBusy: Bool
     /// Being dragged to move: the row stays where it is at 35 % until the move lands.
     let isMoveSource: Bool
@@ -2311,8 +2352,7 @@ private struct SidebarNodeRow: View {
         }
     }
 
-    /// The row's button with what folder and file rows share: the move drag, its frame while a move
-    /// is tracked, and file drops.
+    /// The row's button with what folder and file rows share: the move drag and file drops.
     private func rowButton<Trailing: View>(
         leading: MonknotListRowGlyph,
         title: String,
@@ -2339,11 +2379,6 @@ private struct SidebarNodeRow: View {
             joinsSelectionAbove: joinsSelectionAbove,
             joinsSelectionBelow: joinsSelectionBelow
         ))
-        .background {
-            if tracksMoveFrame {
-                SidebarNodeFrameReader(id: node.id)
-            }
-        }
         .monknotStateOpacity(isMoveSource ? 0.35 : 1)
         .highPriorityGesture(sidebarMoveGesture)
         .onDrop(of: [.fileURL], delegate: fileDropDelegate)
@@ -2534,22 +2569,29 @@ private struct SidebarFileDropDelegate: DropDelegate {
 private struct SidebarScrollContainer<Content: View>: FillingViewRepresentable {
     let thumbColor: NSColor
     let edgeFade: MonknotChromeScrollView.EdgeFade
+    /// The workspace whose tree this is: the list comes back to its place after Find in Workspace.
+    let workspacePath: String?
     let revealedRow: SidebarRevealedRow?
     let keyDown: (NSEvent) -> Bool
     let canPaste: () -> Bool
     /// A plain click below the rows.
     let selectNothing: () -> Void
     let mouse: SidebarTreeMouse
+    let viewport: SidebarTreeViewport
+    let rowLayout: SidebarRowLayout
     let content: Content
 
     init(
         theme: AppTheme,
         zoomScale: Double,
+        workspacePath: String?,
         revealedRow: SidebarRevealedRow?,
         keyDown: @escaping (NSEvent) -> Bool,
         canPaste: @escaping () -> Bool,
         selectNothing: @escaping () -> Void,
         mouse: SidebarTreeMouse,
+        viewport: SidebarTreeViewport,
+        rowLayout: SidebarRowLayout,
         @ViewBuilder content: () -> Content
     ) {
         self.thumbColor = MonknotScrollbarStyle.thumbColor(for: theme)
@@ -2557,11 +2599,14 @@ private struct SidebarScrollContainer<Content: View>: FillingViewRepresentable {
             surface: NSColor(theme.chromeSurfaceColor),
             length: MonknotMetrics.scale(MonknotMetrics.scrollEdgeFadeBase, theme: theme, zoomScale: zoomScale)
         )
+        self.workspacePath = workspacePath
         self.revealedRow = revealedRow
         self.keyDown = keyDown
         self.canPaste = canPaste
         self.selectNothing = selectNothing
         self.mouse = mouse
+        self.viewport = viewport
+        self.rowLayout = rowLayout
         self.content = content()
     }
 
@@ -2573,6 +2618,7 @@ private struct SidebarScrollContainer<Content: View>: FillingViewRepresentable {
         let scrollView = SidebarNativeScrollView<Content>()
         scrollView.thumbColor = thumbColor
         scrollView.edgeFade = edgeFade
+        scrollView.showRows = { [viewport, rowLayout] in viewport.show($0, layout: rowLayout) }
         let hostingView = SidebarHostingView(rootView: content)
         hostingView.translatesAutoresizingMaskIntoConstraints = false
         hostingView.setContentHuggingPriority(.required, for: .vertical)
@@ -2590,8 +2636,23 @@ private struct SidebarScrollContainer<Content: View>: FillingViewRepresentable {
         ])
 
         context.coordinator.hostingView = hostingView
-        mouse.treeView = hostingView
+        context.coordinator.mouse = mouse
+        context.coordinator.workspacePath = workspacePath
+        if let place = mouse.lastPlace, place.workspacePath == workspacePath {
+            DispatchQueue.main.async { [weak scrollView, weak hostingView] in
+                guard let scrollView, let hostingView else { return }
+                hostingView.layoutSubtreeIfNeeded()
+                scrollView.contentView.scroll(to: scrollView.contentView.constrainBoundsRect(
+                    NSRect(origin: NSPoint(x: 0, y: place.offset), size: scrollView.contentView.bounds.size)
+                ).origin)
+                scrollView.reflectScrolledClipView(scrollView.contentView)
+            }
+        }
         return scrollView
+    }
+
+    static func dismantleNSView(_ scrollView: SidebarNativeScrollView<Content>, coordinator: Coordinator) {
+        coordinator.mouse?.lastPlace = (coordinator.workspacePath, scrollView.contentView.bounds.minY)
     }
 
     func updateNSView(_ scrollView: SidebarNativeScrollView<Content>, context: Context) {
@@ -2601,8 +2662,10 @@ private struct SidebarScrollContainer<Content: View>: FillingViewRepresentable {
         hostingView.canPaste = canPaste
         hostingView.mouse = mouse
         mouse.treeView = hostingView
+        context.coordinator.workspacePath = workspacePath
         scrollView.thumbColor = thumbColor
         scrollView.edgeFade = edgeFade
+        scrollView.showRows = { [viewport, rowLayout] in viewport.show($0, layout: rowLayout) }
         (scrollView.contentView as? SidebarClipView)?.selectNothing = selectNothing
 
         // A new selection scrolls into view once, after the rows that show it are laid out.
@@ -2612,19 +2675,24 @@ private struct SidebarScrollContainer<Content: View>: FillingViewRepresentable {
             guard let hostingView else { return }
             // The hosting view is flipped, so the row's frame is measured from the top as laid out.
             hostingView.layoutSubtreeIfNeeded()
-            hostingView.scrollToVisible(revealedRow.frame)
+            // Clear of the fades at the list's ends.
+            hostingView.scrollToVisible(revealedRow.frame.insetBy(dx: 0, dy: -edgeFade.length))
         }
     }
 
     final class Coordinator {
         var hostingView: SidebarHostingView<Content>?
         var revealedRowID: String?
+        var mouse: SidebarTreeMouse?
+        var workspacePath: String?
     }
 }
 
 /// The modifier keys of the latest mouse event in the tree, so a row drag that ends reads the keys
 /// held as the mouse went up rather than whenever its handler runs.
 private final class SidebarTreeMouse {
+    /// Where the list was scrolled to when it last left the sidebar.
+    var lastPlace: (workspacePath: String?, offset: CGFloat)?
     var modifierFlags: NSEvent.ModifierFlags = []
     /// The tree's hosting view, in whose coordinates the rows lie.
     weak var treeView: NSView?
@@ -2816,6 +2884,13 @@ private final class SidebarClipView: NSClipView {
 
 private final class SidebarNativeScrollView<Content: View>: MonknotChromeScrollView {
     private let chromeScrollerBehavior = MonknotChromeScrollerBehavior()
+    /// Told the part of the tree in view whenever it changes.
+    var showRows: ((NSRect) -> Void)?
+
+    override func reflectScrolledClipView(_ clipView: NSClipView) {
+        super.reflectScrolledClipView(clipView)
+        showRows?(clipView.bounds)
+    }
 
     var thumbColor: NSColor {
         get { chromeScrollerBehavior.thumbColor }

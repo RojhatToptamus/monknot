@@ -11,6 +11,29 @@ import XCTest
 final class SidebarInteractionTests: WorkspaceStoreTestCase {
     // MARK: - Clipboard target classification
 
+    /// The tree builds the rows in view and a few beyond, however long the list, and keeps the row a
+    /// drag started on.
+    func testALongTreeBuildsOnlyTheRowsInView() {
+        let layout = SidebarRowLayout(top: 4, gutter: 10, rowHeight: 28, gap: 0, treeWidth: 240)
+        let viewport = SidebarTreeViewport()
+        for offset in stride(from: CGFloat(0), through: 5_000 * 28 - 600, by: 997) {
+            let visible = CGRect(x: 0, y: offset, width: 240, height: 600)
+            viewport.show(visible, layout: layout)
+            let rows = viewport.rows(of: 5_000, keeping: nil)
+            XCTAssertLessThan(rows.count, 60)
+            for index in rows.lowerBound...rows.upperBound where index < 5_000 && layout.frame(at: index).intersects(visible) {
+                XCTAssertTrue(rows.contains(index), "row \(index) at \(offset)")
+            }
+            XCTAssertTrue(rows.lowerBound == 0 || layout.frame(at: rows.lowerBound).maxY < visible.minY)
+            XCTAssertTrue(viewport.rows(of: 5_000, keeping: 3).contains(3))
+        }
+        // The list got shorter than where it was scrolled to: its last rows, never an empty list.
+        XCTAssertEqual(viewport.rows(of: 10, keeping: nil), 0..<10)
+        XCTAssertEqual(viewport.rows(of: 0, keeping: nil), 0..<0)
+        XCTAssertEqual(layout.index(at: CGPoint(x: 20, y: 4 + 28 * 3 + 1), count: 10), 3)
+        XCTAssertNil(layout.index(at: CGPoint(x: 20, y: 4 + 28 * 10 + 1), count: 10))
+    }
+
     func testNativeTextTargetClassification() {
         let window = makeWindow()
         let textView = NSTextView(frame: NSRect(x: 0, y: 0, width: 100, height: 100))
@@ -90,18 +113,15 @@ final class SidebarInteractionTests: WorkspaceStoreTestCase {
         )
         XCTAssertEqual(rows.map(\.displayName), ["A/B", "deep.md", "other.md", "C", "c.md", "top.md"])
 
-        var frames: [String: CGRect] = [:]
-        for (index, row) in rows.enumerated() {
-            frames[row.id] = CGRect(x: 6, y: 6 + CGFloat(index) * 32, width: 200, height: 30)
-        }
+        let layout = SidebarRowLayout(top: 6, gutter: 6, rowHeight: 30, gap: 2, treeWidth: 212)
         func target(_ dragged: String, onto rowName: String) -> SidebarMoveDropTarget? {
             let draggedRow = rows.first { $0.displayName == dragged }!
-            let frame = frames[rows.first { $0.displayName == rowName }!.id]!
+            let frame = layout.frame(at: rows.firstIndex { $0.displayName == rowName }!)
             return SidebarMoveDropTarget.resolve(
                 draggedRowID: draggedRow.id,
                 location: CGPoint(x: frame.midX, y: frame.midY),
                 rows: rows,
-                rowFrames: frames,
+                rowLayout: layout,
                 treeSize: CGSize(width: 212, height: 400),
                 workspaceURL: root
             )
@@ -111,7 +131,7 @@ final class SidebarInteractionTests: WorkspaceStoreTestCase {
                 draggedRowID: rows.first { $0.displayName == dragged }!.id,
                 location: CGPoint(x: 100, y: y),
                 rows: rows,
-                rowFrames: frames,
+                rowLayout: layout,
                 treeSize: CGSize(width: 212, height: 400),
                 workspaceURL: root
             )

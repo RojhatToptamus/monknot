@@ -395,16 +395,14 @@ final class SidebarMultipleSelectionTests: FileOperationsTestCase {
             node("top.md", .file),
         ]
         let rows = SidebarTreePresentation.visibleNodes(from: tree, expandedFolderIDs: ["/w/A", "/w/B"])
-        let frames = Dictionary(uniqueKeysWithValues: rows.enumerated().map { index, row in
-            (row.id, CGRect(x: 0, y: CGFloat(index) * 28, width: 200, height: 28))
-        })
+        let layout = SidebarRowLayout(top: 0, gutter: 0, rowHeight: 28, gap: 0, treeWidth: 200)
         func target(over rowIndex: Int, dragging urls: [String], copies: Bool = false) -> SidebarMoveDropTarget? {
             SidebarMoveDropTarget.resolve(
                 draggedRowID: "/w/top.md",
                 draggedItemURLs: urls.map { URL(fileURLWithPath: $0) },
                 location: CGPoint(x: 10, y: CGFloat(rowIndex) * 28 + 14),
                 rows: rows,
-                rowFrames: frames,
+                rowLayout: layout,
                 treeSize: CGSize(width: 200, height: 400),
                 workspaceURL: root,
                 copies: copies
