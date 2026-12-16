@@ -9,17 +9,7 @@ import XCTest
 /// table, the code language, the link card, the block menu's submenu under the keyboard and the
 /// pointer, and every open surface following the column when it moves.
 @MainActor
-final class MarkdownEditorMenuTests: WorkspaceStoreTestCase {
-    private var hostWindows: [NSWindow] = []
-
-    override func tearDown() async throws {
-        for window in hostWindows {
-            window.contentView = nil
-            window.close()
-        }
-        hostWindows.removeAll()
-        try await super.tearDown()
-    }
+final class MarkdownEditorMenuTests: PreviewPageTestCase {
 
     // MARK: - One menu at a time
 
@@ -320,296 +310,76 @@ final class MarkdownEditorMenuTests: WorkspaceStoreTestCase {
         return text[range.upperBound...].split(separator: "\n").map(String.init).filter { $0.hasPrefix("|") }
     }
 
-    private func makeFixture(markdown: String, timeout: TimeInterval = 10) async throws -> Fixture {
-        let root = try makeWorkspaceStoreTemporaryDirectory(prefix: "MonknotEditorMenus")
-        let file = root.appendingPathComponent("Note.md")
-        try markdown.write(to: file, atomically: true, encoding: .utf8)
-        let store = makeWorkspaceStore()
-        store.openWorkspace(root, selecting: file)
-        let loaded = await waitUntil(timeout: timeout) {
-            !store.isBusy && store.selectedDocument?.displayName == "Note.md" && !store.isDocumentLoading
-        }
-        XCTAssertTrue(loaded, "Workspace did not load")
-        store.testing_stopFileWatcher()
-
-        let harness = MenuTestHarnessModel(store: store)
-        let window = KeyTestWindow(
-            contentRect: NSRect(x: 0, y: 0, width: 800, height: 700),
-            styleMask: [.titled, .closable, .resizable],
-            backing: .buffered,
-            defer: false
-        )
-        window.isReleasedWhenClosed = false
-        // An animated order-front or close parks a GCD worker for good while the screen is locked.
-        window.animationBehavior = .none
-        window.appearance = NSAppearance(named: .aqua)
-        let host = NSHostingView(rootView: MenuTestHarness(model: harness).frame(width: 800, height: 700))
-        host.frame = NSRect(x: 0, y: 0, width: 800, height: 700)
-        window.contentView = host
-        window.makeKeyAndOrderFront(nil)
-        hostWindows.append(window)
-        let fixture = Fixture(store: store, harness: harness, window: window, host: host, test: self)
-        try await fixture.waitForEditor(timeout: timeout)
-        return fixture
-    }
-
-    @MainActor
-    fileprivate final class Fixture {
-        let store: WorkspaceStore
-        let harness: MenuTestHarnessModel
-        let window: NSWindow
-        let host: NSView
-        unowned let test: MarkdownEditorMenuTests
-        private(set) var webView: WKWebView!
-
-        init(store: WorkspaceStore, harness: MenuTestHarnessModel, window: NSWindow, host: NSView, test: MarkdownEditorMenuTests) {
-            self.store = store
-            self.harness = harness
-            self.window = window
-            self.host = host
-            self.test = test
-        }
-
-        func waitForEditor(timeout: TimeInterval) async throws {
-            let ready = await test.waitUntil(timeout: timeout) {
-                guard let webView = Self.descendants(of: WKWebView.self, in: self.host).first else { return false }
-                let active = (try? await webView.evaluateJavaScript("Boolean(window.MonknotEditor && window.MonknotEditor.isActive() && window.MonknotEditor.source() !== null)")) as? Bool
-                guard active == true else { return false }
-                self.webView = webView
-                return true
-            }
-            XCTAssertTrue(ready, "The editor did not become active")
-            _ = try XCTUnwrap(webView)
-        }
-
-        private static func descendants<T: NSView>(of type: T.Type, in view: NSView) -> [T] {
-            var result: [T] = []
-            if let match = view as? T { result.append(match) }
-            for subview in view.subviews { result += descendants(of: type, in: subview) }
-            return result
-        }
-
-        @discardableResult
-        func evaluate(_ script: String) async throws -> Any? {
-            try await webView.evaluateJavaScript(script)
-        }
-
-        func setSelection(_ anchor: Int, _ head: Int? = nil) async throws {
-            window.makeFirstResponder(webView)
-            let ok = try await evaluate("window.MonknotEditor.setSelection(\(anchor), \(head ?? anchor))") as? Bool
-            XCTAssertEqual(ok, true)
-            try await Task.sleep(nanoseconds: 80_000_000)
-        }
-
-        /// The open menus' names, in the page's order.
-        func openMenus() async -> [String] {
-            ((try? await evaluate("[...document.querySelectorAll('.mk-menu.mk-visible')].map(m => m.getAttribute('aria-label'))")) as? [String]) ?? []
-        }
-
-        func isVisible(_ selector: String) async -> Bool {
-            ((try? await evaluate("Boolean(document.querySelector(\(Self.literal(selector))))")) as? Bool) == true
-        }
-
-        func highlightedRow(in menu: String) async -> String? {
-            (try? await evaluate("document.querySelector('.mk-menu.mk-visible[aria-label=\(Self.literal(menu))] .mk-menu-row.mk-selected .mk-row-label')?.textContent ?? null")) as? String
-        }
-
-        func clickMenuRow(_ label: String) async throws {
-            let found = try await evaluate("""
-            (() => {
-              const row = [...document.querySelectorAll('.mk-menu.mk-visible .mk-menu-row')].find(r => r.querySelector('.mk-row-label').textContent === \(Self.literal(label)));
-              if (!row) return false;
-              row.click();
-              return true;
-            })()
-            """) as? Bool
-            XCTAssertEqual(found, true, "A visible menu has the row \(label)")
-        }
-
-        func moveOverMenuRow(_ label: String) async throws {
-            _ = try await evaluate("""
-            [...document.querySelectorAll('.mk-menu.mk-visible .mk-menu-row')].find(r => r.querySelector('.mk-row-label').textContent === \(Self.literal(label)))
-              .dispatchEvent(new MouseEvent('mousemove', { bubbles: true })); true
-            """)
-        }
-
-        func clickTableBarMenu(_ label: String) async throws {
-            _ = await test.waitUntil { await self.isVisible(".mk-table-bar.mk-visible") }
-            let found = try await evaluate("""
-            (() => {
-              const button = [...document.querySelectorAll('.mk-table-bar .mk-tool-menu')].find(b => b.textContent.trim() === \(Self.literal(label)));
-              if (!button) return false;
-              button.click();
-              return true;
-            })()
-            """) as? Bool
-            XCTAssertEqual(found, true, "The table bar has \(label)")
-        }
-
-        /// Moves the pointer over the block holding `text` until its handles show.
-        func hoverBlock(containing text: String) async throws {
-            _ = try await evaluate("""
-            (() => {
-              const block = [...document.querySelectorAll('#content > *')].find(e => e.textContent.trim() === \(Self.literal(text)));
-              const box = block.getBoundingClientRect();
-              document.dispatchEvent(new MouseEvent('mousemove', { bubbles: true, clientX: box.left + 10, clientY: box.top + box.height / 2 }));
-              return true;
-            })()
-            """)
-            let shown = await test.waitUntil { await self.isVisible(".mk-handles.mk-visible") }
-            XCTAssertTrue(shown, "Hovering \(text) shows its handles")
-        }
-
-        func clickGrip() async throws {
-            _ = try await evaluate("""
-            (() => {
-              const grip = document.querySelector('.mk-handle-drag');
-              const box = grip.getBoundingClientRect();
-              grip.dispatchEvent(new MouseEvent('mousedown', { bubbles: true, cancelable: true, clientX: box.left + 4, clientY: box.top + 4, button: 0 }));
-              document.dispatchEvent(new MouseEvent('mouseup', { bubbles: true, cancelable: true, clientX: box.left + 4, clientY: box.top + 4, button: 0 }));
-              return true;
-            })()
-            """)
-        }
-
-        /// Shifts the column sideways, as a pane opening beside it would, and checks the surface
-        /// moves with it.
-        func assertFollowsTheColumn(_ selector: String, _ name: String) async throws {
-            let shift = 90.0
-            let start = try await evaluate("parseFloat(document.querySelector(\(Self.literal(selector))).style.left)") as? Double
-            _ = try await evaluate("document.getElementById('content').style.transform = 'translateX(\(shift)px)'; window.dispatchEvent(new Event('resize')); true")
-            var now: Double?
-            let followed = await test.waitUntil {
-                now = (try? await self.evaluate("parseFloat(document.querySelector(\(Self.literal(selector))).style.left)")) as? Double
-                guard let start, let now else { return false }
-                return abs(now - start - shift) <= 1
-            }
-            XCTAssertTrue(followed, "\(name) follows the column: \(String(describing: start)) → \(String(describing: now))")
-            _ = try await evaluate("document.getElementById('content').style.transform = ''; window.dispatchEvent(new Event('resize')); true")
-            _ = await test.waitUntil {
-                let back = (try? await self.evaluate("parseFloat(document.querySelector(\(Self.literal(selector))).style.left)")) as? Double
-                return back == start
-            }
-        }
-
-        enum Key {
-            case `return`
-            case backspace
-            case escape
-            case down
-            case right
-            case character(String)
-
-            var characters: String {
-                switch self {
-                case .return: return "\r"
-                case .backspace: return "\u{7F}"
-                case .escape: return "\u{1B}"
-                case .down: return String(UnicodeScalar(NSDownArrowFunctionKey)!)
-                case .right: return String(UnicodeScalar(NSRightArrowFunctionKey)!)
-                case .character(let value): return value
-                }
-            }
-
-            var keyCode: UInt16 {
-                switch self {
-                case .return: return 36
-                case .backspace: return 51
-                case .escape: return 53
-                case .down: return 125
-                case .right: return 124
-                case .character(let value): return ["k": 40, "/": 44][value] ?? 0
-                }
-            }
-        }
-
-        /// Types through AppKit's key handling, as a keyboard would.
-        func type(_ text: String) {
-            for character in text {
-                send(characters: String(character), keyCode: 0)
-            }
-        }
-
-        func press(_ key: Key, modifiers: NSEvent.ModifierFlags = []) {
-            send(characters: key.characters, keyCode: key.keyCode, modifiers: modifiers)
-        }
-
-        private func send(characters: String, keyCode: UInt16, modifiers: NSEvent.ModifierFlags = []) {
-            PageKeyboard(window: window, webView: { self.webView }, settle: 0.05)
-                .send(characters: characters, keyCode: keyCode, modifiers: modifiers)
-        }
-
-        private static func literal(_ text: String) -> String {
-            String(data: try! JSONSerialization.data(withJSONObject: text, options: .fragmentsAllowed), encoding: .utf8)!
-        }
+    private func makeFixture(markdown: String) async throws -> PreviewPage {
+        let page = PreviewPage(EditorPaneModel(store: try await openNote(markdown)))
+        try await show(page)
+        return page
     }
 }
 
-@MainActor
-private final class MenuTestHarnessModel: ObservableObject {
-    let store: WorkspaceStore
-    @Published var editorMode = EditorMode.preview
-    /// The links the page asked the app to open.
-    var linkRequests: [MarkdownPreviewLinkRequest] = []
-
-    init(store: WorkspaceStore) {
-        self.store = store
+private extension PreviewPage {
+    /// The open menus' names, in the page's order.
+    func openMenus() async -> [String] {
+        ((try? await evaluate("[...document.querySelectorAll('.mk-menu.mk-visible')].map(m => m.getAttribute('aria-label'))")) as? [String]) ?? []
     }
-}
 
-/// The editor pane as `ContentView` mounts it, in Preview with no split.
-private struct MenuTestHarness: View {
-    @ObservedObject var model: MenuTestHarnessModel
-    @State private var isSplitViewEnabled = false
-    @State private var sourceLocation: MarkdownSourceLocation?
-    @State private var previewLocation: MarkdownSourceLocation?
-    @State private var pdfSearchTarget: WorkspaceSearchPDFTarget?
-    @State private var documentSearch = DocumentSearchState()
-    @StateObject private var pdfViewportCaptureBridge = PDFViewportCaptureBridge()
+    func isVisible(_ selector: String) async -> Bool {
+        ((try? await evaluate("Boolean(document.querySelector(\(Self.literal(selector))))")) as? Bool) == true
+    }
 
-    var body: some View {
-        EditorPaneView(
-            store: model.store,
-            editorMode: $model.editorMode,
-            isSplitViewEnabled: $isSplitViewEnabled,
-            theme: .defaultLight,
-            zoomScale: 1,
-            codeFontSize: 13,
-            contentWidthPercent: 88,
-            showsDocumentOutline: false,
-            usePointerCursors: false,
-            fontSmoothing: true,
-            activeViewportState: nil,
-            pdfViewportCaptureBridge: pdfViewportCaptureBridge,
-            updateViewportState: { _, _ in },
-            pdfUndoCommandSerial: 0,
-            pdfRedoCommandSerial: 0,
-            updatePDFAnnotationUndoState: { _, _ in },
-            sourceLocation: $sourceLocation,
-            previewLocation: $previewLocation,
-            pdfSearchTarget: $pdfSearchTarget,
-            pdfPageNavigationRequest: nil,
-            pdfNavigatorToggleCommandSerial: 0,
-            documentSearch: $documentSearch,
-            searchOptions: MonknotSearchOptions(),
-            newMarkdown: {},
-            bootstrapStarterWorkspace: {},
-            openFolder: {},
-            saveDocument: {},
-            outlineItems: [],
-            textStatistics: nil,
-            selectOutlineItem: { _ in },
-            onPreviewSourceJump: { _ in },
-            copyPDFLinkedExcerpt: { _ in },
-            updatePDFSelectionSnapshot: { _ in },
-            consumePDFPageNavigationRequest: { _ in },
-            onMarkdownSelectionChange: { _ in },
-            onMarkdownLinkRequest: { _ in },
-            onInspectLinks: nil,
-            onMarkdownImagePasteRequest: { _ in },
-            onMarkdownFileDropRequest: { _ in },
-            onMarkdownPreviewLinkRequest: { [model] request in model.linkRequests.append(request) },
-            onMarkdownTaskRequest: { _ in }
-        )
+    func highlightedRow(in menu: String) async -> String? {
+        (try? await evaluate("document.querySelector('.mk-menu.mk-visible[aria-label=\(Self.literal(menu))] .mk-menu-row.mk-selected .mk-row-label')?.textContent ?? null")) as? String
+    }
+
+    func clickMenuRow(_ label: String) async throws {
+        let found = try await evaluate("""
+        (() => {
+          const row = [...document.querySelectorAll('.mk-menu.mk-visible .mk-menu-row')].find(r => r.querySelector('.mk-row-label').textContent === \(Self.literal(label)));
+          if (!row) return false;
+          row.click();
+          return true;
+        })()
+        """) as? Bool
+        XCTAssertEqual(found, true, "A visible menu has the row \(label)")
+    }
+
+    func moveOverMenuRow(_ label: String) async throws {
+        _ = try await evaluate("""
+        [...document.querySelectorAll('.mk-menu.mk-visible .mk-menu-row')].find(r => r.querySelector('.mk-row-label').textContent === \(Self.literal(label)))
+          .dispatchEvent(new MouseEvent('mousemove', { bubbles: true })); true
+        """)
+    }
+
+    func clickTableBarMenu(_ label: String) async throws {
+        _ = await waitUntil { await self.isVisible(".mk-table-bar.mk-visible") }
+        let found = try await evaluate("""
+        (() => {
+          const button = [...document.querySelectorAll('.mk-table-bar .mk-tool-menu')].find(b => b.textContent.trim() === \(Self.literal(label)));
+          if (!button) return false;
+          button.click();
+          return true;
+        })()
+        """) as? Bool
+        XCTAssertEqual(found, true, "The table bar has \(label)")
+    }
+
+    /// Shifts the column sideways, as a pane opening beside it would, and checks the surface
+    /// moves with it.
+    func assertFollowsTheColumn(_ selector: String, _ name: String) async throws {
+        let shift = 90.0
+        let start = try await evaluate("parseFloat(document.querySelector(\(Self.literal(selector))).style.left)") as? Double
+        _ = try await evaluate("document.getElementById('content').style.transform = 'translateX(\(shift)px)'; window.dispatchEvent(new Event('resize')); true")
+        var now: Double?
+        let followed = await waitUntil {
+            now = (try? await self.evaluate("parseFloat(document.querySelector(\(Self.literal(selector))).style.left)")) as? Double
+            guard let start, let now else { return false }
+            return abs(now - start - shift) <= 1
+        }
+        XCTAssertTrue(followed, "\(name) follows the column: \(String(describing: start)) → \(String(describing: now))")
+        _ = try await evaluate("document.getElementById('content').style.transform = ''; window.dispatchEvent(new Event('resize')); true")
+        _ = await waitUntil {
+            let back = (try? await self.evaluate("parseFloat(document.querySelector(\(Self.literal(selector))).style.left)")) as? Double
+            return back == start
+        }
     }
 }

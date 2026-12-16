@@ -10,16 +10,10 @@ import XCTest
 /// check what reaches the store: a fix is one source patch and one undo step, nothing is inserted
 /// that the page did not show, and nothing runs inside code or links.
 @MainActor
-final class MarkdownPreviewFlowTests: WorkspaceStoreTestCase {
-    private var hostWindows: [NSWindow] = []
+final class MarkdownPreviewFlowTests: PreviewPageTestCase {
     private var defaultsSuites: [String] = []
 
     override func tearDown() async throws {
-        for window in hostWindows {
-            window.contentView = nil
-            window.close()
-        }
-        hostWindows.removeAll()
         for suite in defaultsSuites {
             UserDefaults().removePersistentDomain(forName: suite)
         }
@@ -1153,26 +1147,11 @@ final class MarkdownPreviewFlowTests: WorkspaceStoreTestCase {
         realWritingAssistance: Bool = false
     ) async throws -> PreviewFlowFixture {
         let checker = suppliedChecker ?? PreviewFlowChecker { _ in [] }
-        let root = try makeWorkspaceStoreTemporaryDirectory(prefix: "MonknotPreviewFlow")
-        let file = root.appendingPathComponent("Note.md")
-        try markdown.write(to: file, atomically: true, encoding: .utf8)
-        for note in notes {
-            let url = root.appendingPathComponent(note)
-            try "# \(url.deletingPathExtension().lastPathComponent)\n".write(to: url, atomically: true, encoding: .utf8)
-        }
-        let store = makeWorkspaceStore()
-        store.openWorkspace(root, selecting: file)
-        let loaded = await waitUntil(timeout: 10) {
-            !store.isBusy && store.selectedDocument?.displayName == "Note.md" && !store.isDocumentLoading
-                && store.markdownDocuments.count == notes.count + 1
-        }
-        XCTAssertTrue(loaded, "Workspace did not load")
-        store.testing_stopFileWatcher()
-
+        let store = try await openNote(markdown, notes: notes)
         let suite = "Monknot.PreviewFlowTests.\(UUID().uuidString)"
         defaultsSuites.append(suite)
         let defaults = try XCTUnwrap(UserDefaults(suiteName: suite))
-        PreviewFlowHarnessModel.write(options, to: defaults)
+        PreviewFlowFixture.write(options, to: defaults)
 
         var dependencies = MarkdownPreviewFlowDependencies()
         // The test's checker and models and no pauses, or Apple's real ones and the real pauses.
@@ -1194,25 +1173,8 @@ final class MarkdownPreviewFlowTests: WorkspaceStoreTestCase {
         dependencies.windowFocusValidator = { _ in true }
         dependencies.writingToolsAvailability = { writingToolsAvailable }
 
-        let harness = PreviewFlowHarnessModel(store: store, defaults: defaults, dependencies: dependencies)
-        let window = KeyTestWindow(
-            contentRect: NSRect(x: 0, y: 0, width: width, height: 700),
-            styleMask: [.titled, .closable, .resizable],
-            backing: .buffered,
-            defer: false
-        )
-        window.isReleasedWhenClosed = false
-        // AppKit animates a window's ordering on a GCD worker thread. With the screen locked the
-        // animation never ends, so every test window would hold a worker for good, and once the
-        // pool runs dry WebKit's page loads stall in later tests.
-        window.animationBehavior = .none
-        let host = NSHostingView(rootView: PreviewFlowHarness(model: harness).frame(width: width, height: 700))
-        host.frame = NSRect(x: 0, y: 0, width: width, height: 700)
-        window.contentView = host
-        window.makeKeyAndOrderFront(nil)
-        hostWindows.append(window)
-        let fixture = PreviewFlowFixture(store: store, harness: harness, window: window, host: host, test: self)
-        _ = try await fixture.waitForEditor()
+        let fixture = PreviewFlowFixture(store: store, defaults: defaults, dependencies: dependencies, width: width)
+        try await show(fixture)
         return fixture
     }
 }
@@ -1334,64 +1296,17 @@ final class PreviewFlowChecker {
     }
 }
 
+/// A Preview page whose writing assistance reads its settings from the test's own defaults and runs
+/// with the test's fakes.
 @MainActor
-final class PreviewFlowFixture {
-    let store: WorkspaceStore
-    let harness: PreviewFlowHarnessModel
-    let window: NSWindow
-    let host: NSView
-    unowned let test: MarkdownPreviewFlowTests
-    private(set) var webView: WKWebView!
+final class PreviewFlowFixture: PreviewPage {
+    private let defaults: UserDefaults
 
-    init(store: WorkspaceStore, harness: PreviewFlowHarnessModel, window: NSWindow, host: NSView, test: MarkdownPreviewFlowTests) {
-        self.store = store
-        self.harness = harness
-        self.window = window
-        self.host = host
-        self.test = test
-    }
-
-    func waitForEditor(timeout: TimeInterval = 10) async throws -> WKWebView {
-        let ready = await test.waitUntil(timeout: timeout) {
-            guard let webView = self.findWebView() else { return false }
-            let active = (try? await webView.evaluateJavaScript("Boolean(window.MonknotEditor && window.MonknotEditor.isActive() && window.MonknotEditor.source() !== null)")) as? Bool
-            if active == true {
-                self.webView = webView
-                return true
-            }
-            return false
+    init(store: WorkspaceStore, defaults: UserDefaults, dependencies: MarkdownPreviewFlowDependencies, width: CGFloat) {
+        self.defaults = defaults
+        super.init(EditorPaneModel(store: store), width: width) {
+            $0.preferenceDefaults(defaults).environment(\.markdownPreviewFlowDependencies, dependencies)
         }
-        XCTAssertTrue(ready, "The editor did not become active")
-        return try XCTUnwrap(webView)
-    }
-
-    func findWebView() -> WKWebView? {
-        descendants(of: WKWebView.self, in: host).first
-    }
-
-    func documentTextView() -> NSTextView? {
-        descendants(of: NSTextView.self, in: host).first { $0.identifier == .monknotDocumentFocusTarget }
-    }
-
-    private func descendants<T: NSView>(of type: T.Type, in view: NSView) -> [T] {
-        var result: [T] = []
-        if let match = view as? T { result.append(match) }
-        for subview in view.subviews { result += descendants(of: type, in: subview) }
-        return result
-    }
-
-    @discardableResult
-    func evaluate(_ script: String) async throws -> Any? {
-        try await webView.evaluateJavaScript(script)
-    }
-
-    func setSelection(_ anchor: Int, _ head: Int? = nil) async throws {
-        window.makeFirstResponder(webView)
-        let ok = try await evaluate("window.MonknotEditor.setSelection(\(anchor), \(head ?? anchor))") as? Bool
-        XCTAssertEqual(ok, true)
-        // The page reports a selection from a 16 ms timer, which a busy machine runs late; once a later
-        // timer has run, the report has reached the app.
-        _ = try await webView.callAsyncJavaScript("await new Promise((resolve) => setTimeout(resolve, 32)); return true", contentWorld: .page)
     }
 
     func flowState() async -> PreviewFlowPageState? {
@@ -1402,58 +1317,10 @@ final class PreviewFlowFixture {
         timeout: TimeInterval = 5,
         _ condition: @escaping (PreviewFlowPageState) -> Bool
     ) async -> Bool {
-        await test.waitUntil(timeout: timeout) {
+        await waitUntil(timeout: timeout) {
             guard let state = await self.flowState() else { return false }
             return condition(state)
         }
-    }
-
-    enum Key {
-        case `return`
-        case backspace
-        case escape
-        case tab
-        case shiftTab
-        case right
-        case character(String)
-
-        var characters: String {
-            switch self {
-            case .return: return "\r"
-            case .backspace: return "\u{7F}"
-            case .escape: return "\u{1B}"
-            case .tab, .shiftTab: return "\t"
-            case .right: return String(UnicodeScalar(NSRightArrowFunctionKey)!)
-            case .character(let value): return value
-            }
-        }
-
-        var keyCode: UInt16 {
-            switch self {
-            case .return: return 36
-            case .backspace: return 51
-            case .escape: return 53
-            case .tab, .shiftTab: return 48
-            case .right: return 124
-            case .character: return 0
-            }
-        }
-
-        var modifiers: NSEvent.ModifierFlags {
-            if case .shiftTab = self { return .shift }
-            return []
-        }
-    }
-
-    /// Types through AppKit's key handling, as a keyboard would.
-    func type(_ text: String) {
-        for character in text {
-            keyboard.send(characters: String(character), keyCode: 0)
-        }
-    }
-
-    func press(_ key: Key) {
-        keyboard.send(characters: key.characters, keyCode: key.keyCode, modifiers: key.modifiers)
     }
 
     /// Holds a key down for `duration` with a repeat or two, as a held key would.
@@ -1471,31 +1338,8 @@ final class PreviewFlowFixture {
         keyboard.send([.keyUp], characters: key.characters, keyCode: key.keyCode, modifiers: key.modifiers)
     }
 
-    private var keyboard: PageKeyboard {
-        PageKeyboard(window: window, webView: { self.webView })
-    }
-
     func set(_ options: EditorTextCheckingOptions) {
-        PreviewFlowHarnessModel.write(options, to: harness.defaults)
-    }
-
-    func close() {
-        window.contentView = nil
-        window.close()
-    }
-}
-
-@MainActor
-final class PreviewFlowHarnessModel: ObservableObject {
-    let store: WorkspaceStore
-    let defaults: UserDefaults
-    let dependencies: MarkdownPreviewFlowDependencies
-    @Published var editorMode = EditorMode.preview
-
-    init(store: WorkspaceStore, defaults: UserDefaults, dependencies: MarkdownPreviewFlowDependencies) {
-        self.store = store
-        self.defaults = defaults
-        self.dependencies = dependencies
+        Self.write(options, to: defaults)
     }
 
     static func write(_ options: EditorTextCheckingOptions, to defaults: UserDefaults) {
@@ -1503,66 +1347,6 @@ final class PreviewFlowHarnessModel: ObservableObject {
         defaults.set(options.checksGrammar, forKey: EditorTextCheckingOptions.grammarPreferenceKey)
         defaults.set(options.inlinePredictions, forKey: EditorTextCheckingOptions.inlinePredictionsPreferenceKey)
         defaults.set(options.onDeviceProseCompletions, forKey: EditorTextCheckingOptions.onDeviceProseCompletionsPreferenceKey)
-    }
-}
-
-/// The editor pane as `ContentView` mounts it, in Preview with no split, reading its settings from
-/// the test's own defaults and running the writing assistance with the test's fakes.
-private struct PreviewFlowHarness: View {
-    @ObservedObject var model: PreviewFlowHarnessModel
-    @State private var isSplitViewEnabled = false
-    @State private var sourceLocation: MarkdownSourceLocation?
-    @State private var previewLocation: MarkdownSourceLocation?
-    @State private var pdfSearchTarget: WorkspaceSearchPDFTarget?
-    @State private var documentSearch = DocumentSearchState()
-    @StateObject private var pdfViewportCaptureBridge = PDFViewportCaptureBridge()
-
-    var body: some View {
-        EditorPaneView(
-            store: model.store,
-            editorMode: $model.editorMode,
-            isSplitViewEnabled: $isSplitViewEnabled,
-            theme: .defaultLight,
-            zoomScale: 1,
-            codeFontSize: 13,
-            contentWidthPercent: 88,
-            showsDocumentOutline: false,
-            usePointerCursors: false,
-            fontSmoothing: true,
-            activeViewportState: nil,
-            pdfViewportCaptureBridge: pdfViewportCaptureBridge,
-            updateViewportState: { _, _ in },
-            pdfUndoCommandSerial: 0,
-            pdfRedoCommandSerial: 0,
-            updatePDFAnnotationUndoState: { _, _ in },
-            sourceLocation: $sourceLocation,
-            previewLocation: $previewLocation,
-            pdfSearchTarget: $pdfSearchTarget,
-            pdfPageNavigationRequest: nil,
-            pdfNavigatorToggleCommandSerial: 0,
-            documentSearch: $documentSearch,
-            searchOptions: MonknotSearchOptions(),
-            newMarkdown: {},
-            bootstrapStarterWorkspace: {},
-            openFolder: {},
-            saveDocument: {},
-            outlineItems: [],
-            textStatistics: nil,
-            selectOutlineItem: { _ in },
-            onPreviewSourceJump: { _ in },
-            copyPDFLinkedExcerpt: { _ in },
-            updatePDFSelectionSnapshot: { _ in },
-            consumePDFPageNavigationRequest: { _ in },
-            onMarkdownSelectionChange: { _ in },
-            onMarkdownLinkRequest: { _ in },
-            onInspectLinks: nil,
-            onMarkdownImagePasteRequest: { _ in },
-            onMarkdownFileDropRequest: { _ in },
-            onMarkdownPreviewLinkRequest: { _ in },
-            onMarkdownTaskRequest: { _ in }
-        )
-        .preferenceDefaults(model.defaults)
-        .environment(\.markdownPreviewFlowDependencies, model.dependencies)
     }
 }
 

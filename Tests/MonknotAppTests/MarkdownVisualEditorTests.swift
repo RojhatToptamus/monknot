@@ -9,17 +9,8 @@ import XCTest
 /// through AppKit's text input, undo through the Edit menu's undo manager, and the store must end
 /// up with exactly the Markdown a user would expect, never a rewrite of what they did not touch.
 @MainActor
-final class MarkdownVisualEditorTests: WorkspaceStoreTestCase {
-    private var hostWindows: [NSWindow] = []
-
-    override func tearDown() async throws {
-        for window in hostWindows {
-            window.contentView = nil
-            window.close()
-        }
-        hostWindows.removeAll()
-        try await super.tearDown()
-    }
+final class MarkdownVisualEditorTests: PreviewPageTestCase {
+    fileprivate typealias Fixture = PreviewPage
 
     // MARK: - Typing
 
@@ -391,7 +382,7 @@ final class MarkdownVisualEditorTests: WorkspaceStoreTestCase {
     // MARK: - Wikilinks
 
     private static let wikilinkNotes = ["Prototype.md", "Project Plan.md", "Improve process.md", "Archive/Meeting.md"]
-    private static let wikilinkMenuRows = "[...document.querySelectorAll('.mk-menu.mk-visible[aria-label=\"Link to page\"] .mk-row-label')].map(e => e.textContent)"
+    fileprivate static let wikilinkMenuRows = "[...document.querySelectorAll('.mk-menu.mk-visible[aria-label=\"Link to page\"] .mk-row-label')].map(e => e.textContent)"
 
     func testTypingDoubleBracketOpensTheNoteMenu() async throws {
         let fixture = try await makeFixture(markdown: "See\n", notes: Self.wikilinkNotes)
@@ -2177,376 +2168,111 @@ final class MarkdownVisualEditorTests: WorkspaceStoreTestCase {
         images: [String: CGSize] = [:],
         viewportState: DocumentViewportState? = nil
     ) async throws -> Fixture {
-        let root = try makeWorkspaceStoreTemporaryDirectory(prefix: "MonknotVisualEditor")
-        let file = root.appendingPathComponent("Note.md")
-        try markdown.write(to: file, atomically: true, encoding: .utf8)
-        for (name, size) in images {
-            try Self.png(size).write(to: root.appendingPathComponent(name))
-        }
-        for note in notes {
-            let url = root.appendingPathComponent(note)
-            try FileManager.default.createDirectory(at: url.deletingLastPathComponent(), withIntermediateDirectories: true)
-            try "# \(url.deletingPathExtension().lastPathComponent)\n".write(to: url, atomically: true, encoding: .utf8)
-        }
-        let store = makeWorkspaceStore()
-        store.openWorkspace(root, selecting: file)
-        let loaded = await waitUntil(timeout: timeout) {
-            !store.isBusy && store.selectedDocument?.displayName == "Note.md" && !store.isDocumentLoading
-                && store.markdownDocuments.count == notes.count + 1
-        }
-        XCTAssertTrue(loaded, "Workspace did not load")
-        store.testing_stopFileWatcher()
-
-        let harness = VisualEditorHarnessModel(store: store, theme: theme)
-        harness.viewportState = viewportState
-        let window = KeyTestWindow(
-            contentRect: NSRect(x: 0, y: 0, width: width, height: 700),
-            styleMask: [.titled, .closable, .resizable],
-            backing: .buffered,
-            defer: false
-        )
-        window.isReleasedWhenClosed = false
-        // As in FlowEditorTestFixture: an animated order-front or close parks a GCD worker for good
-        // while the screen is locked, and enough of them stall WebKit's page loads.
-        window.animationBehavior = .none
-        window.appearance = NSAppearance(named: theme.isDark ? .darkAqua : .aqua)
-        let host = NSHostingView(rootView: VisualEditorHarness(model: harness).frame(width: width, height: 700))
-        host.frame = NSRect(x: 0, y: 0, width: width, height: 700)
-        window.contentView = host
-        window.makeKeyAndOrderFront(nil)
-        hostWindows.append(window)
-        let fixture = Fixture(store: store, harness: harness, window: window, host: host, test: self)
-        _ = try await fixture.waitForEditor(timeout: timeout)
-        return fixture
+        let model = EditorPaneModel(store: try await openNote(markdown, notes: notes, images: images))
+        model.theme = theme
+        model.zoomScale = Self.snapshotZoomScale
+        model.activeViewportState = viewportState
+        let page = PreviewPage(model, width: width)
+        try await show(page, timeout: timeout)
+        return page
     }
 
-    /// A PNG of one colour, `size` pixels at one pixel per point.
-    private static func png(_ size: CGSize) throws -> Data {
-        let bitmap = try XCTUnwrap(NSBitmapImageRep(
-            bitmapDataPlanes: nil,
-            pixelsWide: Int(size.width),
-            pixelsHigh: Int(size.height),
-            bitsPerSample: 8,
-            samplesPerPixel: 4,
-            hasAlpha: true,
-            isPlanar: false,
-            colorSpaceName: .deviceRGB,
-            bytesPerRow: 0,
-            bitsPerPixel: 0
-        ))
-        NSGraphicsContext.saveGraphicsState()
-        NSGraphicsContext.current = NSGraphicsContext(bitmapImageRep: bitmap)
-        NSColor.systemTeal.setFill()
-        NSRect(origin: .zero, size: size).fill()
-        NSGraphicsContext.restoreGraphicsState()
-        return try XCTUnwrap(bitmap.representation(using: .png, properties: [:]))
-    }
-
-    @MainActor
-    fileprivate final class Fixture {
-        let store: WorkspaceStore
-        let harness: VisualEditorHarnessModel
-        let window: NSWindow
-        let host: NSView
-        unowned let test: MarkdownVisualEditorTests
-        private(set) var webView: WKWebView!
-
-        init(store: WorkspaceStore, harness: VisualEditorHarnessModel, window: NSWindow, host: NSView, test: MarkdownVisualEditorTests) {
-            self.store = store
-            self.harness = harness
-            self.window = window
-            self.host = host
-            self.test = test
-        }
-
-        func waitForEditor(timeout: TimeInterval = 10) async throws -> WKWebView {
-            let ready = await test.waitUntil(timeout: timeout) {
-                guard let webView = self.findWebView() else { return false }
-                let active = (try? await webView.evaluateJavaScript("Boolean(window.MonknotEditor && window.MonknotEditor.isActive() && window.MonknotEditor.source() !== null)")) as? Bool
-                if active == true {
-                    self.webView = webView
-                    return true
-                }
-                return false
-            }
-            XCTAssertTrue(ready, "The editor did not become active")
-            return try XCTUnwrap(webView)
-        }
-
-        func findWebView() -> WKWebView? {
-            descendants(of: WKWebView.self, in: host).first
-        }
-
-        func documentTextView() -> NSTextView? {
-            descendants(of: NSTextView.self, in: host).first { $0.identifier == .monknotDocumentFocusTarget }
-        }
-
-        private func descendants<T: NSView>(of type: T.Type, in view: NSView) -> [T] {
-            var result: [T] = []
-            if let match = view as? T { result.append(match) }
-            for subview in view.subviews { result += descendants(of: type, in: subview) }
-            return result
-        }
-
-        @discardableResult
-        func evaluate(_ script: String) async throws -> Any? {
-            try await webView.evaluateJavaScript(script)
-        }
-
-        func setSelection(_ anchor: Int, _ head: Int? = nil) async throws {
-            window.makeFirstResponder(webView)
-            let ok = try await evaluate("window.MonknotEditor.setSelection(\(anchor), \(head ?? anchor))") as? Bool
-            XCTAssertEqual(ok, true)
-            try await Task.sleep(nanoseconds: 50_000_000)
-        }
-
-        /// Switches to Source, changes the text there as `transform` says and comes back to a new
-        /// Preview page showing it.
-        func editInSource(_ transform: (String) -> String) async throws -> WKWebView {
-            harness.editorMode = .source
-            let shown = await test.waitUntil { self.documentTextView() != nil && self.findWebView() == nil }
-            XCTAssertTrue(shown, "Source shows")
-            store.setDocumentText(transform(store.documentText))
-            let expected = store.documentText
-            harness.editorMode = .preview
-            let webView = try await waitForEditor()
-            let synced = await test.waitUntil {
-                ((try? await self.evaluate("window.MonknotEditor.source()")) as? String) == expected
-            }
-            XCTAssertTrue(synced, "Preview shows the text from Source")
-            return webView
-        }
-
-        /// A click in the margin below the document's last block.
-        func clickBelowTheLastBlock() async throws {
-            window.makeFirstResponder(webView)
-            _ = try await evaluate("""
-            (() => {
-              const root = document.getElementById('content');
-              const blocks = [...root.children].filter(e => !e.classList.contains('footnotes'));
-              const box = blocks[blocks.length - 1].getBoundingClientRect();
-              const point = { clientX: box.left + 10, clientY: box.bottom + 16, bubbles: true, cancelable: true };
-              root.dispatchEvent(new MouseEvent('mousedown', point));
-              root.dispatchEvent(new MouseEvent('mouseup', point));
-              return true;
-            })()
-            """)
-            try await Task.sleep(nanoseconds: 100_000_000)
-        }
-
-        /// Moves the pointer over the block holding `text`, as a hover would, until its handles show.
-        func hoverBlock(containing text: String) async throws {
-            let literal = String(data: try JSONSerialization.data(withJSONObject: text, options: .fragmentsAllowed), encoding: .utf8)!
-            _ = try await evaluate("""
-            (() => {
-              const block = [...document.querySelectorAll('#content > *')].find(e => e.textContent.trim() === \(literal));
-              const box = block.getBoundingClientRect();
-              document.dispatchEvent(new MouseEvent('mousemove', { bubbles: true, clientX: box.left + 10, clientY: box.top + box.height / 2 }));
-              return true;
-            })()
-            """)
-            let shown = await test.waitUntil {
-                ((try? await self.evaluate("Boolean(document.querySelector('.mk-handles.mk-visible'))")) as? Bool) == true
-            }
-            XCTAssertTrue(shown, "Hovering \(text) shows its handles")
-        }
-
-        /// Moves the pointer over the document's image, once it has loaded, until its handles show.
-        func hoverImage() async throws {
-            let loaded = await test.waitUntil {
-                ((try? await self.evaluate("(() => { const img = document.querySelector('#content img'); return Boolean(img && img.complete && img.naturalWidth > 0); })()")) as? Bool) == true
-            }
-            XCTAssertTrue(loaded, "The image loads")
-            _ = try await evaluate("""
-            (() => {
-              const img = document.querySelector('#content img');
-              const box = img.getBoundingClientRect();
-              img.dispatchEvent(new MouseEvent('mousemove', { bubbles: true, clientX: box.left + box.width / 2, clientY: box.top + box.height / 2 }));
-              return true;
-            })()
-            """)
-            let shown = await test.waitUntil {
-                ((try? await self.evaluate("document.querySelectorAll('.mk-resize-handle.mk-visible').length")) as? Int) == 2
-            }
-            XCTAssertTrue(shown, "Hovering the image shows its handles")
-        }
-
-        /// Drags the left-aligned image's right handle until the image is `width` wide.
-        func setImageWidth(_ width: Int) async throws {
-            try await hoverImage()
-            let current = try await evaluate("Math.round(document.querySelector('#content img').getBoundingClientRect().width)") as? Int ?? width
-            _ = try await evaluate(MarkdownVisualEditorTests.dragGrip("right", by: width - current, release: true))
-            let written = await test.waitUntil { self.store.documentText.contains("|\(width)]") }
-            XCTAssertTrue(written, self.store.documentText)
-        }
-
-        /// A click on the grip of the block the pointer is over: its block menu.
-        func openBlockMenu() async throws {
-            _ = try await evaluate("""
-            (() => {
-              const grip = document.querySelector('.mk-handle-drag');
-              grip.dispatchEvent(new MouseEvent('mousedown', { bubbles: true, cancelable: true, button: 0 }));
-              document.dispatchEvent(new MouseEvent('mouseup', { bubbles: true, cancelable: true, button: 0 }));
-              return true;
-            })()
-            """)
-            let opened = await test.waitUntil {
-                ((try? await self.evaluate("Boolean(document.querySelector('.mk-menu.mk-visible[aria-label=\"Block\"]'))")) as? Bool) == true
-            }
-            XCTAssertTrue(opened, "The grip opens the block menu")
-        }
-
-        /// The wikilink menu's rows once they satisfy `condition` (the app answers each query
-        /// asynchronously), or whatever it shows when the wait runs out.
-        func wikilinkRows(matching condition: @escaping ([String]) -> Bool) async -> [String] {
-            var rows: [String] = []
-            _ = await test.waitUntil {
-                rows = ((try? await self.evaluate(MarkdownVisualEditorTests.wikilinkMenuRows)) as? [String]) ?? []
-                return condition(rows)
-            }
-            return rows
-        }
-
-        enum Key {
-            case `return`
-            case backspace
-            case forwardDelete
-            case escape
-            case tab
-            case down
-            case character(String)
-
-            var characters: String {
-                switch self {
-                case .return: return "\r"
-                case .backspace: return "\u{7F}"
-                case .forwardDelete: return String(UnicodeScalar(NSDeleteFunctionKey)!)
-                case .escape: return "\u{1B}"
-                case .tab: return "\t"
-                case .down: return String(UnicodeScalar(NSDownArrowFunctionKey)!)
-                case .character(let value): return value
-                }
-            }
-
-            var keyCode: UInt16 {
-                switch self {
-                case .return: return 36
-                case .backspace: return 51
-                case .forwardDelete: return 117
-                case .escape: return 53
-                case .tab: return 48
-                case .down: return 125
-                case .character(let value): return ["k": 40, "d": 2, "e": 14, "l": 37, "r": 15][value] ?? 0
-                }
-            }
-        }
-
-        /// Types through AppKit's key handling, as a keyboard would.
-        func type(_ text: String) {
-            for character in text {
-                send(characters: String(character), keyCode: 0)
-            }
-        }
-
-        func press(_ key: Key, modifiers: NSEvent.ModifierFlags = []) {
-            send(characters: key.characters, keyCode: key.keyCode, modifiers: modifiers)
-        }
-
-        private func send(characters: String, keyCode: UInt16, modifiers: NSEvent.ModifierFlags = []) {
-            PageKeyboard(window: window, webView: { self.webView })
-                .send(characters: characters, keyCode: keyCode, modifiers: modifiers)
-        }
-
-        func snapshot(to url: URL) async throws {
-            let configuration = WKSnapshotConfiguration()
-            let image = try await webView.takeSnapshot(configuration: configuration)
-            guard let tiff = image.tiffRepresentation,
-                  let bitmap = NSBitmapImageRep(data: tiff),
-                  let png = bitmap.representation(using: .png, properties: [:])
-            else { return }
-            try png.write(to: url)
-        }
-
-        func close() {
-            window.contentView = nil
-            window.close()
-        }
-    }
-}
-
-@MainActor
-private final class VisualEditorHarnessModel: ObservableObject {
-    let store: WorkspaceStore
-    let theme: AppTheme
-    @Published var editorMode = EditorMode.preview
-    /// What the document was left with: its scroll position and selection.
-    var viewportState: DocumentViewportState?
-    /// The file imports the editor asked for, as a drop would.
-    var fileDropRequests: [MarkdownFileDropRequest] = []
-
-    init(store: WorkspaceStore, theme: AppTheme) {
-        self.store = store
-        self.theme = theme
-    }
-}
-
-/// The editor pane as `ContentView` mounts it, in Preview with no split.
-private struct VisualEditorHarness: View {
     /// `MONKNOT_EDITOR_SNAPSHOT_ZOOM` takes the editor and its snapshots at that workspace zoom.
-    static let zoomScale = ProcessInfo.processInfo.environment["MONKNOT_EDITOR_SNAPSHOT_ZOOM"]
+    private static let snapshotZoomScale = ProcessInfo.processInfo.environment["MONKNOT_EDITOR_SNAPSHOT_ZOOM"]
         .flatMap(Double.init).map(WorkspaceZoomPolicy.clamp) ?? 1
+}
 
-    @ObservedObject var model: VisualEditorHarnessModel
-    @State private var isSplitViewEnabled = false
-    @State private var sourceLocation: MarkdownSourceLocation?
-    @State private var previewLocation: MarkdownSourceLocation?
-    @State private var pdfSearchTarget: WorkspaceSearchPDFTarget?
-    @State private var documentSearch = DocumentSearchState()
-    @StateObject private var pdfViewportCaptureBridge = PDFViewportCaptureBridge()
+extension PreviewPage {
+    /// Switches to Source, changes the text there as `transform` says and comes back to a new
+    /// Preview page showing it.
+    func editInSource(_ transform: (String) -> String) async throws -> WKWebView {
+        harness.editorMode = .source
+        let shown = await waitUntil { self.documentTextView() != nil && self.findWebView() == nil }
+        XCTAssertTrue(shown, "Source shows")
+        store.setDocumentText(transform(store.documentText))
+        let expected = store.documentText
+        harness.editorMode = .preview
+        let webView = try await waitForEditor()
+        let synced = await waitUntil {
+            ((try? await self.evaluate("window.MonknotEditor.source()")) as? String) == expected
+        }
+        XCTAssertTrue(synced, "Preview shows the text from Source")
+        return webView
+    }
 
-    var body: some View {
-        EditorPaneView(
-            store: model.store,
-            editorMode: $model.editorMode,
-            isSplitViewEnabled: $isSplitViewEnabled,
-            theme: model.theme,
-            zoomScale: Self.zoomScale,
-            codeFontSize: 13,
-            contentWidthPercent: 88,
-            showsDocumentOutline: false,
-            usePointerCursors: false,
-            fontSmoothing: true,
-            activeViewportState: model.viewportState,
-            pdfViewportCaptureBridge: pdfViewportCaptureBridge,
-            updateViewportState: { _, _ in },
-            pdfUndoCommandSerial: 0,
-            pdfRedoCommandSerial: 0,
-            updatePDFAnnotationUndoState: { _, _ in },
-            sourceLocation: $sourceLocation,
-            previewLocation: $previewLocation,
-            pdfSearchTarget: $pdfSearchTarget,
-            pdfPageNavigationRequest: nil,
-            pdfNavigatorToggleCommandSerial: 0,
-            documentSearch: $documentSearch,
-            searchOptions: MonknotSearchOptions(),
-            newMarkdown: {},
-            bootstrapStarterWorkspace: {},
-            openFolder: {},
-            saveDocument: {},
-            outlineItems: [],
-            textStatistics: nil,
-            selectOutlineItem: { _ in },
-            onPreviewSourceJump: { _ in },
-            copyPDFLinkedExcerpt: { _ in },
-            updatePDFSelectionSnapshot: { _ in },
-            consumePDFPageNavigationRequest: { _ in },
-            onMarkdownSelectionChange: { _ in },
-            onMarkdownLinkRequest: { _ in },
-            onInspectLinks: nil,
-            onMarkdownImagePasteRequest: { _ in },
-            onMarkdownFileDropRequest: { model.fileDropRequests.append($0) },
-            onMarkdownPreviewLinkRequest: { _ in },
-            onMarkdownTaskRequest: { _ in }
-        )
+    /// A click in the margin below the document's last block.
+    func clickBelowTheLastBlock() async throws {
+        window.makeFirstResponder(webView)
+        _ = try await evaluate("""
+        (() => {
+          const root = document.getElementById('content');
+          const blocks = [...root.children].filter(e => !e.classList.contains('footnotes'));
+          const box = blocks[blocks.length - 1].getBoundingClientRect();
+          const point = { clientX: box.left + 10, clientY: box.bottom + 16, bubbles: true, cancelable: true };
+          root.dispatchEvent(new MouseEvent('mousedown', point));
+          root.dispatchEvent(new MouseEvent('mouseup', point));
+          return true;
+        })()
+        """)
+        try await Task.sleep(nanoseconds: 100_000_000)
+    }
+
+    /// Moves the pointer over the document's image, once it has loaded, until its handles show.
+    func hoverImage() async throws {
+        let loaded = await waitUntil {
+            ((try? await self.evaluate("(() => { const img = document.querySelector('#content img'); return Boolean(img && img.complete && img.naturalWidth > 0); })()")) as? Bool) == true
+        }
+        XCTAssertTrue(loaded, "The image loads")
+        _ = try await evaluate("""
+        (() => {
+          const img = document.querySelector('#content img');
+          const box = img.getBoundingClientRect();
+          img.dispatchEvent(new MouseEvent('mousemove', { bubbles: true, clientX: box.left + box.width / 2, clientY: box.top + box.height / 2 }));
+          return true;
+        })()
+        """)
+        let shown = await waitUntil {
+            ((try? await self.evaluate("document.querySelectorAll('.mk-resize-handle.mk-visible').length")) as? Int) == 2
+        }
+        XCTAssertTrue(shown, "Hovering the image shows its handles")
+    }
+
+    /// Drags the left-aligned image's right handle until the image is `width` wide.
+    func setImageWidth(_ width: Int) async throws {
+        try await hoverImage()
+        let current = try await evaluate("Math.round(document.querySelector('#content img').getBoundingClientRect().width)") as? Int ?? width
+        _ = try await evaluate(MarkdownVisualEditorTests.dragGrip("right", by: width - current, release: true))
+        let written = await waitUntil { self.store.documentText.contains("|\(width)]") }
+        XCTAssertTrue(written, self.store.documentText)
+    }
+
+    /// A click on the grip of the block the pointer is over: its block menu.
+    func openBlockMenu() async throws {
+        try await clickGrip()
+        let opened = await waitUntil {
+            ((try? await self.evaluate("Boolean(document.querySelector('.mk-menu.mk-visible[aria-label=\"Block\"]'))")) as? Bool) == true
+        }
+        XCTAssertTrue(opened, "The grip opens the block menu")
+    }
+
+    /// The wikilink menu's rows once they satisfy `condition` (the app answers each query
+    /// asynchronously), or whatever it shows when the wait runs out.
+    func wikilinkRows(matching condition: @escaping ([String]) -> Bool) async -> [String] {
+        var rows: [String] = []
+        _ = await waitUntil {
+            rows = ((try? await self.evaluate(MarkdownVisualEditorTests.wikilinkMenuRows)) as? [String]) ?? []
+            return condition(rows)
+        }
+        return rows
+    }
+
+    func snapshot(to url: URL) async throws {
+        let configuration = WKSnapshotConfiguration()
+        let image = try await webView.takeSnapshot(configuration: configuration)
+        guard let tiff = image.tiffRepresentation,
+              let bitmap = NSBitmapImageRep(data: tiff),
+              let png = bitmap.representation(using: .png, properties: [:])
+        else { return }
+        try png.write(to: url)
     }
 }

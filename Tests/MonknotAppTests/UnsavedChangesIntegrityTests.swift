@@ -29,8 +29,8 @@ final class UnsavedChangesIntegrityTests: WorkspaceStoreTestCase {
         try Data("alpha\n".utf8).write(to: root.appendingPathComponent("A.md"))
         try Data("bravo charlie delta\n".utf8).write(to: root.appendingPathComponent("B.md"))
         let store = try await openStore(root)
-        let controls = PaneControls()
-        let host = hostEditorPane(store: store, controls: controls)
+        let controls = EditorPaneModel(store: store, editorMode: .source)
+        let host = hostEditorPane(controls)
         let a = root.appendingPathComponent("A.md").standardizedFileURL.path
         let b = root.appendingPathComponent("B.md").standardizedFileURL.path
 
@@ -425,7 +425,7 @@ final class UnsavedChangesIntegrityTests: WorkspaceStoreTestCase {
         return store
     }
 
-    private func hostEditorPane(store: WorkspaceStore, controls: PaneControls) -> NSView {
+    private func hostEditorPane(_ controls: EditorPaneModel) -> NSView {
         let window = NSWindow(
             contentRect: NSRect(x: 0, y: 0, width: 800, height: 600),
             styleMask: [.titled, .closable, .resizable],
@@ -433,7 +433,7 @@ final class UnsavedChangesIntegrityTests: WorkspaceStoreTestCase {
             defer: false
         )
         window.isReleasedWhenClosed = false
-        let host = NSHostingView(rootView: UnsavedChangesPaneHarness(store: store, controls: controls))
+        let host = NSHostingView(rootView: EditorPaneHost(model: controls).frame(minWidth: 300, minHeight: 200))
         host.frame = NSRect(x: 0, y: 0, width: 800, height: 600)
         window.contentView = host
         window.orderFront(nil)
@@ -464,80 +464,5 @@ final class UnsavedChangesIntegrityTests: WorkspaceStoreTestCase {
 
     private func settle(_ seconds: TimeInterval = 0.15) async {
         try? await Task.sleep(nanoseconds: UInt64(seconds * 1_000_000_000))
-    }
-}
-
-@MainActor
-private final class PaneControls: ObservableObject {
-    @Published var editorMode = EditorMode.source
-    @Published var isSplitViewEnabled = false
-    @Published var zoomScale = 1.0
-    @Published var sourceLocation: MarkdownSourceLocation?
-    @Published var previewLocation: MarkdownSourceLocation?
-    @Published var pdfSearchTarget: WorkspaceSearchPDFTarget?
-    @Published var documentSearch = DocumentSearchState()
-    @Published var viewportState: DocumentViewportState?
-    @Published var pdfNavigatorToggleSerial = 0
-
-    func reset() {
-        editorMode = .source
-        isSplitViewEnabled = false
-        zoomScale = 1
-        sourceLocation = nil
-        documentSearch = DocumentSearchState()
-    }
-}
-
-/// The editor pane as `ContentView` mounts it, with the view controls the window owns.
-private struct UnsavedChangesPaneHarness: View {
-    @ObservedObject var store: WorkspaceStore
-    @ObservedObject var controls: PaneControls
-    @StateObject private var pdfViewportCaptureBridge = PDFViewportCaptureBridge()
-
-    var body: some View {
-        EditorPaneView(
-            store: store,
-            editorMode: $controls.editorMode,
-            isSplitViewEnabled: $controls.isSplitViewEnabled,
-            theme: .defaultLight,
-            zoomScale: controls.zoomScale,
-            codeFontSize: 13,
-            contentWidthPercent: 100,
-            showsDocumentOutline: true,
-            usePointerCursors: false,
-            fontSmoothing: true,
-            activeViewportState: controls.viewportState,
-            pdfViewportCaptureBridge: pdfViewportCaptureBridge,
-            updateViewportState: { _, _ in },
-            pdfUndoCommandSerial: 0,
-            pdfRedoCommandSerial: 0,
-            updatePDFAnnotationUndoState: { _, _ in },
-            sourceLocation: $controls.sourceLocation,
-            previewLocation: $controls.previewLocation,
-            pdfSearchTarget: $controls.pdfSearchTarget,
-            pdfPageNavigationRequest: nil,
-            pdfNavigatorToggleCommandSerial: controls.pdfNavigatorToggleSerial,
-            documentSearch: $controls.documentSearch,
-            searchOptions: MonknotSearchOptions(),
-            newMarkdown: {},
-            bootstrapStarterWorkspace: {},
-            openFolder: {},
-            saveDocument: { store.saveSelectedFile() },
-            outlineItems: [],
-            textStatistics: nil,
-            selectOutlineItem: { _ in },
-            onPreviewSourceJump: { _ in },
-            copyPDFLinkedExcerpt: { _ in },
-            updatePDFSelectionSnapshot: { _ in },
-            consumePDFPageNavigationRequest: { _ in },
-            onMarkdownSelectionChange: { _ in },
-            onMarkdownLinkRequest: { _ in },
-            onInspectLinks: nil,
-            onMarkdownImagePasteRequest: { _ in },
-            onMarkdownFileDropRequest: { _ in },
-            onMarkdownPreviewLinkRequest: { _ in },
-            onMarkdownTaskRequest: { _ in }
-        )
-        .frame(minWidth: 300, minHeight: 200)
     }
 }

@@ -313,7 +313,7 @@ final class DocumentViewerRoutingTests: WorkspaceStoreTestCase {
         let store = try await openStore(root)
         let notebook = try XCTUnwrap(store.documents.first)
         XCTAssertTrue(notebook.hasPreviewMode)
-        let host = hostView(EditorPaneHarness(store: store, editorMode: .preview))
+        let host = hostView(EditorPaneHost(model: EditorPaneModel(store: store)))
 
         XCTAssertTrue(store.selectDocument(id: notebook.id))
         var shown = ""
@@ -503,7 +503,7 @@ final class DocumentViewerRoutingTests: WorkspaceStoreTestCase {
     }
 
     private func hostEditorPane(store: WorkspaceStore) -> NSView {
-        hostView(EditorPaneHarness(store: store))
+        hostView(EditorPaneHost(model: EditorPaneModel(store: store, editorMode: .source)))
     }
 
     private func hostView<Content: View>(_ view: Content) -> NSView {
@@ -564,68 +564,5 @@ final class DocumentViewerRoutingTests: WorkspaceStoreTestCase {
             isARepeat: false,
             keyCode: 49
         ))
-    }
-}
-
-/// The editor pane as `ContentView` mounts it, in Source mode unless told otherwise, with no split.
-private struct EditorPaneHarness: View {
-    @ObservedObject var store: WorkspaceStore
-    @State private var editorMode: EditorMode
-    @State private var isSplitViewEnabled = false
-    @State private var sourceLocation: MarkdownSourceLocation?
-    @State private var previewLocation: MarkdownSourceLocation?
-    @State private var pdfSearchTarget: WorkspaceSearchPDFTarget?
-    @State private var documentSearch = DocumentSearchState()
-    @StateObject private var pdfViewportCaptureBridge = PDFViewportCaptureBridge()
-
-    init(store: WorkspaceStore, editorMode: EditorMode = .source) {
-        self.store = store
-        _editorMode = State(initialValue: editorMode)
-    }
-
-    var body: some View {
-        EditorPaneView(
-            store: store,
-            editorMode: $editorMode,
-            isSplitViewEnabled: $isSplitViewEnabled,
-            theme: .defaultLight,
-            zoomScale: 1,
-            codeFontSize: 13,
-            contentWidthPercent: 100,
-            showsDocumentOutline: false,
-            usePointerCursors: false,
-            fontSmoothing: true,
-            activeViewportState: nil,
-            pdfViewportCaptureBridge: pdfViewportCaptureBridge,
-            updateViewportState: { _, _ in },
-            pdfUndoCommandSerial: 0,
-            pdfRedoCommandSerial: 0,
-            updatePDFAnnotationUndoState: { _, _ in },
-            sourceLocation: $sourceLocation,
-            previewLocation: $previewLocation,
-            pdfSearchTarget: $pdfSearchTarget,
-            pdfPageNavigationRequest: nil,
-            pdfNavigatorToggleCommandSerial: 0,
-            documentSearch: $documentSearch,
-            searchOptions: MonknotSearchOptions(),
-            newMarkdown: {},
-            bootstrapStarterWorkspace: {},
-            openFolder: {},
-            saveDocument: {},
-            outlineItems: [],
-            textStatistics: nil,
-            selectOutlineItem: { _ in },
-            onPreviewSourceJump: { _ in },
-            copyPDFLinkedExcerpt: { _ in },
-            updatePDFSelectionSnapshot: { _ in },
-            consumePDFPageNavigationRequest: { _ in },
-            onMarkdownSelectionChange: { _ in },
-            onMarkdownLinkRequest: { _ in },
-            onInspectLinks: nil,
-            onMarkdownImagePasteRequest: { _ in },
-            onMarkdownFileDropRequest: { _ in },
-            onMarkdownPreviewLinkRequest: { _ in },
-            onMarkdownTaskRequest: { _ in }
-        )
     }
 }

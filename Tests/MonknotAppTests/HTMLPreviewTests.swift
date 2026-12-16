@@ -213,21 +213,21 @@ final class HTMLPreviewTests: WorkspaceStoreTestCase {
         let pane = try await openPane(root, "page.html")
         await pane.waitForPage("String(window.settled) + window.opened", toBe: "truenull")
         try await Task.sleep(nanoseconds: 400_000_000)
-        XCTAssertEqual(pane.model.linkRequests, [], "A page opens nothing on its own")
+        XCTAssertEqual(pane.openedLinks, [], "A page opens nothing on its own")
 
         try await pane.click("#web")
-        let openedWeb = await waitWhileTheAppRuns { pane.model.linkRequests == ["https://example.invalid/guide"] }
-        XCTAssertTrue(openedWeb, "\(pane.model.linkRequests)")
+        let openedWeb = await waitWhileTheAppRuns { pane.openedLinks == ["https://example.invalid/guide"] }
+        XCTAssertTrue(openedWeb, "\(pane.openedLinks)")
         try await pane.click("#file")
         let file = root.appendingPathComponent("other.html").absoluteString + "#part"
-        let openedFile = await waitWhileTheAppRuns { pane.model.linkRequests.last == file }
-        XCTAssertTrue(openedFile, "\(pane.model.linkRequests)")
+        let openedFile = await waitWhileTheAppRuns { pane.openedLinks.last == file }
+        XCTAssertTrue(openedFile, "\(pane.openedLinks)")
         try await pane.click("#button")
-        let followedScript = await waitWhileTheAppRuns { pane.model.linkRequests.count == 3 }
+        let followedScript = await waitWhileTheAppRuns { pane.openedLinks.count == 3 }
         XCTAssertTrue(followedScript, "A button's script may leave the page as a link does")
         try await pane.click("#section")
         await pane.waitForPage("location.hash + (scrollY > 1000)", toBe: "#endtrue")
-        XCTAssertEqual(pane.model.linkRequests.count, 3)
+        XCTAssertEqual(pane.openedLinks.count, 3)
         await pane.waitForPage("String(window.settled)", toBe: "true")
     }
 
@@ -407,36 +407,28 @@ private func waitWhileTheAppRuns(_ condition: @MainActor () async -> Bool) async
     }
 }
 
-@MainActor
-private final class PaneModel: ObservableObject {
-    @Published var editorMode = EditorMode.preview
-    @Published var isSplitViewEnabled = false
-    @Published var documentSearch = DocumentSearchState()
-    var linkRequests: [String] = []
-    var viewportStates: [String: DocumentViewportState] = [:]
-}
-
 /// The editor pane in a window of its own, as `ContentView` mounts it, or the whole `ContentView`.
 @MainActor
 private final class Pane {
     let store: WorkspaceStore
-    let model: PaneModel
+    let model: EditorPaneModel
     let window: NSWindow
 
     convenience init(store: WorkspaceStore, split: Bool, contentWidthPercent: Double, appearance: NSAppearance.Name) {
-        let model = PaneModel()
+        let model = EditorPaneModel(store: store)
+        model.contentWidthPercent = contentWidthPercent
         model.isSplitViewEnabled = split
         self.init(
             store: store,
             model: model,
-            content: PaneHarness(store: store, model: model, contentWidthPercent: contentWidthPercent),
+            content: EditorPaneHost(model: model).frame(width: 900, height: 600),
             appearance: appearance
         )
     }
 
-    init<Content: View>(store: WorkspaceStore, model: PaneModel? = nil, content: Content, appearance: NSAppearance.Name = .aqua) {
+    init<Content: View>(store: WorkspaceStore, model: EditorPaneModel? = nil, content: Content, appearance: NSAppearance.Name = .aqua) {
         self.store = store
-        self.model = model ?? PaneModel()
+        self.model = model ?? EditorPaneModel(store: store)
         window = KeyTestWindow(
             contentRect: NSRect(x: 0, y: 0, width: 900, height: 600),
             styleMask: [.titled, .closable],
@@ -452,6 +444,9 @@ private final class Pane {
     var webView: WKWebView? {
         window.contentView?.allDescendantsForTesting().lazy.compactMap { $0 as? WKWebView }.first
     }
+
+    /// The addresses the page asked the app to open.
+    var openedLinks: [String] { model.linkRequests.map(\.destination) }
 
     func open(_ name: String) async throws {
         let document = try XCTUnwrap(store.documents.first { $0.displayName == name })
@@ -537,70 +532,6 @@ private final class Pane {
         let title = accepting ? "OK" : "Cancel"
         let button = sheetViews.compactMap { $0 as? NSButton }.first { $0.title == title }
         try XCTUnwrap(button, "The sheet has no such button").performClick(nil)
-    }
-}
-
-private struct PaneHarness: View {
-    @ObservedObject var store: WorkspaceStore
-    @ObservedObject var model: PaneModel
-    let contentWidthPercent: Double
-    @StateObject private var pdfViewportCaptureBridge = PDFViewportCaptureBridge()
-
-    var body: some View {
-        EditorPaneView(
-            store: store,
-            editorMode: $model.editorMode,
-            isSplitViewEnabled: $model.isSplitViewEnabled,
-            theme: .defaultLight,
-            zoomScale: 1,
-            codeFontSize: 13,
-            contentWidthPercent: contentWidthPercent,
-            showsDocumentOutline: false,
-            usePointerCursors: false,
-            fontSmoothing: true,
-            activeViewportState: nil,
-            storedViewportState: { model.viewportStates[$0] },
-            pdfViewportCaptureBridge: pdfViewportCaptureBridge,
-            updateViewportState: { documentID, change in
-                switch change {
-                case .htmlPreviewScrollPosition(let position):
-                    model.viewportStates[documentID, default: DocumentViewportState()].htmlPreviewScrollPosition = position
-                case .htmlPreviewFragment(let fragment):
-                    model.viewportStates[documentID, default: DocumentViewportState()].htmlPreviewFragment = fragment
-                default:
-                    break
-                }
-            },
-            pdfUndoCommandSerial: 0,
-            pdfRedoCommandSerial: 0,
-            updatePDFAnnotationUndoState: { _, _ in },
-            sourceLocation: .constant(nil),
-            previewLocation: .constant(nil),
-            pdfSearchTarget: .constant(nil),
-            pdfPageNavigationRequest: nil,
-            pdfNavigatorToggleCommandSerial: 0,
-            documentSearch: $model.documentSearch,
-            searchOptions: MonknotSearchOptions(),
-            newMarkdown: {},
-            bootstrapStarterWorkspace: {},
-            openFolder: {},
-            saveDocument: {},
-            outlineItems: [],
-            textStatistics: nil,
-            selectOutlineItem: { _ in },
-            onPreviewSourceJump: { _ in },
-            copyPDFLinkedExcerpt: { _ in },
-            updatePDFSelectionSnapshot: { _ in },
-            consumePDFPageNavigationRequest: { _ in },
-            onMarkdownSelectionChange: { _ in },
-            onMarkdownLinkRequest: { _ in },
-            onInspectLinks: nil,
-            onMarkdownImagePasteRequest: { _ in },
-            onMarkdownFileDropRequest: { _ in },
-            onMarkdownPreviewLinkRequest: { model.linkRequests.append($0.destination) },
-            onMarkdownTaskRequest: { _ in }
-        )
-        .frame(width: 900, height: 600)
     }
 }
 
