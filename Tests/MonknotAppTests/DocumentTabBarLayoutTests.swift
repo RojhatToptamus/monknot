@@ -362,9 +362,6 @@ final class DocumentTabBarLayoutTests: XCTestCase {
         XCTAssertEqual(state.hiddenIDs, ["left", "right"])
         XCTAssertTrue(state.hasLeadingOverflow)
         XCTAssertTrue(state.hasTrailingOverflow)
-        XCTAssertEqual(state.revealEdge(for: "left"), .leading)
-        XCTAssertNil(state.revealEdge(for: "middle"))
-        XCTAssertEqual(state.revealEdge(for: "right"), .trailing)
     }
 
     func testHorizontalTabOverflowStateStaysQuietWhenEveryTabFits() {
@@ -379,38 +376,30 @@ final class DocumentTabBarLayoutTests: XCTestCase {
         XCTAssertTrue(state.hiddenIDs.isEmpty)
         XCTAssertFalse(state.hasLeadingOverflow)
         XCTAssertFalse(state.hasTrailingOverflow)
-        XCTAssertNil(state.revealEdge(for: "a"))
-        XCTAssertNil(state.revealEdge(for: "b"))
     }
 
-    func testHorizontalTabRevealRequestIsOneShotSoManualScrollingRemainsAuthoritative() {
-        var request = HorizontalTabRevealRequest()
-        let frames = [
-            "left": CGRect(x: -80, y: 0, width: 70, height: 28),
-            "active": CGRect(x: 140, y: 0, width: 70, height: 28)
-        ]
-
-        request.request("active")
-        let action = request.consume(frames: frames, viewportWidth: 180)
-
-        XCTAssertEqual(action?.id, "active")
-        XCTAssertEqual(action?.edge, .trailing)
-        XCTAssertNil(request.pendingID)
-        XCTAssertNil(request.consume(frames: frames, viewportWidth: 180))
-    }
-
-    func testHorizontalTabRevealRequestWaitsForMeasurementAndConsumesVisibleTabs() {
-        var request = HorizontalTabRevealRequest()
-        request.request("active")
-
-        XCTAssertNil(request.consume(frames: [:], viewportWidth: 180))
-        XCTAssertEqual(request.pendingID, "active")
-
-        XCTAssertNil(request.consume(
-            frames: ["active": CGRect(x: 40, y: 0, width: 70, height: 28)],
-            viewportWidth: 180
-        ))
-        XCTAssertNil(request.pendingID)
+    /// A request scrolls once, so it never fights the user's own scrolling, and leaves the tab clear of
+    /// the fade at either end of the strip.
+    func testRevealingATabHappensOnceAndClearsTheFades() throws {
+        func offset(_ frame: CGRect, _ others: [CGRect]) -> CGFloat? {
+            var request = HorizontalTabRevealRequest()
+            request.request("active")
+            XCTAssertNil(request.consume(frames: [:], viewportWidth: 300, fade: 24), "waits until the tab is measured")
+            var frames = ["active": frame]
+            for (index, other) in others.enumerated() { frames["\(index)"] = other }
+            let action = request.consume(frames: frames, viewportWidth: 300, fade: 24)
+            XCTAssertNil(request.pendingID)
+            XCTAssertNil(request.consume(frames: frames, viewportWidth: 300, fade: 24))
+            return action.map { $0.anchor.x * (300 - frame.width) }
+        }
+        let before = CGRect(x: -80, y: 0, width: 70, height: 28)
+        let after = CGRect(x: 320, y: 0, width: 70, height: 28)
+        let trailing = try XCTUnwrap(offset(CGRect(x: 240, y: 0, width: 70, height: 28), [before, after]))
+        XCTAssertEqual(trailing, 300 - 24 - 70, accuracy: 0.01)
+        let leading = try XCTUnwrap(offset(CGRect(x: -20, y: 0, width: 70, height: 28), [before, after]))
+        XCTAssertEqual(leading, 24, accuracy: 0.01)
+        XCTAssertNotNil(offset(CGRect(x: 10, y: 0, width: 70, height: 28), [before]), "under the leading fade")
+        XCTAssertNil(offset(CGRect(x: 100, y: 0, width: 70, height: 28), [before, after]), "in view")
     }
 
     func testMouseWheelNotchBecomesHorizontalButTrackpadAndModifiedWheelsPassThrough() throws {

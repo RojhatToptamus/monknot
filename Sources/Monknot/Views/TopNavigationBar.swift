@@ -49,6 +49,7 @@ struct TopNavigationBar: View {
     var navigateForward: () -> Void = {}
     var canNavigateBack = false
     var canNavigateForward = false
+    @State private var rowWidth: CGFloat = 0
     @FocusState private var isSearchFocused: Bool
 
     private var hasPreviewMode: Bool {
@@ -84,6 +85,7 @@ struct TopNavigationBar: View {
                 theme: theme,
                 zoomScale: zoomScale
             )
+            .fixedSize(horizontal: true, vertical: false)
             .allowsTopBarWindowActivationEvents()
 
             tabsOrEmptyTitle
@@ -118,6 +120,7 @@ struct TopNavigationBar: View {
                 .allowsTopBarWindowActivationEvents()
         }
         .monknotTitlebarRowLayout(theme: theme, zoomScale: zoomScale)
+        .onGeometryChange(for: CGFloat.self) { $0.size.width } action: { rowWidth = $0 }
         .background {
             WindowTitleBarDragArea()
                 .accessibilityHidden(true)
@@ -190,9 +193,15 @@ struct TopNavigationBar: View {
         .accessibilityValue(hasPreviewMode ? editorMode.rawValue : "Unavailable")
     }
 
+    /// The find bar needs the strip's room in a narrow window; a scrap of a tab beside it says nothing.
+    private var findBarTakesTheStrip: Bool {
+        documentSearch.isPresented && rowWidth > 0 && rowWidth < scaled(Self.narrowRowWidthBase)
+    }
+    private static let narrowRowWidthBase: CGFloat = 640
+
     @ViewBuilder
     private var tabsOrEmptyTitle: some View {
-        if tabs.isEmpty {
+        if tabs.isEmpty || findBarTakesTheStrip {
             WindowTitleBarDragArea()
                 .frame(maxWidth: .infinity, maxHeight: .infinity)
                 .accessibilityHidden(true)

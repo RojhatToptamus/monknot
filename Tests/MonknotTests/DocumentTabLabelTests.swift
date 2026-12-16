@@ -12,7 +12,7 @@ final class DocumentTabLabelTests: XCTestCase {
         )
         XCTAssertEqual(
             DocumentTabLabel.middleElided("Untitled draft number 4.md", toFit: 14) { CGFloat($0.count) },
-            "Untitled\u{2026} 4.md"
+            "Untitled\u{2026}4.md"
         )
         XCTAssertEqual(DocumentTabLabel.middleElided("short.md", toFit: 14) { CGFloat($0.count) }, "short.md")
     }

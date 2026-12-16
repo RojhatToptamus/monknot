@@ -1086,7 +1086,7 @@ a 10 badge for a pinned tab (`pin.fill`, `ink3`) or a file missing on disk (`dan
   document. Momentum and rubber-band come from the platform scroller — do not reimplement them. No
   scrollbar is drawn: the strip is the titlebar's row of 28 tabs, and a bar would crowd them.
 - **Reveal:** activating, opening or restoring a tab scrolls it just inside the strip by the
-  **nearest edge**. **Never centre it** — re-centring moves every other tab out
+  **nearest edge**, clear of the edge fade. **Never centre it** — re-centring moves every other tab out
   from under the pointer, so the tab you meant to click next is somewhere else. If already fully
   visible, nothing scrolls.
 - **Edge fade:** 24pt fade to `chrome` (to `surface` in the terminal card), holding near-opaque

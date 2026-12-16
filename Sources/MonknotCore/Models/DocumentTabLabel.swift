@@ -25,6 +25,10 @@ public enum DocumentTabLabel {
         return labels
     }
 
+    private static func isSpaceOrMark(_ character: Character) -> Bool {
+        character.isWhitespace || character.isPunctuation
+    }
+
     /// Middle-elides `label` to fit `width`, keeping the extension whole: `planting-vege…onth.md`.
     /// The head says what the file is and the end says which one, so both are kept.
     public static func middleElided(
@@ -39,7 +43,10 @@ public enum DocumentTabLabel {
 
         func elided(keeping kept: Int) -> String {
             let endCount = kept / 4
-            return String(body.prefix(kept - endCount)) + "\u{2026}" + String(body.suffix(endCount)) + tail
+            // A space or a mark beside the ellipsis would run together with it.
+            let start = body.prefix(kept - endCount).reversed().drop(while: Self.isSpaceOrMark).reversed()
+            let end = body.suffix(endCount).drop(while: Self.isSpaceOrMark)
+            return String(start) + "\u{2026}" + String(end) + tail
         }
 
         var fitted = elided(keeping: 0)

@@ -13,7 +13,6 @@ struct HorizontalTabOverflowState: Equatable {
     let hasTrailingOverflow: Bool
 
     init(frames: [String: CGRect], viewportWidth: CGFloat, tolerance: CGFloat = 1) {
-        self.frames = frames
         guard viewportWidth > 0 else {
             hiddenIDs = Set(frames.keys)
             hasLeadingOverflow = !frames.isEmpty
@@ -30,17 +29,6 @@ struct HorizontalTabOverflowState: Equatable {
         hasTrailingOverflow = frames.values.contains { $0.maxX > viewportWidth + tolerance }
     }
 
-    func revealEdge(for id: String) -> HorizontalTabRevealEdge? {
-        guard let frame = frames[id], hiddenIDs.contains(id) else { return nil }
-        return frame.minX < 0 ? .leading : .trailing
-    }
-
-    private let frames: [String: CGRect]
-}
-
-enum HorizontalTabRevealEdge: Equatable {
-    case leading
-    case trailing
 }
 
 /// One-shot reveal intent for a horizontally scrolling tab lane. Frame
@@ -54,23 +42,33 @@ struct HorizontalTabRevealRequest: Equatable {
         pendingID = id
     }
 
+    /// The scroll that brings the requested tab into view, clear of the fades at the strip's ends, or
+    /// nil when it is already there.
     mutating func consume(
         frames: [String: CGRect],
-        viewportWidth: CGFloat
-    ) -> (id: String, edge: HorizontalTabRevealEdge)? {
-        guard let pendingID, frames[pendingID] != nil else { return nil }
+        viewportWidth: CGFloat,
+        fade: CGFloat
+    ) -> (id: String, anchor: UnitPoint)? {
+        guard let pendingID, let frame = frames[pendingID] else { return nil }
         self.pendingID = nil
+        let isFirst = !frames.values.contains { $0.minX < frame.minX }
+        let isLast = !frames.values.contains { $0.maxX > frame.maxX }
+        let leading = isFirst ? 0 : fade
+        let trailing = isLast ? viewportWidth : viewportWidth - fade
+        guard frame.minX < leading - 1 || frame.maxX > trailing + 1 else { return nil }
 
-        let overflow = HorizontalTabOverflowState(
-            frames: frames,
-            viewportWidth: viewportWidth
-        )
-        guard let edge = overflow.revealEdge(for: pendingID) else { return nil }
-        return (pendingID, edge)
+        let room = viewportWidth - frame.width
+        // A strip too narrow for the tab and the fades shows the tab from its start.
+        guard room > 2 * fade else { return (pendingID, .leading) }
+        // A unit point names the same place in the tab and in the strip.
+        let minX = frame.minX < leading ? fade : viewportWidth - fade - frame.width
+        return (pendingID, UnitPoint(x: minX / room, y: 0.5))
     }
 }
 
 struct HorizontalTabEdgeShadows: View {
+    static let widthBase: CGFloat = 24
+
     let showsLeading: Bool
     let showsTrailing: Bool
     let theme: AppTheme
@@ -108,7 +106,7 @@ struct HorizontalTabEdgeShadows: View {
             startPoint: .leading,
             endPoint: .trailing
         )
-        .frame(width: MonknotMetrics.interfaceDensity(24, theme: theme, zoomScale: zoomScale))
+        .frame(width: MonknotMetrics.interfaceDensity(Self.widthBase, theme: theme, zoomScale: zoomScale))
     }
 }
 

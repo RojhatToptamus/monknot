@@ -241,13 +241,11 @@ private struct TerminalDrawerTabGroup: View {
     ) {
         guard let action = revealRequest.consume(
             frames: viewportTabFrames,
-            viewportWidth: viewportWidth
+            viewportWidth: viewportWidth,
+            fade: MonknotMetrics.interfaceDensity(HorizontalTabEdgeShadows.widthBase, theme: theme, zoomScale: zoomScale)
         ) else { return }
         DispatchQueue.main.async {
-            proxy.scrollTo(
-                action.id,
-                anchor: action.edge == .leading ? .leading : .trailing
-            )
+            proxy.scrollTo(action.id, anchor: action.anchor)
         }
     }
 }
