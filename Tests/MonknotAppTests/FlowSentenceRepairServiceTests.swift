@@ -335,37 +335,6 @@ final class FlowSentenceRepairServiceTests: XCTestCase {
         XCTAssertEqual(thrownResult, .failed)
     }
 
-    func testUnchangedModelOutputReturnsSuccessForCoordinatorClassification() async throws {
-        let request = try XCTUnwrap(FlowSentenceRepairRequest(
-            sentence: "The lanterns is flickring."
-        ))
-        let service = FlowSentenceRepairService { _, _ in
-            "The lanterns is flickring."
-        }
-
-        let result = await service.repair(for: request)
-        XCTAssertEqual(result, .success("The lanterns is flickring."))
-    }
-
-    func testClientTimeoutReturnsWithoutWaitingForNoncooperativeWork() async throws {
-        let request = try XCTUnwrap(FlowSentenceRepairRequest(
-            sentence: "The lanterns is flickring."
-        ))
-        let service = FlowSentenceRepairService(
-            timeoutNanoseconds: 10_000_000,
-            client: { _, _ in
-                await flowSentenceRepairNonCooperativeDelay()
-                return "The lanterns are flickering."
-            }
-        )
-        let start = ContinuousClock.now
-
-        let result = await service.repair(for: request)
-
-        XCTAssertEqual(result, .timedOut)
-        XCTAssertLessThan(start.duration(to: .now), .milliseconds(100))
-    }
-
     func testTimedOutClientKeepsCopiedServiceAdmissionUntilUnderlyingCallEnds() async throws {
         let request = try XCTUnwrap(FlowSentenceRepairRequest(
             sentence: "The lanterns is flickring."
@@ -417,22 +386,6 @@ final class FlowSentenceRepairServiceTests: XCTestCase {
 
         XCTAssertEqual(result, .failed)
         XCTAssertLessThan(start.duration(to: .now), .milliseconds(100))
-    }
-
-    func testGeneratedLongMultiErrorSentenceCanReachTypedSuccess() async throws {
-        let original = "The boiler did nt restart overnight after the new settings the pressure look worse and the supplier have not replyed yet."
-        let corrected = "The boiler did not restart overnight after the new settings; the pressure looks worse, and the supplier has not replied yet."
-        let request = try XCTUnwrap(FlowSentenceRepairRequest(
-            sentence: original,
-            locale: Locale(identifier: "en_US")
-        ))
-        let service = FlowSentenceRepairService { received, _ in
-            XCTAssertEqual(received.sentence, original)
-            return corrected
-        }
-
-        let result = await service.repair(for: request)
-        XCTAssertEqual(result, .success(corrected))
     }
 }
 

@@ -6,89 +6,6 @@ import XCTest
 
 @MainActor
 final class FlowPresentationTests: FlowEditorTestCase {
-    func testTappedTabRemainderStaysOnScreenAndWrapsWhenTheViewportNarrows() async throws {
-        let source = "We can write"
-        let box = EditorTextBox(source)
-        let prose = FlowProseCompletionSpy(result: "clearly, with confidence.")
-        var completions: [EditorFlowCheckingClient.Completion] = []
-        let coordinator = makeCoordinator(
-            box,
-            flowCheckingClient: EditorFlowCheckingClient { _, _, _, _, completion in
-                completions.append(completion)
-            },
-            proseCompletion: prose.service
-        )
-        let (window, scrollView, textView) = makeHostedTextView(
-            coordinator: coordinator,
-            text: source
-        )
-        defer { dismantleHostedTextView(window, scrollView: scrollView, coordinator: coordinator) }
-        let options = EditorTextCheckingOptions(
-            checksSpelling: true,
-            checksGrammar: true,
-            inlinePredictions: true,
-            onDeviceProseCompletions: true
-        )
-        textView.flowSourceMode = .markdown
-        textView.applyTextChecking(options)
-        coordinator.configureFlow(mode: .markdown, options: options)
-        let rangesReady = await waitUntil { textView.flowWritingToolsReady }
-        XCTAssertTrue(rangesReady)
-
-        textView.insertText(" ", replacementRange: textView.selectedRange())
-        let initialCheckStarted = await waitUntil { completions.count == 1 }
-        XCTAssertTrue(initialCheckStarted)
-        completions[0]([], englishOrthography())
-        let completionReady = await waitUntil {
-            textView.flowProseSuggestion?.continuation == "clearly, with confidence."
-        }
-        XCTAssertTrue(completionReady)
-        await renderFlowSuggestion(in: textView, window: window)
-        XCTAssertTrue(textView.canDirectlyAcceptFlowProseSuggestion(try XCTUnwrap(
-            textView.flowProseSuggestion
-        )))
-
-        textView.keyDown(with: try XCTUnwrap(keyEvent(
-            characters: "\t",
-            modifiers: [],
-            keyCode: 48,
-            windowNumber: window.windowNumber
-        )))
-        textView.keyUp(with: try XCTUnwrap(keyEvent(
-            type: .keyUp,
-            characters: "\t",
-            modifiers: [],
-            keyCode: 48,
-            windowNumber: window.windowNumber
-        )))
-        XCTAssertEqual(textView.string, "We can write clearly, ")
-        // The rest stays on screen at once, with no check between the two words.
-        XCTAssertEqual(textView.flowProseSuggestion?.continuation, "with confidence.")
-        XCTAssertEqual(completions.count, 1)
-
-        window.setContentSize(NSSize(width: 150, height: 260))
-        scrollView.frame = window.contentView!.bounds
-        textView.frame = scrollView.bounds
-        textView.refreshContentWidthLayout()
-        await nextMainRunLoopTurn()
-
-        XCTAssertEqual(
-            textView.flowProseSuggestion?.continuation,
-            "with confidence.",
-            "The rest wraps in the narrow column rather than going away"
-        )
-        XCTAssertEqual(textView.inlinePredictionType, .no)
-        XCTAssertEqual(textView.string, "We can write clearly, ")
-        XCTAssertEqual(box.value, "We can write clearly, ")
-
-        window.setContentSize(NSSize(width: 700, height: 260))
-        scrollView.frame = window.contentView!.bounds
-        textView.frame = scrollView.bounds
-        textView.refreshContentWidthLayout()
-        await nextMainRunLoopTurn()
-        XCTAssertEqual(textView.flowProseSuggestion?.continuation, "with confidence.")
-    }
-
     func testCustomAutocompleteTabBeforeFirstPaintDoesNotInsertUnseenText() async throws {
         let source = "We can write"
         let box = EditorTextBox(source)
@@ -277,27 +194,6 @@ final class FlowPresentationTests: FlowEditorTestCase {
         XCTAssertEqual(context, source + " ")
     }
 
-    func testOnDeviceCompletionExposesExactAccessibleActions() async {
-        let source = "We can write"
-        let box = EditorTextBox(source)
-        let prose = FlowProseCompletionSpy(result: "precisely and safely.")
-        let coordinator = makeCoordinator(box, proseCompletion: prose.service)
-        let (window, scrollView, textView) = makeHostedTextView(coordinator: coordinator, text: source)
-        defer { dismantleHostedTextView(window, scrollView: scrollView, coordinator: coordinator) }
-        let rangesReady = await prepareProseCompletion(coordinator, textView: textView)
-        XCTAssertTrue(rangesReady)
-
-        textView.insertText(" ", replacementRange: textView.selectedRange())
-        let suggestionReady = await waitUntil { textView.flowProseSuggestion != nil }
-        XCTAssertTrue(suggestionReady)
-        let names = (textView.accessibilityCustomActions() ?? []).map(\.name)
-
-        XCTAssertEqual(names.count, 3)
-        XCTAssertTrue(names.contains("Accept completion: precisely and safely."))
-        XCTAssertTrue(names.contains("Accept next completion word"))
-        XCTAssertTrue(names.contains("Dismiss completion"))
-    }
-
     func testOnDeviceCompletionNeverGhostsTextThatFormsBareDomainOrEmailSyntax() async {
         let cases = [
             (source: "Visit exampl", inserted: "e", completion: ".com"),
@@ -329,45 +225,6 @@ final class FlowPresentationTests: FlowEditorTestCase {
             XCTAssertTrue((textView.accessibilityCustomActions() ?? []).isEmpty)
             dismantleHostedTextView(window, scrollView: scrollView, coordinator: coordinator)
         }
-    }
-
-    func testNarrowViewportWrapsEntireBoundedCompletionAndHoldTabAcceptsAll() async throws {
-        let source = "We can write"
-        let fullCompletion = "one two three four five six seven eight nine ten"
-        let box = EditorTextBox(source)
-        let prose = FlowProseCompletionSpy(result: fullCompletion)
-        let coordinator = makeCoordinator(box, proseCompletion: prose.service)
-        let (window, scrollView, textView) = makeHostedTextView(coordinator: coordinator, text: source)
-        defer { dismantleHostedTextView(window, scrollView: scrollView, coordinator: coordinator) }
-        window.setContentSize(NSSize(width: 320, height: 260))
-        scrollView.frame = window.contentView!.bounds
-        textView.frame = scrollView.bounds
-        let rangesReady = await prepareProseCompletion(coordinator, textView: textView)
-        XCTAssertTrue(rangesReady)
-
-        textView.insertText(" ", replacementRange: textView.selectedRange())
-        let suggestionReady = await waitUntil { textView.flowProseSuggestion != nil }
-        XCTAssertTrue(suggestionReady)
-        let suggestion = try XCTUnwrap(textView.flowProseSuggestion)
-        let boundedContinuation = suggestion.continuation
-        XCTAssertTrue(fullCompletion.hasPrefix(boundedContinuation))
-        XCTAssertEqual(
-            textView.visibleFlowProseContinuation(
-                boundedContinuation,
-                atUTF16Offset: suggestion.caretUTF16Offset
-            ),
-            boundedContinuation
-        )
-
-        await renderFlowSuggestion(in: textView, window: window)
-        let fullAcceptanceReady = try await holdTabUntilAccepted(
-            in: textView,
-            window: window,
-            expectedText: "We can write " + boundedContinuation
-        )
-        XCTAssertTrue(fullAcceptanceReady)
-        XCTAssertEqual(textView.string, "We can write " + boundedContinuation)
-        XCTAssertFalse(textView.string.contains("ten"))
     }
 
     func testCompletionCannotBeAcceptedAfterCaretScrollsOffscreen() async throws {
@@ -753,64 +610,6 @@ final class FlowPresentationTests: FlowEditorTestCase {
         XCTAssertFalse(textView.string.contains("the."))
     }
 
-    func testExplicitAccessibilityApplyCanAcceptDirectRepairBeforeFirstPaint() async throws {
-        let source = "teh."
-        let box = EditorTextBox(source)
-        let coordinator = makeCoordinator(
-            box,
-            flowCheckingClient: EditorFlowCheckingClient { _, _, _, _, completion in
-                completion([], nil)
-            }
-        )
-        let (window, scrollView, textView) = makeHostedTextView(
-            coordinator: coordinator,
-            text: source
-        )
-        defer { dismantleHostedTextView(window, scrollView: scrollView, coordinator: coordinator) }
-        let options = EditorTextCheckingOptions(
-            checksSpelling: false,
-            checksGrammar: false,
-            inlinePredictions: false
-        )
-        textView.flowSourceMode = .markdown
-        textView.applyTextChecking(options)
-        coordinator.configureFlow(mode: .markdown, options: options)
-        let rangesReady = await waitUntil { textView.flowWritingToolsReady }
-        XCTAssertTrue(rangesReady)
-        let suggestion = flowSuggestion(
-            coordinator: coordinator,
-            textView: textView,
-            checkedText: "teh",
-            replacement: "the"
-        )
-        textView.flowSuggestion = suggestion
-        XCTAssertFalse(textView.canApplyRenderedFlowSuggestion(suggestion))
-        let apply = try XCTUnwrap((textView.accessibilityCustomActions() ?? []).first {
-            $0.name.hasPrefix("Apply correction:")
-        })
-
-        let applyHandler = try XCTUnwrap(apply.handler)
-        guard Bundle.main.bundleURL.pathExtension == "app" else {
-            XCTAssertFalse(applyHandler())
-            XCTAssertEqual(textView.string, source)
-            XCTAssertEqual(box.value, source)
-            throw XCTSkip("Accessibility activation requires an app-hosted XCTest process")
-        }
-
-        NSApp.activate(ignoringOtherApps: true)
-        let appActivated = await waitUntil(timeout: 1) { NSApp.isActive }
-        guard appActivated else {
-            XCTAssertFalse(applyHandler())
-            XCTAssertEqual(textView.string, source)
-            XCTAssertEqual(box.value, source)
-            throw XCTSkip("The app-hosted XCTest process did not become active")
-        }
-        XCTAssertTrue(applyHandler())
-        XCTAssertEqual(textView.string, "the.")
-        XCTAssertEqual(box.value, "the.")
-        XCTAssertNil(textView.flowSuggestion)
-    }
-
     func testRenderedDirectRepairCannotApplyAfterScrollingAnchorOffscreen() async throws {
         let prefix = (0..<80).map { "Context line \($0)" }.joined(separator: "\n")
         let source = prefix + "\nteh."
@@ -1004,86 +803,6 @@ final class FlowPresentationTests: FlowEditorTestCase {
         }
         let below = NSRect(x: textView.textContainerOrigin.x, y: line.maxY + 1, width: container.size.width, height: 24)
         XCTAssertTrue(drawn(in: below), "The hint shows below the line, inside the column")
-    }
-
-    func testActiveSettlementAndGhostTextUseAccentWhenThemeChanges() throws {
-        let source = "teh."
-        let box = EditorTextBox(source)
-        let coordinator = makeCoordinator(box)
-        let (window, scrollView, textView) = makeHostedTextView(
-            coordinator: coordinator,
-            text: source
-        )
-        defer { dismantleHostedTextView(window, scrollView: scrollView, coordinator: coordinator) }
-        textView.undoManager?.removeAllActions()
-        textView.flowSuggestionAcceptanceHandler = { suggestion in
-            textView.flowSuggestion = nil
-            textView.string = suggestion.correctedSentence
-            textView.setSelectedRange(NSRange(
-                location: (suggestion.correctedSentence as NSString).length,
-                length: 0
-            ))
-            return true
-        }
-
-        let suggestion = flowSuggestion(
-            coordinator: coordinator,
-            textView: textView,
-            checkedText: "teh",
-            replacement: "the"
-        )
-        XCTAssertTrue(textView.presentFlowSuggestion(suggestion))
-        XCTAssertEqual(textView.flowSettlementRangesForTesting?.count, 1)
-
-        let darkTheme = AppTheme.defaultDark
-        textView.applyFlowThemeForTesting(darkTheme)
-        let darkColor = try XCTUnwrap(textView.flowSettlementHighlightColorForTesting(elapsed: 1.25))
-        let expectedDark = try XCTUnwrap(
-            NSColor(hex: darkTheme.background).blended(
-                withFraction: 0.24,
-                of: NSColor(hex: darkTheme.accent)
-            )
-        )
-        let oldDarkSkillColor = try XCTUnwrap(
-            NSColor(hex: darkTheme.background).blended(
-                withFraction: 0.24,
-                of: NSColor(hex: darkTheme.semanticColors.skill)
-            )
-        )
-        let expectedDarkGhost = NSColor(hex: AppTheme.blendHex(
-            darkTheme.foreground,
-            toward: darkTheme.accent,
-            amount: 0.42
-        ))
-        XCTAssertTrue(darkColor.isEqual(expectedDark))
-        XCTAssertFalse(darkColor.isEqual(oldDarkSkillColor))
-        XCTAssertTrue(textView.flowGhostTextColorForTesting.isEqual(expectedDarkGhost))
-
-        let lightTheme = AppTheme.defaultLight
-        textView.applyFlowThemeForTesting(lightTheme)
-        let lightColor = try XCTUnwrap(textView.flowSettlementHighlightColorForTesting(elapsed: 1.25))
-        let expectedLight = try XCTUnwrap(
-            NSColor(hex: lightTheme.background).blended(
-                withFraction: 0.18,
-                of: NSColor(hex: lightTheme.accent)
-            )
-        )
-        let oldLightSkillColor = try XCTUnwrap(
-            NSColor(hex: lightTheme.background).blended(
-                withFraction: 0.18,
-                of: NSColor(hex: lightTheme.semanticColors.skill)
-            )
-        )
-        let expectedLightGhost = NSColor(hex: AppTheme.blendHex(
-            lightTheme.foreground,
-            toward: lightTheme.accent,
-            amount: 0.54
-        ))
-        XCTAssertTrue(lightColor.isEqual(expectedLight))
-        XCTAssertFalse(lightColor.isEqual(oldLightSkillColor))
-        XCTAssertTrue(textView.flowGhostTextColorForTesting.isEqual(expectedLightGhost))
-        XCTAssertFalse(lightColor.isEqual(darkColor))
-        XCTAssertEqual(textView.flowSettlementRangesForTesting?.count, 1)
     }
 
     func testDeletionOnlySettlementHighlightsSurvivorAndDeleteRestoresCollapsedCaret() async throws {

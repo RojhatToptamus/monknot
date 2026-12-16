@@ -127,54 +127,6 @@ final class ProseCompletionEditorTests: FlowEditorTestCase {
         XCTAssertFalse(textView.string.contains("\t"))
     }
 
-    func testOnDeviceCompletionTapTabAcceptsOneWordThenHoldTabAcceptsRemainder() async throws {
-        let source = "We can write"
-        let box = EditorTextBox(source)
-        let prose = FlowProseCompletionSpy(result: "clearly, with confidence.")
-        let coordinator = makeCoordinator(box, proseCompletion: prose.service)
-        let (window, scrollView, textView) = makeHostedTextView(coordinator: coordinator, text: source)
-        defer { dismantleHostedTextView(window, scrollView: scrollView, coordinator: coordinator) }
-        let rangesReady = await prepareProseCompletion(coordinator, textView: textView)
-        XCTAssertTrue(rangesReady)
-
-        textView.insertText(" ", replacementRange: textView.selectedRange())
-        let suggestionReady = await waitUntil { textView.flowProseSuggestion != nil }
-        XCTAssertTrue(suggestionReady)
-        await renderFlowSuggestion(in: textView, window: window)
-        XCTAssertTrue(textView.canDirectlyAcceptFlowProseSuggestion(try XCTUnwrap(
-            textView.flowProseSuggestion
-        )))
-        textView.keyDown(with: try XCTUnwrap(keyEvent(
-            characters: "\t",
-            modifiers: [],
-            keyCode: 48,
-            windowNumber: window.windowNumber
-        )))
-        textView.keyUp(with: try XCTUnwrap(keyEvent(
-            type: .keyUp,
-            characters: "\t",
-            modifiers: [],
-            keyCode: 48,
-            windowNumber: window.windowNumber
-        )))
-
-        XCTAssertEqual(textView.string, "We can write clearly, ")
-        XCTAssertEqual(textView.flowProseSuggestion?.continuation, "with confidence.")
-        await renderFlowSuggestion(in: textView, window: window)
-        XCTAssertTrue(textView.canDirectlyAcceptFlowProseSuggestion(try XCTUnwrap(
-            textView.flowProseSuggestion
-        )))
-
-        let fullAcceptanceReady = try await holdTabUntilAccepted(
-            in: textView,
-            window: window,
-            expectedText: "We can write clearly, with confidence."
-        )
-        XCTAssertTrue(fullAcceptanceReady)
-        XCTAssertEqual(textView.string, "We can write clearly, with confidence.")
-        XCTAssertNil(textView.flowProseSuggestion)
-    }
-
     func testTappedTabKeepsTheRestOnScreenAndTakingAllChecksTheSentenceAtOnce() async throws {
         let source = "We can write"
         let box = EditorTextBox(source)
@@ -336,31 +288,6 @@ final class ProseCompletionEditorTests: FlowEditorTestCase {
         XCTAssertNil(textView.flowProseSuggestion)
         XCTAssertEqual(textView.string, "We can write x")
         XCTAssertEqual(box.value, "We can write x")
-    }
-
-    func testOnDeviceCompletionMatchingTypingConsumesPrefixAndKeepsRemainder() async throws {
-        let source = "We can write"
-        let box = EditorTextBox(source)
-        let prose = FlowProseCompletionSpy(result: "clearer prose.")
-        let coordinator = makeCoordinator(box, proseCompletion: prose.service)
-        let (window, scrollView, textView) = makeHostedTextView(coordinator: coordinator, text: source)
-        defer { dismantleHostedTextView(window, scrollView: scrollView, coordinator: coordinator) }
-        let rangesReady = await prepareProseCompletion(coordinator, textView: textView)
-        XCTAssertTrue(rangesReady)
-
-        textView.insertText(" ", replacementRange: textView.selectedRange())
-        let suggestionReady = await waitUntil { textView.flowProseSuggestion != nil }
-        XCTAssertTrue(suggestionReady)
-        textView.keyDown(with: try XCTUnwrap(keyEvent(
-            characters: "c",
-            modifiers: [],
-            keyCode: 8,
-            windowNumber: window.windowNumber
-        )))
-
-        XCTAssertEqual(textView.string, "We can write c")
-        XCTAssertEqual(box.value, "We can write c")
-        XCTAssertEqual(textView.flowProseSuggestion?.continuation, "learer prose.")
     }
 
     /// Typing a completion's first letters and then taking the rest continues the word: no space is

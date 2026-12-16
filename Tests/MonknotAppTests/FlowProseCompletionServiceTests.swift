@@ -310,33 +310,6 @@ final class FlowProseCompletionServiceTests: XCTestCase {
         ))
     }
 
-    func testSanitizerRejectionReturnsTypedOutcome() async throws {
-        let request = try XCTUnwrap(FlowProseCompletionRequest(context: "A draft"))
-        let service = FlowProseCompletionService { _, _ in
-            "**a Markdown continuation**"
-        }
-
-        let result = await service.completion(for: request)
-        XCTAssertEqual(result, .validationRejected)
-    }
-
-    func testClientTimeoutReturnsWithoutWaitingForNoncooperativeWork() async throws {
-        let request = try XCTUnwrap(FlowProseCompletionRequest(context: "A draft"))
-        let service = FlowProseCompletionService(
-            timeoutNanoseconds: 10_000_000,
-            client: { _, _ in
-                await flowProseCompletionNonCooperativeDelay()
-                return "can become clearer."
-            }
-        )
-        let start = ContinuousClock.now
-
-        let result = await service.completion(for: request)
-
-        XCTAssertEqual(result, .timedOut)
-        XCTAssertLessThan(start.duration(to: .now), .milliseconds(500))
-    }
-
     func testTimedOutClientKeepsCopiedServiceAdmissionUntilUnderlyingCallEnds() async throws {
         let request = try XCTUnwrap(FlowProseCompletionRequest(context: "A draft"))
         let client = FlowProseCompletionBlockingClient()

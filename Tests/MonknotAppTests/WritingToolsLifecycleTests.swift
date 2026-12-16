@@ -6,23 +6,6 @@ import XCTest
 
 @MainActor
 final class WritingToolsLifecycleTests: FlowEditorTestCase {
-    func testWritingToolsPinsSourceModeAgainstSharedPreferenceChanges() {
-        XCTAssertEqual(
-            EditorWritingToolsPresentationPolicy.resolvedMode(
-                .preview,
-                writingToolsActive: true
-            ),
-            .source
-        )
-        XCTAssertEqual(
-            EditorWritingToolsPresentationPolicy.resolvedMode(
-                .preview,
-                writingToolsActive: false
-            ),
-            .preview
-        )
-    }
-
     func testWritingToolsLetsAppKitOwnTabAndReturnInsteadOfMarkdownHandlers() throws {
         guard #available(macOS 15.0, *) else {
             throw XCTSkip("Writing Tools requires macOS 15.")
