@@ -515,6 +515,10 @@ elevation, border or weight: a pressed control fills with `press`, it never shri
 The hover fill covers the whole 28pt box, not an inset — an inset highlight makes the target look
 smaller than it is.
 
+**A list row highlights at once** (the sidebar, Recents, Find in Workspace's results, Links, Settings'
+pages): fill and ink change with no fade, in and out. A pointer crosses a list, and a fade on each row
+would trail behind it; a button is a place it stops, where the short fade reads as an answer.
+
 **A menu's highlight is not a hover.** In every menu — a context menu, the switcher, the outline's
 panel, Quick Open and the other overlays, Preview's menus — the row under the pointer and the row the
 keys chose are **one highlight**: the `selected` fill and `ink`, applied at once, never faded, so it
@@ -537,7 +541,7 @@ only under the pointer or while its menu is open: at rest the callout reads as t
 
 ### 5.6a Cursor
 
-The arrow by default. With Settings › General › Pointer cursor on controls on, every click target in the
+The arrow by default. With Settings › General › Pointing hand over buttons on, every click target in the
 chrome and on Preview's page — buttons, tabs, rows, handles, the toggle's triangle, a callout's title,
 the code language label — shows the pointing hand (`monknotPointerCursor`, CSS
 `var(--interactive-cursor)`). Menu rows keep the arrow, as the system's menus do. Text keeps the
@@ -1830,7 +1834,8 @@ it (112 pt at 1×); a narrower pane hides it rather than letting it cover text.
 Two timings, and a change animates only what it changes. Whatever opens one way closes the same way
 in reverse, however it is closed.
 
-- **120ms ease-out** for a state change: hover, press, selection and focus fade fill and ink; a mark
+- **120ms ease-out** for a control's state change (a list or menu row's is instant, §5.6): hover,
+  press, selection and focus fade fill and ink; a mark
   that comes and goes fades (a tab's close button in place of its glyph, a field's focus ring, the
   tab strip's edge shadows, a selected segment's chip, stale search results dimming); a disclosure
   chevron turns a quarter; a switch's knob slides. Only that property animates: controls use
@@ -2044,7 +2049,7 @@ Before calling any UI work done:
 - [ ] Terminal sessions are tabs showing glyph + number, never a session name.
 - [ ] A divider's handle is `ink` 28 % / 42 %, never accent; the sidebar's thumb stands 2.5 from
       the document's card and takes no width; other chrome lists show a thumb only while they scroll.
-- [ ] Hover animates colour only, 120ms.
+- [ ] Hover animates colour only, 120ms; a list or menu row highlights at once (§5.6).
 - [ ] Every control comes from the shared components; nothing on the screen is a local copy of one.
 - [ ] No `.animation(_:value:)` on a control; a state change animates only what it changes (§11).
 - [ ] Stacked edges measured, not eyeballed: the titlebar's on the sidebar's glyph column and the

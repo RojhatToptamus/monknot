@@ -1000,7 +1000,7 @@ private struct WorkspaceSearchSnippetText: View {
     var body: some View {
         Text(snippet)
             .font(MonknotTypography.rowTitle(theme: theme, zoomScale: zoomScale))
-            .monknotStateStyle(isSelected || isHighlighted ? theme.foregroundColor : theme.mutedForegroundColor)
+            .foregroundStyle(isSelected || isHighlighted ? theme.foregroundColor : theme.mutedForegroundColor)
             .lineLimit(1)
             .truncationMode(.tail)
             .frame(maxWidth: .infinity, alignment: .leading)

@@ -365,12 +365,12 @@ struct MonknotListRowButtonStyle: ButtonStyle {
         @ObservedObject private var contextMenu = MonknotContextMenuController.shared
 
         var body: some View {
-            // Fill and ink changes animate colour only, here and in the row's label, never a frame.
+            // At once, as a menu row's: a fade on every row the pointer crosses would trail behind it.
             configuration.label
                 .environment(\.monknotRowIsHighlighted, isEnabled && (isHovered || configuration.isPressed || isShowingOpen))
                 .background {
                     UnevenRoundedRectangle(cornerRadii: fillCornerRadii)
-                        .monknotStateStyle(fill)
+                        .foregroundStyle(fill)
                 }
                 .contentShape(RoundedRectangle(cornerRadius: cornerRadius))
                 .onHover { isHovered = $0 }
@@ -490,11 +490,11 @@ struct MonknotListRowLabel<Trailing: View>: View {
     var body: some View {
         HStack(spacing: scaled(MonknotMetrics.rowGlyphGapBase)) {
             leadingGlyph
-                .monknotStateStyle(glyphColor)
+                .foregroundStyle(glyphColor)
                 .accessibilityHidden(true)
 
             MonknotRowName(name: title, theme: theme, zoomScale: zoomScale)
-                .monknotStateStyle(labelColor)
+                .foregroundStyle(labelColor)
                 .frame(maxWidth: .infinity, alignment: .leading)
 
             trailing()

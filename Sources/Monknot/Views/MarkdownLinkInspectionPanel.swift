@@ -261,13 +261,13 @@ private struct MarkdownLinkRowLabel: View {
     var body: some View {
         HStack(alignment: .firstTextBaseline, spacing: scaled(MonknotMetrics.rowGlyphGapBase)) {
             MonknotFileKindGlyph(systemImage: systemImage, theme: theme, zoomScale: zoomScale)
-                .monknotStateStyle(theme.sidebarColor(
+                .foregroundStyle(theme.sidebarColor(
                     theme.foregroundColor,
                     opacity: isHighlighted ? 1 : theme.glyphInkOpacity
                 ))
             VStack(alignment: .leading, spacing: scaled(2)) {
                 MonknotRowName(name: title, theme: theme, zoomScale: zoomScale)
-                    .monknotStateStyle(theme.sidebarColor(
+                    .foregroundStyle(theme.sidebarColor(
                         theme.foregroundColor,
                         opacity: isHighlighted ? 1 : theme.labelInkOpacity
                     ))

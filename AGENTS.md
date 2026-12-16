@@ -490,8 +490,9 @@ Before adding custom parsing, indexing, PDF handling, file watching, or renderin
   save state), and `MonknotTypography`'s three styles (label 13/400, title 13/600, secondary 12/400).
   Every component, Settings' included, takes `zoomScale`. `danger` comes from `dangerColor` /
   `dangerSoftFillColor`, never `semanticColors.diffRemoved`.
-  Panel toggles never take an on state. A state change animates only its colour or opacity
-  (`monknotStateStyle`, `monknotStateOpacity` in `MonknotMotion.swift`); a control never takes
+  Panel toggles never take an on state. A control's state change animates only its colour or
+  opacity (`monknotStateStyle`, `monknotStateOpacity` in `MonknotMotion.swift`), a list or menu row's
+  not at all; a control never takes
   `.animation(_:value:)`, which also slides a frame that moves in the same update
   (`MonknotMotionContractTests`). The sidebar's tree keeps its thumb in its gutter
   (`MonknotChromeScrollView`), so it never takes width from the rows, and the rows fade where the list

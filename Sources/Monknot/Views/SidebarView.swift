@@ -1844,7 +1844,7 @@ private struct SidebarWorkspaceChevron: View {
 
     var body: some View {
         MonknotSecondaryGlyph(systemImage: "chevron.down", theme: theme, zoomScale: zoomScale)
-            .monknotStateStyle(
+            .foregroundStyle(
                 !isEnabled
                     ? theme.disabledForegroundColor
                     // A value control's chevron rests at `ink3` and goes to `ink` with its control
@@ -3147,7 +3147,7 @@ private struct SidebarGroupHeaderLabel: View {
 
             Spacer(minLength: 0)
         }
-        .monknotStateStyle(ink)
+        .foregroundStyle(ink)
         .padding(.horizontal, scaled(MonknotMetrics.rowPaddingBase))
         .frame(height: scaled(MonknotMetrics.rowHeightBase))
         .frame(maxWidth: .infinity, alignment: .leading)
