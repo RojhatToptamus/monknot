@@ -488,4 +488,185 @@ final class DocumentTabBarLayoutTests: XCTestCase {
         cgEvent.flags = flags
         return NSEvent(cgEvent: cgEvent)
     }
+
+    func testTabMenuItemsAreDisabledWhileTabsAre() async throws {
+        let theme = AppTheme.defaultDark
+        var closed: [String] = []
+        var pinned: [String] = []
+        let bar = DocumentTabBar(
+            tabs: [
+                WorkspaceTabItem(documentID: "/w/a.md", displayName: "a.md", relativePath: "a.md", kind: .markdown),
+                WorkspaceTabItem(documentID: "/w/b.md", displayName: "b.md", relativePath: "b.md", kind: .markdown),
+            ],
+            selectedDocumentID: "/w/a.md",
+            missingDocumentIDs: [],
+            theme: theme,
+            zoomScale: 1,
+            isDisabled: true,
+            saveState: { _ in .clean },
+            selectTab: { _ in },
+            closeTab: { closed.append($0) },
+            togglePin: { pinned.append($0) },
+            reorderTab: { _, _ in }
+        )
+        let items = try await firstTabMenu(bar, theme: theme).items
+        XCTAssertEqual(items.map(\.title), ["Close Tab", "Close Other Tabs", "", "Pin Tab"])
+        XCTAssertEqual(items.map(\.isEnabled), [false, false, false, false])
+        XCTAssertEqual(closed, [], "Building the menu runs nothing")
+        XCTAssertEqual(pinned, [])
+    }
+
+    /// A tab's menu: Close Tab, Close Other Tabs while another unpinned tab is open, Pin Tab, then the
+    /// location items every file's menu has, each acting on the right-clicked tab.
+    func testTabMenuClosesOthersAndOffersTheLocationItemsOfItsFile() async throws {
+        let theme = AppTheme.defaultDark
+        var closedOthers: [String] = []
+        var copied: [String] = []
+        func makeBar(otherIsPinned: Bool) -> some View {
+            DocumentTabBar(
+                tabs: [
+                    WorkspaceTabItem(documentID: "/w/a.md", displayName: "a.md", relativePath: "a.md", kind: .markdown),
+                    WorkspaceTabItem(documentID: "/w/b.md", displayName: "b.md", relativePath: "b.md", kind: .markdown, isPinned: otherIsPinned),
+                ],
+                selectedDocumentID: "/w/b.md",
+                missingDocumentIDs: [],
+                theme: theme,
+                zoomScale: 1,
+                isDisabled: false,
+                saveState: { _ in .clean },
+                selectTab: { _ in },
+                closeTab: { _ in },
+                togglePin: { _ in },
+                reorderTab: { _, _ in },
+                menu: DocumentTabMenuActions(
+                    closeOtherTabs: { closedOthers.append($0) },
+                    location: { id in (copyPath: { copied.append(id) }, copyRelativePath: {}, revealInFinder: {}) }
+                )
+            )
+        }
+
+        let open = try await firstTabMenu(makeBar(otherIsPinned: false), theme: theme)
+        XCTAssertEqual(open.items.map(\.title), ["Close Tab", "Close Other Tabs", "", "Pin Tab", "", "Copy Path", "Copy Relative Path", "Reveal in Finder"])
+        open.performActionForItem(at: 1)
+        XCTAssertEqual(closedOthers, ["/w/a.md"], "Close Other Tabs keeps the right-clicked tab")
+        open.performActionForItem(at: 5)
+        XCTAssertEqual(copied, ["/w/a.md"], "Copy Path copies the right-clicked tab's file")
+
+        let pinnedOther = try await firstTabMenu(makeBar(otherIsPinned: true), theme: theme)
+        XCTAssertFalse(pinnedOther.items.map(\.title).contains("Close Other Tabs"), "Pinned tabs are never closed by Close Other Tabs")
+    }
+
+    /// ⌘W and a click on its pin leave a pinned tab open, but its menu's Close Tab closes it, and its
+    /// Close Other Tabs closes only the unpinned tabs.
+    func testAPinnedTabsMenuClosesItExplicitly() async throws {
+        let theme = AppTheme.defaultDark
+        var closed: [String] = []
+        var closedOthers: [String] = []
+        var toggled: [String] = []
+        let bar = DocumentTabBar(
+            tabs: [
+                WorkspaceTabItem(documentID: "/w/a.md", displayName: "a.md", relativePath: "a.md", kind: .markdown, isPinned: true),
+                WorkspaceTabItem(documentID: "/w/b.md", displayName: "b.md", relativePath: "b.md", kind: .markdown),
+            ],
+            selectedDocumentID: "/w/a.md",
+            missingDocumentIDs: [],
+            theme: theme,
+            zoomScale: 1,
+            isDisabled: false,
+            saveState: { _ in .clean },
+            selectTab: { _ in },
+            closeTab: { closed.append($0) },
+            togglePin: { toggled.append($0) },
+            reorderTab: { _, _ in },
+            menu: DocumentTabMenuActions(closeOtherTabs: { closedOthers.append($0) })
+        )
+
+        let menu = try await firstTabMenu(bar, theme: theme)
+        XCTAssertEqual(menu.items.map(\.title), ["Close Tab", "Close Other Tabs", "", "Unpin Tab"])
+        menu.performActionForItem(at: 0)
+        XCTAssertEqual(closed, ["/w/a.md"], "Close Tab closes the pinned tab")
+        XCTAssertEqual(toggled, [], "and does not merely unpin it")
+        menu.performActionForItem(at: 1)
+        XCTAssertEqual(closedOthers, ["/w/a.md"])
+        menu.performActionForItem(at: 3)
+        XCTAssertEqual(toggled, ["/w/a.md"])
+    }
+
+    /// A click on a tab that is not selected selects it, at both ends of the zoom.
+    func testAClickOnAnotherTabSelectsIt() async throws {
+        let theme = AppTheme.defaultDark
+        for zoomScale in [1.0, WorkspaceZoomPolicy.maximum] {
+            let chromeHeight = MonknotMetrics.chromeHeight(theme: theme, zoomScale: zoomScale)
+            var selected: String?
+            let host = NSHostingView(rootView: DocumentTabBar(
+                tabs: [
+                    WorkspaceTabItem(documentID: "/Notes.md", displayName: "A.md", relativePath: "Notes.md", kind: .markdown),
+                    WorkspaceTabItem(documentID: "/Active.pdf", displayName: "Active.pdf", relativePath: "Active.pdf", kind: .pdf),
+                ],
+                selectedDocumentID: "/Active.pdf",
+                missingDocumentIDs: [],
+                theme: theme,
+                zoomScale: zoomScale,
+                isDisabled: false,
+                saveState: { _ in .clean },
+                selectTab: { selected = $0 },
+                closeTab: { _ in },
+                togglePin: { _ in },
+                reorderTab: { _, _ in }
+            ).frame(width: 600, height: chromeHeight))
+            host.frame = NSRect(x: 0, y: 0, width: 600, height: chromeHeight)
+            let window = NSWindow(contentRect: host.frame, styleMask: [.borderless], backing: .buffered, defer: false)
+            window.isReleasedWhenClosed = false
+            window.contentView = host
+            window.makeKeyAndOrderFront(nil)
+            defer {
+                window.orderOut(nil)
+                window.contentView = nil
+            }
+
+            // Inside the first tab, clear of its close button.
+            let point = host.convert(NSPoint(x: MonknotMetrics.interfaceDensity(42, theme: theme, zoomScale: zoomScale), y: chromeHeight / 2), to: nil)
+            // SwiftUI takes clicks a pass of the run loop after it lays out, so the click is made again until then.
+            let clicked = await waitUntil {
+                for (type, number) in [(NSEvent.EventType.leftMouseDown, 1), (.leftMouseUp, 2)] {
+                    NSEvent.mouseEvent(
+                        with: type, location: point, modifierFlags: [], timestamp: ProcessInfo.processInfo.systemUptime,
+                        windowNumber: window.windowNumber, context: nil, eventNumber: number, clickCount: 1, pressure: number == 1 ? 1 : 0
+                    ).map(window.sendEvent)
+                }
+                return selected == "/Notes.md"
+            }
+            XCTAssertTrue(clicked, "zoom \(zoomScale)")
+        }
+    }
+
+    /// The right-click menu of the strip's first tab, from the real tab bar in a window.
+    private func firstTabMenu(_ bar: some View, theme: AppTheme) async throws -> NSMenu {
+        let chrome = MonknotMetrics.chromeHeight(theme: theme, zoomScale: 1)
+        let host = NSHostingView(rootView: bar.frame(width: 600, height: chrome))
+        host.frame = NSRect(x: 0, y: 0, width: 600, height: chrome)
+        let window = NSWindow(contentRect: host.frame, styleMask: [.borderless], backing: .buffered, defer: false)
+        window.isReleasedWhenClosed = false
+        window.contentView = host
+        window.makeKeyAndOrderFront(nil)
+        addTeardownBlock { @MainActor in window.orderOut(nil); window.contentView = nil }
+
+        let point = host.convert(NSPoint(x: 40, y: chrome / 2), to: nil)
+        let event = try XCTUnwrap(NSEvent.mouseEvent(
+            with: .rightMouseDown, location: point, modifierFlags: [], timestamp: ProcessInfo.processInfo.systemUptime,
+            windowNumber: window.windowNumber, context: nil, eventNumber: 1, clickCount: 1, pressure: 1
+        ))
+        var menu: NSMenu?
+        let shown = await waitUntil {
+            var view: NSView? = host.hitTest(host.superview?.convert(point, from: nil) ?? point)
+            while let current = view, menu == nil {
+                menu = current.menu(for: event)
+                view = current.superview
+            }
+            return menu != nil
+        }
+        XCTAssertTrue(shown, "The tab has a menu")
+        menu?.update()
+        return try XCTUnwrap(menu)
+    }
 }

@@ -39,7 +39,7 @@ final class MonknotContextMenuTests: FileOperationsTestCase {
     }
 
     private func rowIndex(_ h: SidebarMenuHarness, _ relativePath: String) -> Int? {
-        h.visibleRowPaths().firstIndex(of: relativePath)
+        h.rowIndex(relativePath)
     }
 
     private func rightClick(_ h: SidebarMenuHarness, at point: NSPoint) -> Bool {

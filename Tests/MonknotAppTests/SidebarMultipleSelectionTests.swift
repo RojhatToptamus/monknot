@@ -19,17 +19,7 @@ final class SidebarMultipleSelectionTests: FileOperationsTestCase {
             root.appendingPathComponent(relativePath).standardizedFileURL.path
         }
 
-        /// The rows the sidebar shows, from the folders it saves as open.
-        var rows: [VisibleSidebarNode] {
-            SidebarTreePresentation.visibleNodes(
-                from: store.rootNode?.children ?? [],
-                expandedFolderIDs: WorkspaceTreeExpansionPersistence().load(for: root) ?? []
-            )
-        }
-
-        var rowPaths: [String] {
-            rows.map(\.dropTargetNode.relativePath)
-        }
+        var rowPaths: [String] { harness.rowPaths }
 
         /// What the sidebar selects, as workspace-relative paths in path order.
         var selected: [String] {
@@ -46,17 +36,17 @@ final class SidebarMultipleSelectionTests: FileOperationsTestCase {
         func click(_ relativePath: String, modifiers: NSEvent.ModifierFlags = []) async throws {
             let point = try center(of: relativePath)
             await harness.drag(from: point, to: point, modifiers: modifiers)
-            try? await Task.sleep(nanoseconds: 120_000_000)
+            try? await Task.sleep(nanoseconds: 40_000_000)
         }
 
-        /// A key press to the focused view, as AppKit delivers it.
-        func press(_ characters: String, keyCode: UInt16, modifiers: NSEvent.ModifierFlags = []) async {
+        /// A key press to the focused view, as AppKit delivers it, stamped `pause` seconds from now.
+        func press(_ characters: String, keyCode: UInt16, modifiers: NSEvent.ModifierFlags = [], after pause: TimeInterval = 0) async {
             for type in [NSEvent.EventType.keyDown, .keyUp] {
                 guard let event = NSEvent.keyEvent(
                     with: type,
                     location: .zero,
                     modifierFlags: modifiers,
-                    timestamp: ProcessInfo.processInfo.systemUptime,
+                    timestamp: ProcessInfo.processInfo.systemUptime + pause,
                     windowNumber: harness.window.windowNumber,
                     context: nil,
                     characters: characters,
@@ -66,7 +56,7 @@ final class SidebarMultipleSelectionTests: FileOperationsTestCase {
                 ) else { continue }
                 harness.window.sendEvent(event)
             }
-            try? await Task.sleep(nanoseconds: 60_000_000)
+            try? await Task.sleep(nanoseconds: 20_000_000)
         }
 
         func treeHasFocus() -> Bool {
@@ -220,9 +210,8 @@ final class SidebarMultipleSelectionTests: FileOperationsTestCase {
         XCTAssertEqual(f.selected, ["c.md"])
         await f.press("D", keyCode: 2, modifiers: .shift)
         // "cD" starts nothing; a pause, then "do" starts docs.
-        try await Task.sleep(nanoseconds: 1_100_000_000)
-        await f.press("d", keyCode: 2)
-        await f.press("o", keyCode: 31)
+        await f.press("d", keyCode: 2, after: 1.1)
+        await f.press("o", keyCode: 31, after: 1.2)
         XCTAssertEqual(f.selected, ["docs"])
         XCTAssertEqual(f.store.selectedDocumentID, f.path("a.md"), "Typing opens nothing")
     }
@@ -280,7 +269,7 @@ final class SidebarMultipleSelectionTests: FileOperationsTestCase {
         try await f.click("b.md")
         try await f.click("d.md", modifiers: .command)
         func menu(_ row: String) throws -> NSMenu? {
-            f.harness.contextMenu(row: try XCTUnwrap(f.rowPaths.firstIndex(of: row), row))
+            f.harness.contextMenu(row: try XCTUnwrap(f.harness.rowIndex(row), row))
         }
         f.harness.perform("Copy Path", in: try menu("d.md"))
         XCTAssertEqual(f.harness.copiedPaths.suffix(2).map(\.path), [f.path("b.md"), f.path("d.md")])

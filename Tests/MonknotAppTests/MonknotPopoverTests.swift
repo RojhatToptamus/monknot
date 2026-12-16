@@ -83,6 +83,7 @@ final class MonknotPopoverTests: FileOperationsTestCase {
         }
     }
 
+    @MainActor
     private final class ProbeWindow {
         let window: KeyTestWindow
         let state: ProbeState

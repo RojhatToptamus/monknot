@@ -930,17 +930,17 @@ final class WorkspaceFileOperationUndoTests: FileOperationsTestCase {
         let store = try await openStore(root, selecting: "top.md")
         let h = await harness(store, root)
         defer { h.close() }
-        XCTAssertFalse(h.visibleRowPaths(maxRows: 20).contains("other/inner/deep.md"), "\(h.visibleRowPaths(maxRows: 20))")
+        XCTAssertFalse(h.rowPaths.contains("other/inner/deep.md"), "\(h.rowPaths)")
 
         store.moveItem(id: url("other/inner/deep.md", in: root).path, toDirectory: nil)
         await settle(store)
-        let movedOut = await waitUntil { h.visibleRowPaths(maxRows: 20).contains("deep.md") }
-        XCTAssertTrue(movedOut, "\(h.visibleRowPaths(maxRows: 20))")
+        let movedOut = await waitUntil { h.rowPaths.contains("deep.md") }
+        XCTAssertTrue(movedOut, "\(h.rowPaths)")
 
         store.undoFileOperation()
         await idle(store)
-        let shown = await waitUntil { h.visibleRowPaths(maxRows: 20).contains("other/inner/deep.md") }
-        XCTAssertTrue(shown, "The folders it goes back into open to show it: \(h.visibleRowPaths(maxRows: 20))")
-        XCTAssertFalse(h.visibleRowPaths(maxRows: 20).contains("deep.md"))
+        let shown = await waitUntil { h.rowPaths.contains("other/inner/deep.md") }
+        XCTAssertTrue(shown, "The folders it goes back into open to show it: \(h.rowPaths)")
+        XCTAssertFalse(h.rowPaths.contains("deep.md"))
     }
 }

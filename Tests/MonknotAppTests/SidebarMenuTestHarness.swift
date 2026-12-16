@@ -143,9 +143,9 @@ final class SidebarMenuHarness {
         var stableChecks = 0
         while Date() < deadline {
             let height = treeDocumentView?.bounds.height ?? 0
-            if height > 0, rowCenter(0).flatMap(contextMenu(at:)) != nil {
+            if height > 0, !rows.isEmpty {
                 stableChecks = height == lastHeight ? stableChecks + 1 : 0
-                if stableChecks >= 3 { return true }
+                if stableChecks >= 3, contextMenu(row: 0) != nil { return true }
             }
             lastHeight = height
             try? await Task.sleep(nanoseconds: 30_000_000)
@@ -259,11 +259,37 @@ final class SidebarMenuHarness {
         guard let menu = contextMenu(row: index) else { return nil }
         let before = copiedPaths.count
         guard perform("Copy Path", in: menu), copiedPaths.count > before else { return nil }
-        return copiedPaths.last
+        return copiedPaths.removeLast()
     }
 
-    /// Workspace-relative paths of the tree rows on screen, top to bottom.
-    func visibleRowPaths(maxRows: Int = 16) -> [String] {
+    /// The rows the sidebar shows, from the folders it saves as open.
+    var rows: [VisibleSidebarNode] {
+        SidebarTreePresentation.visibleNodes(
+            from: store.rootNode?.children ?? [],
+            expandedFolderIDs: WorkspaceTreeExpansionPersistence().load(for: root) ?? []
+        )
+    }
+
+    /// Their workspace-relative paths, top to bottom.
+    var rowPaths: [String] {
+        rows.map(\.dropTargetNode.relativePath)
+    }
+
+    /// The place of the row for `relativePath`, once the screen shows it there: after a file operation
+    /// the tree is laid out again a moment later. Nil when it never does.
+    func rowIndex(_ relativePath: String) -> Int? {
+        let url = root.appendingPathComponent(relativePath).standardizedFileURL
+        let deadline = Date().addingTimeInterval(2)
+        repeat {
+            if let index = rowPaths.firstIndex(of: relativePath), rowURL(index) == url { return index }
+            RunLoop.main.run(until: Date().addingTimeInterval(0.01))
+        } while Date() < deadline
+        return nil
+    }
+
+    /// The same, read from the rows on screen: each row's own "Copy Path" item says what it is. A row
+    /// builds its whole menu to answer, so only tests of the rows themselves read them this way.
+    func rowPathsOnScreen(maxRows: Int = 16) -> [String] {
         var result: [String] = []
         for index in 0..<maxRows {
             guard let url = rowURL(index), url != root.standardizedFileURL else { break }

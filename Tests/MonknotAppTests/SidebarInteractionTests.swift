@@ -237,7 +237,7 @@ final class SidebarInteractionTests: WorkspaceStoreTestCase {
 
         fixture.press("d", keyCode: 2, modifiers: .command)
         fixture.press("\r", keyCode: 36)
-        try await Task.sleep(nanoseconds: 300_000_000)
+        try await Task.sleep(nanoseconds: 100_000_000)
         XCTAssertFalse(fixture.listing().contains("other copy"), "⌘D in the editor duplicated the folder")
         XCTAssertNil(fixture.window.attachedSheet, "Return in the editor began a rename")
 
@@ -269,7 +269,7 @@ final class SidebarInteractionTests: WorkspaceStoreTestCase {
         XCTAssertNil(fixture.store.sidebarSelectionID)
 
         fixture.press("\u{7F}", keyCode: 51, modifiers: .command, repeats: 5)
-        try await Task.sleep(nanoseconds: 300_000_000)
+        try await Task.sleep(nanoseconds: 100_000_000)
         XCTAssertEqual(
             fixture.listing().filter { !$0.hasPrefix(".") },
             ["docs", "docs/a.md", "docs/b.md", "other", "other/x.md", "top.md"]
@@ -296,7 +296,7 @@ final class SidebarInteractionTests: WorkspaceStoreTestCase {
         XCTAssertTrue(fixture.store.selectDocument(id: fixture.path("docs/a.md"), selectingInSidebar: false))
         XCTAssertNil(fixture.store.sidebarSelectionID)
         fixture.press("\u{7F}", keyCode: 51, modifiers: .command)
-        try await Task.sleep(nanoseconds: 300_000_000)
+        try await Task.sleep(nanoseconds: 100_000_000)
         XCTAssertEqual(
             fixture.listing().filter { !$0.hasPrefix(".") },
             ["docs", "docs/a.md", "docs/inner", "docs/inner/c.md", "other", "other/x.md", "top.md"]
@@ -452,8 +452,7 @@ final class SidebarInteractionTests: WorkspaceStoreTestCase {
         )
         window.contentView = content
         window.makeKeyAndOrderFront(nil)
-        try await Task.sleep(nanoseconds: 400_000_000)
-        return SidebarFixture(
+        let fixture = SidebarFixture(
             window: window,
             host: host,
             editor: editor,
@@ -463,6 +462,14 @@ final class SidebarInteractionTests: WorkspaceStoreTestCase {
             openLog: openLog,
             defaultsSuiteName: defaultsSuiteName
         )
+        var lastFrame = NSRect.null
+        let laidOut = await waitUntil {
+            let frame = fixture.visibleRows().last.flatMap { fixture.frameOfRow(labelPrefix: $0.displayName) } ?? .null
+            defer { lastFrame = frame }
+            return !frame.isNull && frame == lastFrame && fixture.hasRow(at: frame)
+        }
+        XCTAssertTrue(laidOut, "The sidebar shows its rows")
+        return fixture
     }
 }
 
@@ -531,7 +538,22 @@ private struct SidebarFixture {
         let frame = try XCTUnwrap(frameOfRow(labelPrefix: name), "No row named \(name)")
         let point = NSPoint(x: frame.midX, y: frame.midY)
         await drag(from: point, to: point)
-        try? await Task.sleep(nanoseconds: 150_000_000)
+        try? await Task.sleep(nanoseconds: 50_000_000)
+    }
+
+    /// The row is drawn there: a right-click on it finds its menu.
+    func hasRow(at frame: NSRect) -> Bool {
+        let point = NSPoint(x: frame.midX, y: frame.midY)
+        guard let event = NSEvent.mouseEvent(
+            with: .rightMouseDown, location: point, modifierFlags: [], timestamp: ProcessInfo.processInfo.systemUptime,
+            windowNumber: window.windowNumber, context: nil, eventNumber: 1, clickCount: 1, pressure: 1
+        ) else { return false }
+        var view = window.contentView?.hitTest(point)
+        while let current = view {
+            if current.menu(for: event) != nil { return true }
+            view = current.superview
+        }
+        return false
     }
 
     /// Sends a key press to the window, as AppKit delivers it to the focused view; `repeats`

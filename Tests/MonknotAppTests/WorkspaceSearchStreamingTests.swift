@@ -31,24 +31,24 @@ final class WorkspaceSearchStreamingTests: XCTestCase {
         let documents = try [pdf("a.pdf"), note("b.md", "harbor one\nharbor two"), pdf("c.pdf")]
         state.present(documents: documents)
         state.setQuery("tide", documents: documents)
-        try await waitUntil { !self.state.isSearching || self.state.unreadPDFNames.count == 2 }
+        try await waitOrFail { !self.state.isSearching || self.state.unreadPDFNames.count == 2 }
 
         state.setQuery("harbor", documents: documents)
         XCTAssertTrue(state.showsPreviousResults)
         XCTAssertEqual(WorkspaceSearchStatus.text(for: state), "Searching…")
-        try await waitUntil { self.state.results.count == 2 }
+        try await waitOrFail { self.state.results.count == 2 }
         XCTAssertFalse(state.showsPreviousResults)
         XCTAssertEqual(WorkspaceSearchStatus.text(for: state), "Reading 2 PDFs · 2 matches")
 
         state.selectNextResult()
         let selected = try XCTUnwrap(state.selectedResult)
         pdfs.release("c.pdf")
-        try await waitUntil { self.state.results.count == 3 }
+        try await waitOrFail { self.state.results.count == 3 }
         XCTAssertEqual(state.results.map(\.relativePath), ["b.md", "b.md", "c.pdf"])
         XCTAssertEqual(WorkspaceSearchStatus.text(for: state), "Reading a.pdf · 3 matches")
 
         pdfs.release("a.pdf")
-        try await waitUntil { !self.state.isSearching }
+        try await waitOrFail { !self.state.isSearching }
         XCTAssertEqual(state.results.map(\.relativePath), ["a.pdf", "b.md", "b.md", "c.pdf"])
         XCTAssertEqual(state.selectedResult, selected)
         XCTAssertEqual(WorkspaceSearchStatus.text(for: state), "4 matches in 3 files")
@@ -58,7 +58,7 @@ final class WorkspaceSearchStreamingTests: XCTestCase {
     func testClosingThePanelStopsReadingPDFs() async throws {
         let documents = (0..<6).map { pdf("\($0).pdf") }
         state.present(documents: documents)
-        try await waitUntil { self.pdfs.readings.count == 2 }
+        try await waitOrFail { self.pdfs.readings.count == 2 }
 
         state.dismiss()
         pdfs.releaseAll()
@@ -78,7 +78,7 @@ final class WorkspaceSearchStreamingTests: XCTestCase {
         window.orderFrontRegardless()
         defer { window.close() }
         state.setQuery("harbor", documents: documents)
-        try await waitUntil { self.state.results.count == 41 }
+        try await waitOrFail { self.state.results.count == 41 }
         try await Task.sleep(nanoseconds: 100_000_000)
         let scrollView = try XCTUnwrap(scrollView(in: host))
 
@@ -101,7 +101,7 @@ final class WorkspaceSearchStreamingTests: XCTestCase {
             }
             CFRunLoopAddObserver(CFRunLoopGetMain(), observer, .commonModes)
             pdfs.release(name)
-            try await waitUntil { self.state.results.count == resultCount + 1 }
+            try await waitOrFail { self.state.results.count == resultCount + 1 }
             try await Task.sleep(nanoseconds: 200_000_000)
             CFRunLoopRemoveObserver(CFRunLoopGetMain(), observer, .commonModes)
 
@@ -111,7 +111,7 @@ final class WorkspaceSearchStreamingTests: XCTestCase {
         }
 
         state.setQuery("line", documents: documents)
-        try await waitUntil { !self.state.isSearching }
+        try await waitOrFail { !self.state.isSearching }
         try await Task.sleep(nanoseconds: 100_000_000)
         XCTAssertEqual(scrollView.contentView.bounds.minY, 0, "Another query's results start at the top")
         XCTAssertEqual(scrollView.scrollerStyle, .overlay)

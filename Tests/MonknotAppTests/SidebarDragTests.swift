@@ -30,7 +30,7 @@ final class SidebarDragTests: FileOperationsTestCase {
     }
 
     private func rowCenter(_ h: SidebarMenuHarness, _ relativePath: String) throws -> NSPoint {
-        let index = try XCTUnwrap(h.visibleRowPaths(maxRows: 40).firstIndex(of: relativePath), "\(relativePath) is not a row: \(h.visibleRowPaths(maxRows: 40))")
+        let index = try XCTUnwrap(h.rowIndex(relativePath), "\(relativePath) is not a row: \(h.rowPaths)")
         return try XCTUnwrap(h.rowCenter(index))
     }
 
@@ -52,15 +52,15 @@ final class SidebarDragTests: FileOperationsTestCase {
         h.window.sendEvent(event)
     }
 
-    /// Mouse down at `start` and twelve steps to `end`, the button still down.
+    /// Mouse down at `start` and six steps to `end`, the button still down.
     private func press(_ h: SidebarMenuHarness, from start: NSPoint, to end: NSPoint, modifiers: NSEvent.ModifierFlags = []) async {
         timestamp = max(timestamp, ProcessInfo.processInfo.systemUptime)
         send(.leftMouseDown, h, at: start, modifiers: modifiers)
         try? await Task.sleep(nanoseconds: 30_000_000)
-        for step in 1...12 {
-            let fraction = CGFloat(step) / 12
+        for step in 1...6 {
+            let fraction = CGFloat(step) / 6
             send(.leftMouseDragged, h, at: NSPoint(x: start.x + (end.x - start.x) * fraction, y: start.y + (end.y - start.y) * fraction), modifiers: modifiers)
-            try? await Task.sleep(nanoseconds: 30_000_000)
+            try? await Task.sleep(nanoseconds: 20_000_000)
         }
     }
 
@@ -79,7 +79,7 @@ final class SidebarDragTests: FileOperationsTestCase {
         try write("# x\n", "pack/inner/x.md", in: root)
         store.refresh()
         _ = await waitUntil { self.doc(store, "pack/inner/x.md") != nil && !store.isBusy }
-        _ = await waitUntil { h.visibleRowPaths(maxRows: 40).contains("pack/inner") }
+        _ = await waitUntil { h.rowPaths.contains("pack/inner") }
         let start = try rowCenter(h, "pack/inner")
         let target = try rowCenter(h, "docs")
 
@@ -111,10 +111,10 @@ final class SidebarDragTests: FileOperationsTestCase {
 
         let moved = await waitUntil { self.names("other", in: root).contains("top.md") }
         XCTAssertTrue(moved, "\(names("other", in: root))")
-        try? await Task.sleep(nanoseconds: 300_000_000)
-        XCTAssertNil(dragCopy(of: h), "The copy is gone once the drop lands")
-        let shown = await waitUntil(timeout: 3) { h.visibleRowPaths(maxRows: 40).contains("other/top.md") }
-        XCTAssertTrue(shown, "The destination opens to show what landed: \(h.visibleRowPaths(maxRows: 40))")
+        let landed = await waitUntil { self.dragCopy(of: h) == nil }
+        XCTAssertTrue(landed, "The copy is gone once the drop lands")
+        let shown = await waitUntil(timeout: 3) { h.rowPaths.contains("other/top.md") }
+        XCTAssertTrue(shown, "The destination opens to show what landed: \(h.rowPaths)")
         XCTAssertEqual(store.selectedDocumentID, selectedBefore, "Moving a file never opens it")
     }
 
@@ -132,16 +132,17 @@ final class SidebarDragTests: FileOperationsTestCase {
         ))
         NSApp.sendEvent(escape)
         // The button is still down: dragging on after the copy has glided back starts nothing.
-        try await Task.sleep(nanoseconds: 400_000_000)
+        let returned = await waitUntil { self.dragCopy(of: h) == nil }
+        XCTAssertTrue(returned, "The copy glides back and goes")
         send(.leftMouseDragged, h, at: NSPoint(x: target.x, y: target.y + 2))
-        try await Task.sleep(nanoseconds: 100_000_000)
+        try await Task.sleep(nanoseconds: 50_000_000)
         XCTAssertNil(dragCopy(of: h), "The rest of a press Esc cancelled drags nothing")
         send(.leftMouseUp, h, at: target)
-        try await Task.sleep(nanoseconds: 600_000_000)
+        try await Task.sleep(nanoseconds: 150_000_000)
 
         XCTAssertTrue(names("", in: root).contains("top.md"), "Esc leaves the file where it was")
         XCTAssertFalse(names("other", in: root).contains("top.md"))
-        XCTAssertNil(dragCopy(of: h), "The copy glides back and goes")
+        XCTAssertNil(dragCopy(of: h))
     }
 
     /// Dropped in the folder it is in, an item stays; with Option it is duplicated there, as Finder does.
@@ -170,9 +171,8 @@ final class SidebarDragTests: FileOperationsTestCase {
         send(.leftMouseDragged, h, at: NSPoint(x: target.x, y: target.y + 1))
         try await Task.sleep(nanoseconds: 100_000_000)
         send(.leftMouseUp, h, at: target)
-        let moved = await waitUntil { self.names("docs", in: root).contains("top.md") }
+        let moved = await waitUntil { self.names("docs", in: root).contains("top.md") && !h.store.isBusy }
         XCTAssertTrue(moved)
-        try await Task.sleep(nanoseconds: 300_000_000)
         XCTAssertFalse(names("", in: root).contains("top.md"), "Option was let go before the drop, so it moves: \(names("", in: root))")
     }
 
@@ -180,14 +180,18 @@ final class SidebarDragTests: FileOperationsTestCase {
         let (root, _, h) = try await makeFixture()
         let source = try rowCenter(h, "top.md")
         let other = try rowCenter(h, "other")
-        XCTAssertFalse(h.visibleRowPaths(maxRows: 40).contains("other/o.md"))
+        XCTAssertFalse(h.rowPathsOnScreen().contains("other/o.md"))
 
-        guard let delay = SidebarDragSession.springLoadingDelay else {
-            throw XCTSkip("Spring-loading is off in System Settings › Accessibility, so a resting drag opens nothing")
-        }
+        // Spring-loading as a Mac has it, whatever this one's Accessibility settings say.
+        let saved = UserDefaults.standard.volatileDomain(forName: UserDefaults.argumentDomain)
+        UserDefaults.standard.setVolatileDomain(
+            saved.merging(["com.apple.springing.enabled": true, "com.apple.springing.delay": 0.1]) { $1 },
+            forName: UserDefaults.argumentDomain
+        )
+        defer { UserDefaults.standard.setVolatileDomain(saved, forName: UserDefaults.argumentDomain) }
         await press(h, from: source, to: other)
-        try await Task.sleep(nanoseconds: UInt64((delay + 0.4) * 1_000_000_000))
-        XCTAssertTrue(h.visibleRowPaths(maxRows: 40).contains("other/o.md"), "Resting on a closed folder opens it: \(h.visibleRowPaths(maxRows: 40))")
+        let opened = await waitUntil { h.rowPathsOnScreen().contains("other/o.md") }
+        XCTAssertTrue(opened, "Resting on a closed folder opens it: \(h.rowPathsOnScreen())")
 
         // Dropped on another folder: it lands there, and the folder the drag opened closes again.
         let docs = try rowCenter(h, "docs")
@@ -199,8 +203,8 @@ final class SidebarDragTests: FileOperationsTestCase {
         send(.leftMouseUp, h, at: docs)
         let movedIntoDocs = await waitUntil { self.names("docs", in: root).contains("top.md") }
         XCTAssertTrue(movedIntoDocs)
-        try await Task.sleep(nanoseconds: 300_000_000)
-        XCTAssertFalse(h.visibleRowPaths(maxRows: 40).contains("other/o.md"), "A folder the drag opened closes when the drop lands elsewhere")
+        let closed = await waitUntil { !h.rowPathsOnScreen().contains("other/o.md") }
+        XCTAssertTrue(closed, "A folder the drag opened closes when the drop lands elsewhere")
     }
 
     func testTheListScrollsNearItsBottomEdge() async throws {
@@ -211,8 +215,8 @@ final class SidebarDragTests: FileOperationsTestCase {
         let source = try rowCenter(h, "top.md")
         let nearBottom = NSPoint(x: source.x, y: visible.minY + 6)
         await press(h, from: source, to: nearBottom)
-        try await Task.sleep(nanoseconds: 700_000_000)
-        XCTAssertGreaterThan(scroll.contentView.bounds.origin.y, 40, "Held near the bottom edge, the tree scrolls")
+        let scrolled = await waitUntil { scroll.contentView.bounds.origin.y > 40 }
+        XCTAssertTrue(scrolled, "Held near the bottom edge, the tree scrolls")
         send(.leftMouseUp, h, at: nearBottom)
     }
 

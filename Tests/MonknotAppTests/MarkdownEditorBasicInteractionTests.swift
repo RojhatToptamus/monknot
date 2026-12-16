@@ -1365,4 +1365,18 @@ final class MarkdownEditorBasicInteractionTests: FlowEditorTestCase {
         XCTAssertEqual(box.value, "- first\n- ")
         withExtendedLifetime(window) {}
     }
+
+    func testEditorContextMenuOffersCutCopyPaste() throws {
+        let textView = MarkdownNSTextView()
+        textView.string = "Some words"
+        textView.setSelectedRange(NSRange(location: 0, length: 4))
+        let event = try XCTUnwrap(NSEvent.mouseEvent(
+            with: .rightMouseDown, location: .zero, modifierFlags: [], timestamp: 0,
+            windowNumber: 0, context: nil, eventNumber: 0, clickCount: 1, pressure: 1
+        ))
+        let titles = try XCTUnwrap(textView.menu(for: event)).items.map(\.title)
+        for title in ["Cut", "Copy", "Paste", "Copy Rendered Markdown"] {
+            XCTAssertTrue(titles.contains(title), "\(title) missing from \(titles)")
+        }
+    }
 }
