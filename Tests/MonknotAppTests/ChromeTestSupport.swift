@@ -41,17 +41,6 @@ func skipFrameByFrameRecordingOnCI() throws {
     try XCTSkipIf(ProcessInfo.processInfo.environment["CI"] == "true", "Frame-by-frame motion is recorded on a Mac's display")
 }
 
-func interfaceScales(theme: AppTheme, zoomScale: Double) -> [CGFloat] {
-    [
-        theme.interfaceTextScale(zoomScale: zoomScale),
-        theme.interfaceGlyphScale(zoomScale: zoomScale),
-        theme.interfaceControlScale(zoomScale: zoomScale),
-        theme.interfaceRowScale(zoomScale: zoomScale),
-        theme.interfaceDensityScale(zoomScale: zoomScale),
-    ]
-}
-
-
 extension NSView {
     func allDescendantsForTesting() -> [NSView] {
         subviews + subviews.flatMap { $0.allDescendantsForTesting() }
@@ -66,48 +55,6 @@ extension NSView {
         return false
     }
 
-}
-
-struct ChromeColumnOriginFixture: View {
-    let chromeHeight: CGFloat
-
-    var body: some View {
-        HSplitView {
-            VStack(spacing: 0) {
-                ChromeOriginMarker(identifier: "sidebar")
-                    .frame(maxWidth: .infinity)
-                    .frame(height: chromeHeight)
-                Spacer(minLength: 0)
-            }
-                .frame(minWidth: 260, idealWidth: 320, maxWidth: 440)
-                .ignoresSafeArea(.container, edges: .top)
-
-            VStack(spacing: 0) {
-                ChromeOriginMarker(identifier: "detail")
-                    .frame(maxWidth: .infinity)
-                    .frame(height: chromeHeight)
-                Spacer(minLength: 0)
-            }
-                .ignoresSafeArea(.container, edges: .top)
-        }
-        .overlay(alignment: .topLeading) {
-            ChromeOriginMarker(identifier: "navigation")
-                .frame(width: 160, height: chromeHeight)
-        }
-        .ignoresSafeArea(.container, edges: .top)
-    }
-}
-
-struct ChromeOriginMarker: NSViewRepresentable {
-    let identifier: String
-
-    func makeNSView(context: Context) -> NSView {
-        let view = NSView(frame: .zero)
-        view.identifier = NSUserInterfaceItemIdentifier("Monknot.Test.Chrome.\(identifier)")
-        return view
-    }
-
-    func updateNSView(_ nsView: NSView, context: Context) {}
 }
 
 func keyEvent(

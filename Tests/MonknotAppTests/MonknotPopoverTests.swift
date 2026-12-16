@@ -291,19 +291,19 @@ final class MonknotPopoverTests: FileOperationsTestCase {
 
             controller.close(animated: false)
             probe.close()
-        }
-    }
 
-    func testAListSitsOutsideItsControlSoItsRowsShareTheControlsEdges() async throws {
-        for zoom in [0.8, 2.0] {
-            let probe = await makeProbe(contentKind: .list, zoomScale: zoom)
-            try await open(probe)
-            let control = try XCTUnwrap(controller.openControlFrame)
-            let surface = try XCTUnwrap(controller.openSurfaceFrame)
-            let inset = MonknotMetrics.interfaceDensity(MonknotMetrics.menuListInsetBase, theme: .defaultLight, zoomScale: zoom)
-            XCTAssertEqual(surface.minX, control.minX - inset, accuracy: 0.5, "zoom \(zoom): the list inset outside the control")
+            // A list sits outside its control, so its rows share the control's edges.
+            let list = await makeProbe(contentKind: .list, zoomScale: zoom)
+            try await open(list)
+            let inset = MonknotMetrics.interfaceDensity(MonknotMetrics.menuListInsetBase, theme: theme, zoomScale: zoom)
+            XCTAssertEqual(
+                try XCTUnwrap(controller.openSurfaceFrame).minX,
+                try XCTUnwrap(controller.openControlFrame).minX - inset,
+                accuracy: 0.5,
+                "zoom \(zoom): the list's inset outside the control"
+            )
             controller.close(animated: false)
-            probe.close()
+            list.close()
         }
     }
 

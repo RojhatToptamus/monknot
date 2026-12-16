@@ -162,13 +162,18 @@ final class MonknotPopUpMenuTests: XCTestCase {
     func testAMenuButtonOpensItsCommandsBelowIt() async throws {
         var undone = 0
         let fixture = try makeFixture(menuCommands: [
-            [MonknotPopUpAction(title: "Undo", systemImage: "arrow.uturn.backward") { undone += 1 }],
+            [
+                MonknotPopUpAction(title: "Undo", systemImage: "arrow.uturn.backward") { undone += 1 },
+                MonknotPopUpAction(title: "Redo", systemImage: "arrow.uturn.forward", isEnabled: false) {},
+            ],
             [MonknotPopUpAction(title: "Highlight Selection", systemImage: "highlighter") {}],
         ])
         try await fixture.open()
-        XCTAssertEqual(controller.openTitles, ["Undo", "-", "Highlight Selection"])
+        XCTAssertEqual(controller.openTitles, ["Undo", "Redo", "-", "Highlight Selection"])
+        let items = controller.openModel?.entries.compactMap(\.item) ?? []
+        XCTAssertEqual(items.map(\.isEnabled), [true, false, true])
+        XCTAssertTrue(items.allSatisfy { $0.systemImage != nil && !$0.isChecked && !$0.isValue }, "Commands show glyphs and no check")
         XCTAssertNil(highlightedTitle, "A command menu opens with nothing highlighted")
-        XCTAssertFalse(controller.openModel?.entries.contains { $0.item?.isValue == true } ?? true)
         let surface = try XCTUnwrap(controller.openSurfaceFrame)
         XCTAssertEqual(surface.maxY, fixture.buttonFrameOnScreen.minY - 4, accuracy: 0.5)
         XCTAssertTrue(controller.chooseForTesting("Undo"))

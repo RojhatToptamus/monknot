@@ -83,25 +83,6 @@ final class MonknotControlTests: XCTestCase {
         }
     }
 
-    /// design.md §5.1: an open button (its menu or popover showing) holds the press fill and an ink
-    /// glyph until it closes, as a pop-up does, and a disabled one still draws nothing.
-    func testAnOpenIconButtonHoldsThePressFillAndInk() {
-        for theme in themes {
-            XCTAssertEqual(
-                MonknotIconButton.fill(isActive: false, isOpen: true, drawsActiveBackground: true, isHovered: false, isPressed: false, isDisabled: false),
-                .pressed
-            )
-            XCTAssertEqual(
-                MonknotIconButton.fill(isActive: true, isOpen: true, drawsActiveBackground: true, isHovered: true, isPressed: false, isDisabled: false),
-                .pressed,
-                "Open wins over on and hover"
-            )
-            XCTAssertNil(MonknotIconButton.fill(isActive: false, isOpen: true, drawsActiveBackground: true, isHovered: false, isPressed: false, isDisabled: true))
-            XCTAssertEqual(MonknotIconButton.iconColor(theme: theme, isActive: false, isOpen: true, isHovered: false, isDisabled: false), theme.foregroundColor)
-            XCTAssertEqual(MonknotIconButton.iconColor(theme: theme, isActive: false, isOpen: true, isHovered: false, isDisabled: true), theme.disabledForegroundColor)
-        }
-    }
-
     /// A pop-up's menu is Monknot's menu (design.md §5.3): its values, the current one checked, then its
     /// commands after a separator. Highlighting a value previews it when asked, closing without a
     /// choice restores the value it opened with, a chosen value shows at once and commits as the menu
@@ -185,31 +166,6 @@ final class MonknotControlTests: XCTestCase {
         XCTAssertEqual(entries.first?.item?.systemImage, "pencil.tip")
         XCTAssertEqual(entries.last?.item?.swatch, .yellow)
         XCTAssertTrue(MonknotContextMenuLayout(entries: entries, theme: .defaultDark, zoomScale: 1).hasGlyphColumn)
-    }
-
-    /// A menu button's menu ("More"): groups of commands with their glyphs, separated, each enabled or
-    /// not, and nothing checked.
-    func testMenuButtonCommandsAreGroupedWithTheirGlyphsAndEnabledState() {
-        var undone = 0
-        let presenter = MonknotMenuPresenter(
-            isPresented: .constant(true),
-            actionGroups: [
-                [
-                    MonknotPopUpAction(title: "Undo", systemImage: "arrow.uturn.backward", isEnabled: true) { undone += 1 },
-                    MonknotPopUpAction(title: "Redo", systemImage: "arrow.uturn.forward", isEnabled: false) {},
-                ],
-                [MonknotPopUpAction(title: "Highlight Selection", systemImage: "highlighter") {}],
-            ],
-            theme: .defaultLight,
-            zoomScale: 1
-        )
-        let entries = presenter.makeCoordinator().makeEntries()
-        XCTAssertEqual(entries.map { $0.item?.title ?? "-" }, ["Undo", "Redo", "-", "Highlight Selection"])
-        XCTAssertEqual(entries.compactMap(\.item).map(\.isEnabled), [true, false, true])
-        XCTAssertTrue(entries.compactMap(\.item).allSatisfy { $0.systemImage != nil && !$0.isChecked && !$0.isValue })
-        XCTAssertFalse(MonknotContextMenuLayout(entries: entries, theme: .defaultLight, zoomScale: 1).reservesCheck)
-        entries[0].item?.perform()
-        XCTAssertEqual(undone, 1)
     }
 
     /// design.md §5.7: dragging, the arrow keys and VoiceOver all set the slider through one path that

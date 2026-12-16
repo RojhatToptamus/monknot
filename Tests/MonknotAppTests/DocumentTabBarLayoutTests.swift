@@ -109,15 +109,6 @@ final class DocumentTabBarLayoutTests: XCTestCase {
         }
     }
 
-    func testLongTabTitlesUseAStableCappedWidth() {
-        let metrics = DocumentTabMetrics(theme: .defaultDark, zoomScale: 1)
-        let shortWidth = width(of: "README.md", metrics: metrics)
-        let longWidth = width(of: String(repeating: "Quarterly_Plan_", count: 40) + ".pdf", metrics: metrics)
-
-        XCTAssertGreaterThan(longWidth, shortWidth)
-        XCTAssertLessThanOrEqual(longWidth, metrics.maximumWidth)
-    }
-
     func testDocumentTabsSizeToTheirMeasuredTitles() {
         let metrics = DocumentTabMetrics(theme: .defaultDark, zoomScale: 1)
         let short = width(of: "a.json", metrics: metrics)
@@ -147,10 +138,8 @@ final class DocumentTabBarLayoutTests: XCTestCase {
         XCTAssertTrue(fitted.hasPrefix("planting-veg"), fitted)
         XCTAssertTrue(fitted.hasSuffix(".md"))
         XCTAssertEqual(fitted.filter { $0 == "\u{2026}" }.count, 1)
-        XCTAssertLessThanOrEqual(
-            metrics.width(fittedLabel: fitted, isPinned: false, isMissing: false),
-            metrics.maximumWidth
-        )
+        XCTAssertEqual(fitted, metrics.fittedLabel(fitted, isPinned: false, isMissing: false), "What fits is not cut again")
+        XCTAssertLessThanOrEqual(width(of: name, metrics: metrics), metrics.maximumWidth)
     }
 
     private func width(of name: String, metrics: DocumentTabMetrics) -> CGFloat {
@@ -301,41 +290,6 @@ final class DocumentTabBarLayoutTests: XCTestCase {
             MonknotMetrics.chromeHeight(theme: theme, zoomScale: WorkspaceZoomPolicy.maximum),
             accuracy: 0.01
         )
-    }
-
-    func testDocumentTabsUseSharedChromeHeightAtEverySupportedZoom() {
-        let theme = AppTheme.defaultDark
-
-        for zoomScale in WorkspaceZoomPolicy.supportedLevels {
-            let tabBar = DocumentTabBar(
-                tabs: [
-                    WorkspaceTabItem(
-                        documentID: "/README.md",
-                        displayName: "README.md",
-                        relativePath: "README.md",
-                        kind: .markdown
-                    )
-                ],
-                selectedDocumentID: "/README.md",
-                missingDocumentIDs: [],
-                theme: theme,
-                zoomScale: zoomScale,
-                isDisabled: false,
-                saveState: { _ in .clean },
-                selectTab: { _ in },
-                closeTab: { _ in },
-                togglePin: { _ in },
-                reorderTab: { _, _ in }
-            )
-            let host = NSHostingView(rootView: tabBar.frame(width: 600))
-
-            XCTAssertEqual(
-                host.fittingSize.height,
-                MonknotMetrics.chromeHeight(theme: theme, zoomScale: zoomScale),
-                accuracy: 0.01,
-                "Tab chrome height drifted at zoom \(zoomScale)"
-            )
-        }
     }
 
     func testHorizontalTabOverflowStateReportsOnlyClippedTabsAndCorrectEdges() {

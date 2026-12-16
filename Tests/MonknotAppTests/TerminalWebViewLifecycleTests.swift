@@ -258,11 +258,56 @@ final class TerminalWebViewLifecycleTests: XCTestCase {
         XCTAssertEqual(Array(bytes), [0x1b, 0x5b, 0x4d, UInt8(32 + 65), UInt8(32 + column), UInt8(32 + 1)])
     }
 
+    /// Someone reading back through the output keeps their place while more arrives and while the pane
+    /// is resized, which reports several sizes before the page settles; at the bottom, the terminal
+    /// stays at the bottom.
+    @MainActor
+    func testReadingBackKeepsItsPlaceThroughOutputAndResizes() throws {
+        let (webView, _, teardown) = try loadedTerminal()
+        defer { teardown() }
+        func write(lines: ClosedRange<Int>) {
+            let text = lines.map { "line \($0)\\r\\n" }.joined()
+            _ = evaluateJavaScript("window.monknotWriteBytes(btoa('\(text)'))", in: webView)
+            XCTAssertTrue(waitForJavaScript(
+                "term.buffer.active.getLine(term.buffer.active.length - 2).translateToString(true) === 'line \(lines.upperBound)'",
+                in: webView
+            ))
+        }
+        // A page in no window gets no animation frames.
+        _ = evaluateJavaScript("window.requestAnimationFrame = (callback) => setTimeout(callback, 0); true", in: webView)
+        let distance = "term.buffer.active.baseY - term.buffer.active.viewportY"
+        func resize(to heights: [Int]) {
+            for height in heights {
+                _ = evaluateJavaScript(
+                    "document.getElementById('terminal').style.height = '\(height)px'; postResize({ preserveScroll: true }); true",
+                    in: webView
+                )
+            }
+            XCTAssertTrue(waitForJavaScript("pendingResizeFrame === null", in: webView))
+        }
+
+        write(lines: 1...200)
+        _ = evaluateJavaScript("term.scrollToLine(term.buffer.active.baseY - 50); true", in: webView)
+        let line = try XCTUnwrap(evaluateJavaScript("term.buffer.active.viewportY", in: webView) as? Int)
+        write(lines: 201...210)
+        XCTAssertEqual(evaluateJavaScript("term.buffer.active.viewportY", in: webView) as? Int, line, "New output does not pull the view down")
+
+        let rows = try XCTUnwrap(evaluateJavaScript("term.rows", in: webView) as? Int)
+        resize(to: [330, 260, 200])
+        XCTAssertLessThan(try XCTUnwrap(evaluateJavaScript("term.rows", in: webView) as? Int), rows)
+        XCTAssertEqual(evaluateJavaScript(distance, in: webView) as? Int, 60, "As far from the newest line as before")
+
+        _ = evaluateJavaScript("term.scrollToBottom(); true", in: webView)
+        resize(to: [300, 380])
+        XCTAssertEqual(evaluateJavaScript(distance, in: webView) as? Int, 0)
+    }
+
     func testThemeChangesKeepTheWhiteMappingThePageStartedWith() {
         let theme = AppTheme.defaultLight
         let xterm = TerminalWebView.xtermTheme(theme)
         XCTAssertEqual(xterm["white"], theme.foreground)
         XCTAssertEqual(xterm["brightWhite"], theme.foreground)
+        XCTAssertEqual(xterm["background"], theme.background)
         let html = TerminalWebView.html(theme: theme, fontSize: 13, usePointerCursors: true, fontSmoothing: true)
         XCTAssertTrue(html.contains(TerminalWebView.javaScriptLiteral(xterm)), "The page and theme changes share one theme")
     }

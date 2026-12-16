@@ -166,36 +166,44 @@ final class WorkspaceChromeMetricsTests: XCTestCase {
         }
     }
 
-    func testIconButtonsFillOnlyWhileEnabledAndPressedReplacesHover() {
-        func fill(active: Bool = false, drawsActive: Bool = true, hovered: Bool = false, pressed: Bool = false, disabled: Bool = false) -> MonknotIconButton.Fill? {
-            MonknotIconButton.fill(
-                isActive: active,
-                drawsActiveBackground: drawsActive,
-                isHovered: hovered,
-                isPressed: pressed,
-                isDisabled: disabled
-            )
+    /// design.md §5.1: one fill at a time. Pressed, or open while its menu or popover shows, wins over
+    /// on, and on over hover; a search option that is on shows it in its glyph alone; a disabled button
+    /// is an `ink4` glyph and nothing else, whatever its state.
+    func testAnIconButtonsFillAndGlyphFollowItsState() {
+        typealias State = (active: Bool, open: Bool, drawsActive: Bool, hovered: Bool, pressed: Bool, disabled: Bool)
+        let rows: [(name: String, state: State, fill: MonknotIconButton.Fill?)] = [
+            ("at rest", (false, false, true, false, false, false), nil),
+            ("hovered", (false, false, true, true, false, false), .hover),
+            ("pressed", (false, false, true, true, true, false), .pressed),
+            ("on", (true, false, true, false, false, false), .on),
+            ("on and pressed", (true, false, true, false, true, false), .pressed),
+            ("open", (false, true, true, false, false, false), .pressed),
+            ("on, open and hovered", (true, true, true, true, false, false), .pressed),
+            ("a search option that is on", (true, false, false, false, false, false), nil),
+            ("a search option that is on, hovered", (true, false, false, true, false, false), .hover),
+            ("disabled", (false, false, true, true, true, true), nil),
+            ("disabled while on", (true, false, true, true, true, true), nil),
+            ("disabled while open", (false, true, true, false, false, true), nil),
+        ]
+        for row in rows {
+            let state = row.state
+            XCTAssertEqual(MonknotIconButton.fill(
+                isActive: state.active, isOpen: state.open, drawsActiveBackground: state.drawsActive,
+                isHovered: state.hovered, isPressed: state.pressed, isDisabled: state.disabled
+            ), row.fill, row.name)
+            for theme in [AppTheme.defaultLight, .defaultDark] {
+                let glyph = MonknotIconButton.iconColor(
+                    theme: theme, isActive: state.active, isOpen: state.open, isHovered: state.hovered, isDisabled: state.disabled
+                )
+                if state.disabled {
+                    XCTAssertEqual(glyph, theme.disabledForegroundColor, row.name)
+                } else if state.open {
+                    XCTAssertEqual(glyph, theme.foregroundColor, row.name)
+                } else if row.name == "at rest" {
+                    XCTAssertEqual(glyph, theme.tertiaryForegroundColor, row.name)
+                }
+            }
         }
-
-        XCTAssertNil(fill(), "Idle controls must not create a background")
-        XCTAssertNil(fill(hovered: true, pressed: true, disabled: true), "Disabled controls never fill")
-        XCTAssertEqual(fill(hovered: true), .hover)
-        // design.md §5.1: pressed is its own fill, replacing hover rather than stacking on it.
-        XCTAssertEqual(fill(hovered: true, pressed: true), .pressed)
-        XCTAssertEqual(fill(active: true), .on, "A control that is on takes the neutral on fill, never accent")
-        XCTAssertEqual(fill(active: true, pressed: true), .pressed)
-    }
-
-    func testSearchOptionButtonsUseAccentOnlyActiveAppearance() {
-        XCTAssertNil(
-            MonknotIconButton.fill(isActive: true, drawsActiveBackground: false, isHovered: false, isPressed: false, isDisabled: false),
-            "An active search option must remain unfilled at rest"
-        )
-        XCTAssertEqual(
-            MonknotIconButton.fill(isActive: true, drawsActiveBackground: false, isHovered: true, isPressed: false, isDisabled: false),
-            .hover,
-            "An active search option must use the standard hover surface"
-        )
     }
 
     func testSharedShortcutLabelKeepsModifierClustersAtOneReadableHeight() {
@@ -268,13 +276,16 @@ final class WorkspaceChromeMetricsTests: XCTestCase {
         )
     }
 
-    func testTopNavigationControlsUseSharedChromeHeightAcrossSidebarStatesAndZooms() {
+    /// The titlebar's parts are one 44 pt band and a card's bar is 40 (design.md §10.1, §10.6), at
+    /// every zoom, whatever they hold.
+    func testEveryBarKeepsItsHeightAtEveryZoom() {
         let theme = AppTheme.defaultDark
+        let sessions = TerminalSessionCollectionStore()
+        let tab = WorkspaceTabItem(documentID: "/README.md", displayName: "README.md", relativePath: "README.md", kind: .markdown)
 
-        for zoomScale in WorkspaceZoomPolicy.supportedLevels {
-
-            for isSidebarVisible in [false, true] {
-                let topBar = TopNavigationBar(
+        for zoom in WorkspaceZoomPolicy.supportedLevels {
+            func topBar(isSidebarVisible: Bool) -> some View {
+                TopNavigationBar(
                     editorMode: .constant(.source),
                     isSplitViewEnabled: .constant(false),
                     selectedDocument: nil,
@@ -282,7 +293,7 @@ final class WorkspaceChromeMetricsTests: XCTestCase {
                     isDocumentLoading: false,
                     isSaving: false,
                     theme: theme,
-                    zoomScale: zoomScale,
+                    zoomScale: zoom,
                     isTerminalPresented: true,
                     isSidebarVisible: isSidebarVisible,
                     toggleTerminal: {},
@@ -301,13 +312,36 @@ final class WorkspaceChromeMetricsTests: XCTestCase {
                     togglePinTab: { _ in },
                     reorderTab: { _, _ in }
                 )
-                let host = NSHostingView(rootView: topBar.frame(width: 2_000))
-
+            }
+            let bars: [(name: String, view: AnyView, height: CGFloat)] = [
+                ("titlebar", AnyView(topBar(isSidebarVisible: false).frame(width: 2_000)), 44),
+                ("titlebar beside the sidebar", AnyView(topBar(isSidebarVisible: true).frame(width: 2_000)), 44),
+                ("Back and Forward", AnyView(WindowNavigationControls(
+                    navigateBack: {}, navigateForward: {}, canNavigateBack: true, canNavigateForward: true, theme: theme, zoomScale: zoom
+                )), 44),
+                ("tabs", AnyView(DocumentTabBar(
+                    tabs: [tab],
+                    selectedDocumentID: tab.documentID,
+                    missingDocumentIDs: [],
+                    theme: theme,
+                    zoomScale: zoom,
+                    isDisabled: false,
+                    saveState: { _ in .clean },
+                    selectTab: { _ in },
+                    closeTab: { _ in },
+                    togglePin: { _ in },
+                    reorderTab: { _, _ in }
+                ).frame(width: 600)), 44),
+                ("the terminal's bar", AnyView(TerminalDrawerChromeRow(
+                    sessions: sessions, workingDirectory: nil, theme: theme, zoomScale: zoom, close: {}
+                ).frame(width: 420)), 40),
+            ]
+            for bar in bars {
                 XCTAssertEqual(
-                    host.fittingSize.height,
-                    MonknotMetrics.chromeHeight(theme: theme, zoomScale: zoomScale),
+                    NSHostingView(rootView: bar.view).fittingSize.height,
+                    (bar.height * CGFloat(zoom)).rounded(),
                     accuracy: 0.01,
-                    "Top bar height drifted at zoom \(zoomScale), sidebar visible: \(isSidebarVisible)"
+                    "\(bar.name) at zoom \(zoom)"
                 )
             }
         }

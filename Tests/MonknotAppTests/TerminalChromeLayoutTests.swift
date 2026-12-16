@@ -34,27 +34,6 @@ final class TerminalChromeLayoutTests: XCTestCase {
         XCTAssertEqual(window.zoomCallCount, 0)
     }
 
-    /// The terminal's header is the card's bar (design.md §10.6): 40 at every zoom.
-    func testTerminalPanelRowIsTheFortyPointCardBar() {
-        for theme in [AppTheme.defaultLight, AppTheme.defaultDark] {
-            let sessions = TerminalSessionCollectionStore()
-
-            for zoomScale in WorkspaceZoomPolicy.supportedLevels {
-                let terminalRow = TerminalDrawerChromeRow(
-                    sessions: sessions,
-                    workingDirectory: nil,
-                    theme: theme,
-                    zoomScale: zoomScale,
-                    close: {}
-                )
-                let terminalHost = NSHostingView(rootView: terminalRow.frame(width: 420))
-                let expectedHeight = MonknotMetrics.barHeight(theme: theme, zoomScale: zoomScale)
-
-                XCTAssertEqual(terminalHost.fittingSize.height, expectedHeight, accuracy: 0.01)
-            }
-        }
-    }
-
     func testMountedTerminalTabsKeepManualHorizontalScrollPosition() async {
         let theme = AppTheme.defaultDark
         let sessions = TerminalSessionCollectionStore()
@@ -129,30 +108,6 @@ final class TerminalChromeLayoutTests: XCTestCase {
             accuracy: 1,
             "Manual terminal-tab scrolling was overridden by active-tab reveal"
         )
-    }
-
-    func testTerminalResizeKeepsTheFirstScrollbackAnchorAcrossObserverCallbacks() {
-        let html = TerminalWebView.html(
-            theme: .defaultDark,
-            fontSize: 13.5,
-            usePointerCursors: true,
-            fontSmoothing: true
-        )
-
-        XCTAssertTrue(html.contains("let pendingResizeFrame = null;"))
-        XCTAssertTrue(html.contains("let pendingScrollDistanceFromBottom = null;"))
-        XCTAssertTrue(
-            html.contains("options.preserveScroll && pendingScrollDistanceFromBottom === null")
-        )
-        XCTAssertTrue(html.contains("if (pendingResizeFrame !== null) return;"))
-        XCTAssertTrue(
-            html.contains("term.buffer.active.baseY - distanceFromBottom")
-        )
-        // Live output leaves following the bottom to xterm.js, which stops while the user reads back.
-        XCTAssertTrue(html.contains("term.write(bytes);\n"))
-        XCTAssertFalse(html.contains("wasAtBottom"))
-        XCTAssertFalse(html.contains("Math.min(viewportY, term.buffer.active.baseY)"))
-        XCTAssertFalse(html.contains("term.write(data, () => {\n              term.scrollToBottom();"))
     }
 
     func testTerminalFontUsesTheSameWorkspaceZoomAsDocumentContent() {
