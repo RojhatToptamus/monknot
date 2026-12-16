@@ -783,6 +783,13 @@ struct ContentView: View {
                         chromeAlignment.documentLeadingEdge = edge
                     }
                 }
+                // At rest, so storing a choice never evaluates this view during a movement, and for a
+                // pane the window has no room to show too.
+                panes.onSettle = { [weak panes] in
+                    guard let panes else { return }
+                    if storedSidebarPreference != panes.isWanted(.sidebar) { storedSidebarPreference = panes.isWanted(.sidebar) }
+                    if storedTerminalPreference != panes.isWanted(.terminal) { storedTerminalPreference = panes.isWanted(.terminal) }
+                }
             }
             .onChange(of: reduceMotion, initial: true) { _, reducesMotion in
                 panes.reducesMotion = reducesMotion
@@ -3232,11 +3239,8 @@ struct ContentView: View {
         panes.setShown(.sidebar, isPresented, animated: animated)
     }
 
-    /// The panes came to rest: the window remembers them, and keyboard focus leaves a terminal that
-    /// is no longer on screen.
+    /// What shows has changed: keyboard focus leaves a terminal that is no longer on screen.
     private func handlePanePresentation(from old: WorkspacePanes.Presentation, to new: WorkspacePanes.Presentation) {
-        storedSidebarPreference = panes.isWanted(.sidebar)
-        storedTerminalPreference = panes.isWanted(.terminal)
         mountsTerminal = panes.isWanted(.terminal)
         if new.showsTerminal {
             terminalSessions.ensureActiveTerminal(in: activeTerminalDirectory, workspaceRoot: store.workspaceURL)

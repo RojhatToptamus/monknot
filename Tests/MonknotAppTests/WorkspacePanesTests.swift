@@ -118,6 +118,14 @@ final class WorkspacePanesTests: XCTestCase {
         XCTAssertTrue(reopened)
         try send(.leftMouseUp, grab.x + 60)
         XCTAssertEqual(WorkspacePanes(defaults: defaults).layout.sidebar.width, width + 60, accuracy: 1)
+
+        // Dragged closed, it opens again at the width it had.
+        try send(.leftMouseDown, width + 63)
+        try send(.leftMouseDragged, width)
+        try send(.leftMouseDragged, 20)
+        try send(.leftMouseUp, 20)
+        panes.setShown(.sidebar, true, animated: false)
+        XCTAssertEqual(container.documentCard.frame.minX, width + 60 + WorkspacePaneLayout.gap, accuracy: 1)
     }
 
     /// A closed pane leaves the window's own edge free, so the window can be resized there.

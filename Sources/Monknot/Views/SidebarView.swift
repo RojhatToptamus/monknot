@@ -2639,6 +2639,8 @@ private struct SidebarScrollContainer<Content: View>: FillingViewRepresentable {
         context.coordinator.mouse = mouse
         context.coordinator.workspacePath = workspacePath
         if let place = mouse.lastPlace, place.workspacePath == workspacePath {
+            // The selection it left with was in view once already; only a new one scrolls the list.
+            context.coordinator.revealedRowID = place.revealedRowID
             DispatchQueue.main.async { [weak scrollView, weak hostingView] in
                 guard let scrollView, let hostingView else { return }
                 hostingView.layoutSubtreeIfNeeded()
@@ -2652,7 +2654,9 @@ private struct SidebarScrollContainer<Content: View>: FillingViewRepresentable {
     }
 
     static func dismantleNSView(_ scrollView: SidebarNativeScrollView<Content>, coordinator: Coordinator) {
-        coordinator.mouse?.lastPlace = (coordinator.workspacePath, scrollView.contentView.bounds.minY)
+        coordinator.mouse?.lastPlace = (
+            coordinator.workspacePath, scrollView.contentView.bounds.minY, coordinator.revealedRowID
+        )
     }
 
     func updateNSView(_ scrollView: SidebarNativeScrollView<Content>, context: Context) {
@@ -2692,7 +2696,7 @@ private struct SidebarScrollContainer<Content: View>: FillingViewRepresentable {
 /// held as the mouse went up rather than whenever its handler runs.
 private final class SidebarTreeMouse {
     /// Where the list was scrolled to when it last left the sidebar.
-    var lastPlace: (workspacePath: String?, offset: CGFloat)?
+    var lastPlace: (workspacePath: String?, offset: CGFloat, revealedRowID: String?)?
     var modifierFlags: NSEvent.ModifierFlags = []
     /// The tree's hosting view, in whose coordinates the rows lie.
     weak var treeView: NSView?

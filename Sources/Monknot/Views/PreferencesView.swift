@@ -441,7 +441,7 @@ private struct ExportSettingsView: View {
 
                 menuRow(
                     title: "Margins",
-                    detail: "Default white space around each page",
+                    detail: "White space around each page",
                     selection: Binding(
                         get: { options.marginPreset.rawValue },
                         set: { options.marginPreset = MarkdownPDFMarginPreset(rawValue: $0) ?? .normal }

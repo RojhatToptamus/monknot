@@ -96,10 +96,14 @@ final class WorkspacePanes: ObservableObject {
     var reducesMotion = false
     /// The document card's leading edge in window coordinates, on every frame it moves.
     var onDocumentLeadingEdgeChange: ((CGFloat) -> Void)?
+    /// The panes came to rest, whether or not what shows has changed.
+    var onSettle: (() -> Void)?
     weak var container: WorkspacePaneContainerView?
 
     private let widths: WorkspacePaneWidthStore
     private var hasBegun = false
+    /// The pane's width before the drag under way, which a pane dragged closed opens to again.
+    private var widthBeforeDrag: CGFloat?
 
     init(defaults: UserDefaults = .standard) {
         widths = WorkspacePaneWidthStore(defaults: defaults)
@@ -162,6 +166,7 @@ final class WorkspacePanes: ObservableObject {
     /// dragged under half its minimum.
     func drag(_ pane: WorkspaceSidePane, toWidth width: CGFloat) {
         guard let container else { return }
+        if widthBeforeDrag == nil { widthBeforeDrag = layout[pane].width }
         let minimum = layout.minimumWidth(of: pane)
         let wasWanted = layout[pane].isWanted
         layout[pane].isWanted = width >= minimum * WorkspaceSplitMetrics.closingShare
@@ -175,7 +180,10 @@ final class WorkspacePanes: ObservableObject {
     func finishDragging(_ pane: WorkspaceSidePane) {
         if layout[pane].isWanted {
             widths.save(layout[pane].width, of: pane)
+        } else if let widthBeforeDrag {
+            layout[pane].width = widthBeforeDrag
         }
+        widthBeforeDrag = nil
         container?.dragDidEnd()
     }
 
@@ -188,6 +196,7 @@ final class WorkspacePanes: ObservableObject {
             isTerminalFullWidth: layout.isTerminalFullWidth && resting.showsTerminal
         )
         if presentation != settled { presentation = settled }
+        onSettle?()
     }
 }
 
@@ -387,6 +396,8 @@ final class WorkspacePaneContainerView: NSView {
         if animated, window != nil {
             begin(end, resting: resting)
         } else {
+            // A drag goes on past the point that closes the pane; the closing it started goes on too.
+            if awaited == end { return }
             if awaited != nil { finishMoving() }
             follow(end, resting: resting)
             publishLeadingEdge()

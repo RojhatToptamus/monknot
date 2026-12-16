@@ -134,9 +134,24 @@ struct WindowChromeConfigurator: FillingViewRepresentable {
                 (NSWindow.willEnterFullScreenNotification, true),
                 (NSWindow.willExitFullScreenNotification, false),
             ] {
-                observers.append(center.addObserver(forName: name, object: window, queue: nil) { [weak self] _ in
+                observers.append(center.addObserver(forName: name, object: window, queue: nil) { [weak self, weak window] _ in
                     self?.onFullScreenChange?(isFullScreen)
+                    // AppKit tells only the window's delegate, which is SwiftUI's, that a change failed.
+                    DispatchQueue.main.asyncAfter(deadline: .now() + 2) {
+                        guard let window else { return }
+                        self?.onFullScreenChange?(window.styleMask.contains(.fullScreen))
+                    }
                 })
+            }
+            // Where it ended up, also for a window that was in full screen before this.
+            for name in [NSWindow.didEnterFullScreenNotification, NSWindow.didExitFullScreenNotification, NSWindow.didBecomeKeyNotification] {
+                observers.append(center.addObserver(forName: name, object: window, queue: .main) { [weak self, weak window] _ in
+                    guard let self, let window else { return }
+                    self.onFullScreenChange?(window.styleMask.contains(.fullScreen))
+                })
+            }
+            if window.styleMask.contains(.fullScreen) {
+                DispatchQueue.main.async { [weak self] in self?.onFullScreenChange?(true) }
             }
             let windowLayoutNames: [NSNotification.Name] = [
                 NSWindow.didResizeNotification,
