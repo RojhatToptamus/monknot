@@ -367,5 +367,7 @@ final class WorkspaceStoreLinkMoveRollbackTests: WorkspaceStoreLinkTestCase {
             "[target](Archive/Target.md)\n"
         )
         XCTAssertEqual(store.documentIDRemapEvent?.itemDestinationPath, destination.path)
+        XCTAssertEqual(store.documentIDRemapEvent?.mappings.map(\.destinationID), [destination.path])
+        XCTAssertFalse(FileManager.default.fileExists(atPath: fixture.target.path))
     }
 }

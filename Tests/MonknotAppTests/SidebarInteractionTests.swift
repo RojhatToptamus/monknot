@@ -56,43 +56,6 @@ final class SidebarInteractionTests: WorkspaceStoreTestCase {
 
     // MARK: - Undo routing
 
-    func testUndoAndRedoWithTerminalFocusLeaveTheEditorsEditsAlone() {
-        // The terminal shares the window's undo manager, which holds the editor's edits.
-        for canPerformNative in [true, false] {
-            XCTAssertEqual(
-                monknotUndoCommandDestination(
-                    isPDFDocumentActive: false,
-                    hasNativeEditingFocus: true,
-                    terminalHasFocus: true,
-                    canPerformNative: canPerformNative,
-                    canPerformWorkspaceReplace: true,
-                    canPerformPDF: false
-                ),
-                .unavailable
-            )
-            XCTAssertEqual(
-                monknotUndoCommandDestination(
-                    isPDFDocumentActive: true,
-                    hasNativeEditingFocus: false,
-                    terminalHasFocus: true,
-                    canPerformNative: canPerformNative,
-                    canPerformPDF: true
-                ),
-                .unavailable
-            )
-        }
-        XCTAssertEqual(
-            monknotUndoCommandDestination(
-                isPDFDocumentActive: false,
-                hasNativeEditingFocus: true,
-                terminalHasFocus: false,
-                canPerformNative: true,
-                canPerformPDF: false
-            ),
-            .native
-        )
-    }
-
     // MARK: - Move target resolution
 
     func testMoveTargetRules() {

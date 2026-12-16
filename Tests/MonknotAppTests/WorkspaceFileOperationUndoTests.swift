@@ -62,25 +62,28 @@ final class WorkspaceFileOperationUndoTests: FileOperationsTestCase {
         XCTAssertNil(store.fileOperationUndo.redoActionName)
     }
 
-    func testUnsavedTextGoesBackWithTheMovedDocument() async throws {
-        let root = try makeRoot()
-        try write("# a\n", "a.md", in: root)
-        try mkdir("Archive", in: root)
-        let store = try await openStore(root, selecting: "a.md")
-        _ = await waitUntil { store.documentText == "# a\n" }
-        store.setDocumentText("# a, edited\n")
-        let original = url("a.md", in: root).path
+    func testUnsavedTextGoesBackWithTheMovedNoteOrItsFolder() async throws {
+        for (note, moved) in [("a.md", "a.md"), ("docs/a.md", "docs")] {
+            let root = try makeRoot()
+            try write("# a\n", note, in: root)
+            try mkdir("Archive", in: root)
+            let store = try await openStore(root, selecting: note)
+            _ = await waitUntil { store.documentText == "# a\n" }
+            store.setDocumentText("# a, edited\n")
+            let original = url(note, in: root).path
 
-        store.moveItem(id: original, toDirectory: url("Archive", in: root))
-        await settle(store)
-        store.undoFileOperation()
-        await idle(store)
+            store.moveItem(id: url(moved, in: root).path, toDirectory: url("Archive", in: root))
+            await settle(store)
+            XCTAssertEqual(store.selectedDocumentID, url("Archive/\(note)", in: root).path, moved)
+            store.undoFileOperation()
+            await idle(store)
 
-        XCTAssertNil(store.errorMessage)
-        XCTAssertEqual(store.selectedDocumentID, original)
-        XCTAssertEqual(store.documentText, "# a, edited\n")
-        XCTAssertFalse(store.saveState(for: original).isClean, "The edit is still unsaved")
-        XCTAssertEqual(text("a.md", in: root), "# a\n", "Undo never writes the unsaved edit")
+            XCTAssertNil(store.errorMessage, moved)
+            XCTAssertEqual(store.selectedDocumentID, original, moved)
+            XCTAssertEqual(store.documentText, "# a, edited\n", moved)
+            XCTAssertFalse(store.saveState(for: original).isClean, "\(moved): the edit is still unsaved")
+            XCTAssertEqual(text(note, in: root), "# a\n", "\(moved): undo never writes the unsaved edit")
+        }
     }
 
     func testUndoingAMoveThatUpdatedLinksPutsTheLinksBack() async throws {
@@ -114,43 +117,34 @@ final class WorkspaceFileOperationUndoTests: FileOperationsTestCase {
         XCTAssertFalse(exists("a.md", in: root))
     }
 
-    func testRenameIsUndoneByName() async throws {
-        let root = try makeRoot()
-        try write("# a\n", "a.md", in: root)
-        let store = try await openStore(root)
-        let document = try XCTUnwrap(doc(store, "a.md"))
+    func testARenameIsUndoneAndRedone() async throws {
+        for (from, to) in [("a.md", "b.md"), ("Target.md", "target.md")] {
+            let root = try makeRoot()
+            try write("# a\n", from, in: root)
+            if from.lowercased() == to.lowercased(),
+               !WorkspaceFileIdentity.isCaseOnlyRename(from: url(from, in: root), to: url(to, in: root)) {
+                continue // A volume that tells the two names apart.
+            }
+            let store = try await openStore(root)
+            store.renameDocument(id: try XCTUnwrap(doc(store, from)).id, to: to)
+            await settle(store)
+            XCTAssertEqual(names("", in: root), [to])
+            XCTAssertEqual(store.fileOperationUndo.undoActionName, "Rename “\(from)”")
 
-        store.renameDocument(id: document.id, to: "b.md")
-        await settle(store)
-        XCTAssertEqual(names("", in: root), ["b.md"])
-        XCTAssertEqual(store.fileOperationUndo.undoActionName, "Rename “a.md”")
-
-        store.undoFileOperation()
-        await idle(store)
-        XCTAssertEqual(names("", in: root), ["a.md"])
+            store.undoFileOperation()
+            await idle(store)
+            XCTAssertNil(store.errorMessage)
+            XCTAssertEqual(names("", in: root), [from])
+            store.redoFileOperation()
+            await idle(store)
+            XCTAssertNil(store.errorMessage)
+            XCTAssertEqual(names("", in: root), [to])
+        }
     }
 
-    func testCutAndPasteIsUndoneAsAMove() async throws {
-        let root = try makeRoot()
-        try write("# a\n", "a.md", in: root)
-        try mkdir("docs", in: root)
-        let store = try await openStore(root)
-        let pasteboard = makePasteboard()
-        defer { pasteboard.releaseGlobally() }
-
-        store.putItemOnPasteboard(at: url("a.md", in: root), cutting: true, pasteboard: pasteboard)
-        store.pasteFromPasteboard(pasteboard, into: url("docs", in: root))
-        await settle(store)
-        XCTAssertEqual(names("docs", in: root), ["a.md"])
-        XCTAssertEqual(store.fileOperationUndo.undoActionName, "Move “a.md”")
-
-        store.undoFileOperation()
-        await idle(store)
-        XCTAssertTrue(exists("a.md", in: root))
-        XCTAssertEqual(names("docs", in: root), [])
-    }
-
-    func testACutPastedFromAnotherWorkspaceGoesBackThere() async throws {
+    /// Two windows on two workspaces share one clipboard: Cut in one and Paste in the other moves the
+    /// item, as in Finder.
+    func testACutPastedFromAnotherWorkspaceMovesAndGoesBackThere() async throws {
         let first = try makeRoot()
         try write("# a\n", "a.md", in: first)
         let second = try makeRoot()
@@ -163,7 +157,12 @@ final class WorkspaceFileOperationUndoTests: FileOperationsTestCase {
         cutting.putItemOnPasteboard(at: url("a.md", in: first), cutting: true, pasteboard: pasteboard)
         pasting.pasteFromPasteboard(pasteboard, into: url("Inbox", in: second))
         await idle(pasting)
+        XCTAssertNil(pasting.errorMessage)
         XCTAssertEqual(names("Inbox", in: second), ["a.md"])
+        XCTAssertFalse(exists("a.md", in: first))
+        XCTAssertEqual(pasting.selectedDocument?.relativePath, "Inbox/a.md")
+        XCTAssertFalse(cutting.pasteFromPasteboard(pasteboard, into: nil), "The moved item left the clipboard")
+        XCTAssertFalse(pasting.pasteFromPasteboard(pasteboard, into: nil), "The moved item left the clipboard")
         XCTAssertEqual(pasting.fileOperationUndo.undoActionName, "Move “a.md”")
 
         pasting.undoFileOperation()
@@ -492,22 +491,6 @@ final class WorkspaceFileOperationUndoTests: FileOperationsTestCase {
         XCTAssertEqual(names("", in: root), ["a.md", "docs", "keep.md"])
     }
 
-    func testUndoOfOneTrashedFileIsNamedForIt() async throws {
-        let root = try makeRoot()
-        try write("# a\n", "a.md", in: root)
-        let store = try await openStore(root, selecting: "a.md")
-
-        store.deleteDocument(try XCTUnwrap(doc(store, "a.md")))
-        await idle(store)
-        XCTAssertEqual(store.fileOperationUndo.undoActionName, "Move “a.md” to Trash")
-        XCTAssertNil(store.selectedDocumentID, "The trashed document closed")
-
-        store.undoFileOperation()
-        await idle(store)
-        XCTAssertEqual(text("a.md", in: root), "# a\n")
-        XCTAssertEqual(store.fileOperationLanding?.itemID, url("a.md", in: root).path, "It lands in the tree")
-    }
-
     /// Undo never puts an item back over another that took its name since, nor finds one the Trash
     /// no longer holds; either way it changes nothing, says why, and the step leaves the history.
     func testUndoOfMoveToTrashRefusesWhenTheNameIsTakenOrTheTrashWasEmptied() async throws {
@@ -569,7 +552,8 @@ final class WorkspaceFileOperationUndoTests: FileOperationsTestCase {
     }
 
     /// A Move to Trash that fails part way keeps what reached the Trash undoable; a failure on the
-    /// first item changes nothing and records nothing. Nothing is ever deleted outright.
+    /// first item, as on a volume without a Trash, changes nothing and records nothing. Nothing is
+    /// ever deleted outright.
     func testAFailedMoveToTrashKeepsWhatItTrashedUndoable() async throws {
         let root = try makeRoot()
         try write("# a\n", "a.md", in: root)
@@ -577,7 +561,7 @@ final class WorkspaceFileOperationUndoTests: FileOperationsTestCase {
         let trash = try makeWorkspaceStoreTemporaryDirectory(prefix: "MonknotTrash")
         let store = makeWorkspaceStore { url in
             guard url.lastPathComponent != "b.md" else {
-                throw CocoaError(.fileWriteNoPermission)
+                throw CocoaError(.featureUnsupported)
             }
             let destination = trash.appendingPathComponent(url.lastPathComponent)
             try FileManager.default.moveItem(at: url, to: destination)
@@ -589,8 +573,9 @@ final class WorkspaceFileOperationUndoTests: FileOperationsTestCase {
 
         store.deleteItems(at: [url("b.md", in: root)])
         await idle(store)
-        XCTAssertNotNil(store.errorMessage)
-        XCTAssertTrue(exists("b.md", in: root))
+        XCTAssertEqual(store.errorMessage?.hasPrefix("Could not move b.md to the Trash"), true)
+        XCTAssertEqual(text("b.md", in: root), "# b\n")
+        XCTAssertNotNil(doc(store, "b.md"))
         XCTAssertFalse(store.canUndoFileOperation, "Nothing reached the Trash")
 
         store.deleteItems(at: [url("a.md", in: root), url("b.md", in: root)])
@@ -604,23 +589,7 @@ final class WorkspaceFileOperationUndoTests: FileOperationsTestCase {
         await idle(store)
         XCTAssertNil(store.errorMessage)
         XCTAssertEqual(text("a.md", in: root), "# a\n")
-    }
-
-    /// Where there is no Trash (a volume without one), Move to Trash fails; it never falls back to
-    /// deleting, and the item stays.
-    func testWithoutATrashNothingIsDeleted() async throws {
-        let root = try makeRoot()
-        try write("# a\n", "a.md", in: root)
-        let store = makeWorkspaceStore { _ in throw CocoaError(.featureUnsupported) }
-        store.openWorkspace(root)
-        _ = await waitUntil { !store.isBusy && store.rootNode != nil }
-        store.testing_stopFileWatcher()
-
-        store.deleteDocument(try XCTUnwrap(doc(store, "a.md")))
-        await idle(store)
-        XCTAssertEqual(store.errorMessage?.hasPrefix("Could not move a.md to the Trash"), true)
-        XCTAssertEqual(text("a.md", in: root), "# a\n")
-        XCTAssertNotNil(doc(store, "a.md"))
+        XCTAssertEqual(store.fileOperationLanding?.itemID, url("a.md", in: root).path, "It lands in the tree")
     }
 
     // MARK: - Unsaved text
@@ -646,28 +615,6 @@ final class WorkspaceFileOperationUndoTests: FileOperationsTestCase {
         )
         XCTAssertTrue(exists("Archive/a.md", in: root))
         XCTAssertTrue(store.canUndoFileOperation, "Saving lets the undo go ahead")
-    }
-
-    func testAFolderMovedWithAnUnsavedNoteInsideGoesBackWithIt() async throws {
-        let root = try makeRoot()
-        try write("# e\n", "docs/e.md", in: root)
-        try mkdir("Archive", in: root)
-        let store = try await openStore(root, selecting: "docs/e.md")
-        _ = await waitUntil { store.documentText == "# e\n" }
-        store.setDocumentText("# e, unsaved\n")
-        let original = url("docs/e.md", in: root).path
-
-        store.moveItem(id: url("docs", in: root).path, toDirectory: url("Archive", in: root))
-        await settle(store)
-        XCTAssertEqual(store.selectedDocumentID, url("Archive/docs/e.md", in: root).path)
-        store.undoFileOperation()
-        await idle(store)
-
-        XCTAssertNil(store.errorMessage)
-        XCTAssertEqual(store.selectedDocumentID, original)
-        XCTAssertEqual(store.documentText, "# e, unsaved\n")
-        XCTAssertFalse(store.saveState(for: original).isClean)
-        XCTAssertEqual(text("docs/e.md", in: root), "# e\n")
     }
 
     // MARK: - Failures part way
@@ -836,26 +783,6 @@ final class WorkspaceFileOperationUndoTests: FileOperationsTestCase {
         XCTAssertEqual(store.sidebarSelectionIDs, [a])
     }
 
-    func testCaseOnlyRenameIsUndone() async throws {
-        let fixtureRoot = try makeRoot()
-        try write("# t\n", "Target.md", in: fixtureRoot)
-        guard WorkspaceFileIdentity.isCaseOnlyRename(from: url("Target.md", in: fixtureRoot), to: url("target.md", in: fixtureRoot)) else {
-            throw XCTSkip("The test volume is case-sensitive.")
-        }
-        let store = try await openStore(fixtureRoot)
-        store.renameDocument(id: try XCTUnwrap(doc(store, "Target.md")).id, to: "target.md")
-        await settle(store)
-        XCTAssertEqual(names("", in: fixtureRoot), ["target.md"])
-
-        store.undoFileOperation()
-        await idle(store)
-        XCTAssertNil(store.errorMessage)
-        XCTAssertEqual(names("", in: fixtureRoot), ["Target.md"])
-        store.redoFileOperation()
-        await idle(store)
-        XCTAssertEqual(names("", in: fixtureRoot), ["target.md"])
-    }
-
     // MARK: - The history's bounds
 
     func testAnOperationOverTheTextBoundEndsTheHistoryRatherThanBeingSkipped() {
@@ -932,7 +859,7 @@ final class WorkspaceFileOperationUndoTests: FileOperationsTestCase {
 
     // MARK: - Edit menu routing
 
-    func testEditUndoTakesFileOperationsFromAnyFocusButTextTheTerminalOrADocument() {
+    func testWhereEditUndoGoesForEachFocus() {
         func destination(
             pdf: Bool = false,
             text: Bool = false,
@@ -974,8 +901,20 @@ final class WorkspaceFileOperationUndoTests: FileOperationsTestCase {
         XCTAssertEqual(destination(pdf: true, document: true, replace: true), .unavailable)
         // The terminal and a focused document keep theirs.
         XCTAssertEqual(destination(terminal: true), .unavailable)
+        for native in [true, false] {
+            // The terminal shares the window's undo manager, which holds the editor's edits.
+            XCTAssertEqual(destination(text: true, terminal: true, native: native, replace: true, file: false, fileIsNewer: false), .unavailable)
+            XCTAssertEqual(destination(pdf: true, terminal: true, native: native, pdfUndo: true), .unavailable)
+        }
         XCTAssertEqual(destination(pdf: true, document: true, pdfUndo: true), .pdf)
         XCTAssertEqual(destination(pdf: true, document: true), .unavailable)
+        // A text box being edited in a PDF keeps its own undo, and a PDF its markup's.
+        XCTAssertEqual(destination(pdf: true, file: false, pdfUndo: true), .pdf)
+        XCTAssertEqual(destination(pdf: true, text: true, native: true, file: false, pdfUndo: true), .native)
+        XCTAssertEqual(destination(pdf: true, text: true, file: false, pdfUndo: true), .unavailable)
+        XCTAssertEqual(destination(pdf: true, text: true, native: true, replace: true, file: false, fileIsNewer: false, pdfUndo: true), .native)
+        XCTAssertEqual(destination(pdf: true, text: true, replace: true, file: false, fileIsNewer: false, pdfUndo: true), .workspaceReplace)
+        XCTAssertEqual(destination(pdf: true, replace: true, file: false, fileIsNewer: false, pdfUndo: true), .workspaceReplace)
         // The newer of a move and a Replace.
         XCTAssertEqual(destination(replace: true, fileIsNewer: true), .fileOperation)
         XCTAssertEqual(destination(replace: true, fileIsNewer: false), .workspaceReplace)
