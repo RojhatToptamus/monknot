@@ -1435,7 +1435,9 @@ ruled.
 
 Narrower, the bar folds rather than wraps: first Undo and Redo move into More (`ellipsis`, a menu
 button); then the modes and Add Text Box become one tool pop-up, and Highlight, Underline and Strike
-Through Selection join Undo and Redo in More. The pages sit on the card's
+Through Selection join Undo and Redo in More. Under 390 wide the navigator and the pages' appearance
+join them and the page count goes; under 262 (a large zoom beside a side pane) the tools do too, so only
+More, zoom and Save stand in the bar. No control is ever cut by the card's edge. The pages sit on the card's
 surface tinted by the `track`, so a white page stands off it; the navigator sits on the surface, its
 divider `line2`, its lists the row primitive in the 10 list inset (selection 10 from the edge, text
 18), with the neutral selection.

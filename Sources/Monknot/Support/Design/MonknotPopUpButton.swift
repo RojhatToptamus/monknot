@@ -17,6 +17,7 @@ struct MonknotPopUpAction: Identifiable {
     let title: String
     var systemImage: String?
     var isEnabled = true
+    var isChecked = false
     let action: () -> Void
 
     var id: String { title }
@@ -323,6 +324,7 @@ struct MonknotMenuPresenter: FillingViewRepresentable {
                         systemImage: command.systemImage ?? known?.systemImage,
                         isEnabled: command.isEnabled,
                         isDestructive: known?.isDestructive == true,
+                        isChecked: command.isChecked,
                         perform: command.action
                     )))
                 }

@@ -61,7 +61,7 @@ final class PDFNavigatorLayoutTests: PDFNavigatorTestCase {
 
         XCTAssertTrue(container.navigatorView.thumbnailView.pdfView === container.pdfView)
         XCTAssertTrue(container.pdfView.document === document)
-        XCTAssertEqual(container.navigatorView.thumbnailView.thumbnailSize, NSSize(width: 184, height: 260))
+        XCTAssertEqual(container.navigatorView.thumbnailView.thumbnailSize, NSSize(width: 184, height: 230))
         XCTAssertEqual(container.navigatorView.thumbnailView.maximumNumberOfColumns, 1)
         XCTAssertEqual(container.navigatorView.outlineView.rowHeight, 28)
         XCTAssertEqual(container.navigatorView.annotationTableView.rowHeight, 28)
@@ -141,9 +141,9 @@ final class PDFNavigatorLayoutTests: PDFNavigatorTestCase {
             XCTAssertEqual(metrics.selectionCornerRadius, density(8))
             XCTAssertEqual(metrics.emptyFontSize, text(12))
             XCTAssertEqual(metrics.emptyInset, density(16))
-            let thumbnailSize = metrics.thumbnailSize(forPanelWidth: item.preferred)
-            XCTAssertEqual(thumbnailSize.width, (item.preferred * 0.74).rounded())
-            XCTAssertEqual(thumbnailSize.height, (thumbnailSize.width * sqrt(2)).rounded())
+            // A slide's cell is as low as the slide, so no empty band stands around it.
+            let slide = metrics.thumbnailSize(forPanelWidth: item.preferred, pageRatio: 9.0 / 16)
+            XCTAssertEqual(slide, NSSize(width: (item.preferred * 0.74).rounded(), height: (slide.width * 9 / 16).rounded()))
         }
     }
 
@@ -254,7 +254,7 @@ final class PDFNavigatorLayoutTests: PDFNavigatorTestCase {
 
         XCTAssertEqual(navigator.metrics, metrics)
         XCTAssertEqual(navigator.thumbnailView.thumbnailSize, firstThumbnailSize)
-        XCTAssertEqual(firstThumbnailSize, NSSize(width: 229, height: 324))
+        XCTAssertEqual(firstThumbnailSize, NSSize(width: 229, height: 286))
         XCTAssertEqual(navigator.outlineView.rowHeight, 35)
         XCTAssertEqual(navigator.outlineView.indentationPerLevel, 18)
         XCTAssertEqual(navigator.annotationTableView.rowHeight, 35)

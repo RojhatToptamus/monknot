@@ -320,11 +320,22 @@ private enum PDFLoadState: Equatable {
     }
 }
 
-/// The PDF bar's three widths, widest first.
+/// The PDF bar's widths, widest first.
 private enum PDFToolbarLayout: Equatable {
     case regular
     case compact
     case minimal
+    /// Beside a side pane in a small window: the navigator, the page count and the pages' appearance
+    /// are in More too.
+    case narrow
+    /// At a large zoom there: More has the tools as well, and only zoom and Save stand beside it.
+    case tight
+
+    /// The bar's width, at scale 1, under which the view's group no longer fits beside the layouts.
+    static let narrowWidthBase: CGFloat = 390
+    static let tightWidthBase: CGFloat = 262
+
+    var isNarrow: Bool { self == .narrow || self == .tight }
 }
 
 enum PDFAnnotationStyleDisclosure: Equatable {
@@ -783,6 +794,7 @@ private struct PDFAnnotationToolbar: View {
     let addFreeText: () -> Void
     let updateFreeTextFormatting: (PDFFreeTextFormatting) -> Void
 
+    @State private var barWidth: CGFloat = 0
     @State private var strokeWidthPopoverLayout: PDFToolbarLayout?
     @State private var isFreeTextFormattingPresented = false
     @State private var freeTextFontFamilies: [String] = []
@@ -794,21 +806,34 @@ private struct PDFAnnotationToolbar: View {
         )
     }
 
+    /// Decided by the bar's width alone, so a tool or a selection never moves the view's group.
+    private var narrowLayout: PDFToolbarLayout? {
+        let base = barWidth / MonknotMetrics.interfaceDensity(1, theme: theme, zoomScale: zoomScale)
+        guard barWidth > 0, base < PDFToolbarLayout.narrowWidthBase else { return nil }
+        return base < PDFToolbarLayout.tightWidthBase ? .tight : .narrow
+    }
+
     var body: some View {
         // The page appearance, zoom and Save sit outside the layouts, so changing tools, selecting
         // text or dirtying the document never moves them.
         MonknotBar(theme: theme, zoomScale: zoomScale) {
-            ViewThatFits(in: .horizontal) {
-                toolbar(.regular)
-                toolbar(.compact)
-                toolbar(.minimal)
+            Group {
+                if let narrowLayout {
+                    toolbar(narrowLayout)
+                } else {
+                    ViewThatFits(in: .horizontal) {
+                        toolbar(.regular)
+                        toolbar(.compact)
+                        toolbar(.minimal)
+                    }
+                }
             }
             .frame(maxWidth: .infinity, alignment: .leading)
 
             MonknotBarGroupGap(theme: theme, zoomScale: zoomScale)
 
             // How the pages look and how large: one group, the view's.
-            if !isImage {
+            if !isImage, narrowLayout == nil {
                 pageAppearancePopUp
             }
             PDFZoomToolbarGroup(
@@ -822,6 +847,9 @@ private struct PDFAnnotationToolbar: View {
 
             saveButton
         }
+        // The room the card gives, not what the controls would take.
+        .frame(minWidth: 0, maxWidth: .infinity, alignment: .leading)
+        .onGeometryChange(for: CGFloat.self) { $0.size.width } action: { barWidth = $0 }
         // Disabled while loading: every control draws itself at `ink4`, nothing is dimmed on top.
         .disabled(!isDocumentAvailable)
         .onChange(of: interactionMode) { _, mode in
@@ -840,10 +868,10 @@ private struct PDFAnnotationToolbar: View {
     }
 
     /// The widest layout that fits wins. Compact moves Undo and Redo into More; minimal also folds
-    /// the modes and markup actions into the tool pop-up and More.
+    /// the modes and markup actions into the tool pop-up and More. Narrow and tight fold the rest.
     private func toolbar(_ layout: PDFToolbarLayout) -> some View {
         HStack(spacing: MonknotMetrics.interfaceDensity(MonknotMetrics.barItemGapBase, theme: theme, zoomScale: zoomScale)) {
-            if !isImage {
+            if !isImage, !layout.isNarrow {
                 navigatorButton
                 pageIndicator
                 groupGap
@@ -856,19 +884,23 @@ private struct PDFAnnotationToolbar: View {
             }
 
             Group {
-                if layout == .minimal {
-                    toolPopUp
-                } else {
+                switch layout {
+                case .regular, .compact:
                     modeControl
                     groupGap
                     markupButtons
+                    styleControls(layout)
+                case .minimal, .narrow:
+                    toolPopUp
+                    styleControls(layout)
+                case .tight:
+                    EmptyView()
                 }
-                styleControls(layout)
             }
             .disabled(!isMarkupSupported)
 
             if layout != .regular {
-                groupGap
+                if layout != .tight { groupGap }
                 moreMenu(layout)
             }
         }
@@ -1151,7 +1183,17 @@ private struct PDFAnnotationToolbar: View {
             MonknotPopUpAction(title: "Undo", systemImage: "arrow.uturn.backward", isEnabled: canUndo, action: undo),
             MonknotPopUpAction(title: "Redo", systemImage: "arrow.uturn.forward", isEnabled: canRedo, action: redo)
         ]]
-        if layout == .minimal, !isImage {
+        if layout == .tight {
+            commands.append(modes.map { mode in
+                MonknotPopUpAction(
+                    title: mode.title,
+                    systemImage: mode.systemImage,
+                    isEnabled: isMarkupSupported,
+                    isChecked: mode == interactionMode
+                ) { interactionMode = mode }
+            } + [MonknotPopUpAction(title: "Add Text Box", systemImage: "character.textbox", isEnabled: isMarkupSupported, action: addFreeText)])
+        }
+        if layout == .minimal || layout.isNarrow, !isImage {
             commands.append([
                 MonknotPopUpAction(title: "Highlight Selection", systemImage: "highlighter", isEnabled: isMarkupSupported) {
                     runMarkup(.highlight)
@@ -1163,6 +1205,22 @@ private struct PDFAnnotationToolbar: View {
                     runMarkup(.strikeOut)
                 }
             ])
+        }
+        if layout.isNarrow, !isImage {
+            commands.append([
+                MonknotPopUpAction(
+                    title: isNavigatorPresented ? "Hide PDF Navigator" : "Show PDF Navigator",
+                    systemImage: MonknotWorkspaceIcons.pdfNavigator,
+                    action: toggleNavigator
+                )
+            ])
+            commands.append(PDFPageAppearance.allCases.map { appearance in
+                MonknotPopUpAction(
+                    title: "\(appearance.title) Pages",
+                    systemImage: appearance.systemImage,
+                    isChecked: appearance == pageAppearance
+                ) { pageAppearance = appearance }
+            })
         }
         return MonknotMenuButton(
             systemImage: "ellipsis",
@@ -1382,10 +1440,23 @@ struct PDFNavigatorMetrics: Equatable {
         )
     }
 
-    func thumbnailSize(forPanelWidth panelWidth: CGFloat) -> NSSize {
+    /// `pageRatio` is a page's height over its width: a slide's cell is as low as the slide, so its
+    /// number stands right below it.
+    func thumbnailSize(forPanelWidth panelWidth: CGFloat, pageRatio: CGFloat) -> NSSize {
         let availableWidth = max(1, panelWidth - (contentInset * 2))
         let width = min(availableWidth, max(1, (panelWidth * 0.74).rounded()))
-        return NSSize(width: width, height: (width * sqrt(2)).rounded())
+        return NSSize(width: width, height: (width * pageRatio).rounded())
+    }
+
+    /// The ratio of the tallest of the document's first pages, which all get one cell size.
+    static func pageRatio(of document: PDFDocument?) -> CGFloat {
+        let ratios = (0..<min(40, document?.pageCount ?? 0)).compactMap { index -> CGFloat? in
+            guard let page = document?.page(at: index) else { return nil }
+            let size = page.bounds(for: .cropBox).size
+            guard size.width > 0, size.height > 0 else { return nil }
+            return page.rotation % 180 == 0 ? size.height / size.width : size.width / size.height
+        }
+        return min(2, max(0.4, ratios.max() ?? sqrt(2)))
     }
 }
 
@@ -1835,6 +1906,8 @@ final class PDFNavigatorView: NSView, NSOutlineViewDataSource, NSOutlineViewDele
     private var labelColor = NSColor.secondaryLabelColor
     private(set) var metrics = PDFNavigatorMetrics(theme: .defaultLight, workspaceZoomScale: 1)
     private var appliedTheme: AppTheme?
+    private var pageRatio: CGFloat = sqrt(2)
+    private var panelWidth: CGFloat = 0
 
     override init(frame frameRect: NSRect) {
         super.init(frame: frameRect)
@@ -1871,6 +1944,8 @@ final class PDFNavigatorView: NSView, NSOutlineViewDataSource, NSOutlineViewDele
         outlineRoot = nil
         annotationsNeedReload = true
         annotationItems = []
+        pageRatio = PDFNavigatorMetrics.pageRatio(of: pdfView?.document)
+        updatePanelWidth(panelWidth)
         if isPresented {
             showSelectedSection()
         }
@@ -1953,7 +2028,8 @@ final class PDFNavigatorView: NSView, NSOutlineViewDataSource, NSOutlineViewDele
 
     func updatePanelWidth(_ panelWidth: CGFloat) {
         guard panelWidth > 0 else { return }
-        let thumbnailSize = metrics.thumbnailSize(forPanelWidth: panelWidth)
+        self.panelWidth = panelWidth
+        let thumbnailSize = metrics.thumbnailSize(forPanelWidth: panelWidth, pageRatio: pageRatio)
         if thumbnailView.thumbnailSize != thumbnailSize {
             thumbnailView.thumbnailSize = thumbnailSize
         }
@@ -2031,7 +2107,7 @@ final class PDFNavigatorView: NSView, NSOutlineViewDataSource, NSOutlineViewDele
 
     private func configureThumbnailView() {
         thumbnailView.translatesAutoresizingMaskIntoConstraints = false
-        thumbnailView.thumbnailSize = metrics.thumbnailSize(forPanelWidth: metrics.preferredWidth)
+        thumbnailView.thumbnailSize = metrics.thumbnailSize(forPanelWidth: metrics.preferredWidth, pageRatio: pageRatio)
         thumbnailView.maximumNumberOfColumns = 1
         thumbnailView.labelFont = .systemFont(
             ofSize: metrics.thumbnailLabelFontSize,

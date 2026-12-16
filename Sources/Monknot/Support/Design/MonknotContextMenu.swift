@@ -240,7 +240,7 @@ struct MonknotContextMenuLayout {
             ceil((item.title as NSString).size(withAttributes: [.font: font]).width)
         }.max() ?? 0
         let hasGlyphColumn = items.contains { $0.systemImage != nil || $0.swatch != nil }
-        let reservesCheck = items.contains(where: \.isValue)
+        let reservesCheck = items.contains { $0.isValue || $0.isChecked }
         let glyphColumn = hasGlyphColumn
             ? MonknotMetrics.interfaceGlyph(MonknotMetrics.rowIconColumnWidthBase, theme: theme, zoomScale: zoomScale)
                 + density(MonknotMetrics.menuRowGlyphGapBase)
@@ -867,7 +867,7 @@ final class MonknotContextMenuController: ObservableObject {
             zoomScale: zoomScale,
             minimumWidth: anchorRect.width,
             maximumHeight: maximumHeightBase.map { MonknotMetrics.interfaceDensity($0, theme: theme, zoomScale: zoomScale) },
-            highlighted: entries.firstIndex { $0.item?.isChecked == true },
+            highlighted: entries.firstIndex { $0.item?.isValue == true && $0.item?.isChecked == true },
             onHighlight: onHighlight,
             onClose: onClose
         )
