@@ -163,9 +163,7 @@ class PreviewPage {
 
     /// Types through AppKit's key handling, as a keyboard would.
     func type(_ text: String) {
-        for character in text {
-            keyboard.send(characters: String(character), keyCode: 0)
-        }
+        keyboard.type(text)
     }
 
     func press(_ key: Key, modifiers: NSEvent.ModifierFlags = []) {

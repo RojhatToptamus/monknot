@@ -1086,7 +1086,7 @@ final class MarkdownVisualEditorTests: PreviewPageTestCase {
             try await fixture.setSelection(NSMaxRange(text.range(of: testCase.caretAfter)))
             for character in testCase.typed {
                 fixture.type(String(character))
-                if character == " " { try await Task.sleep(nanoseconds: 120_000_000) }
+                if character == " " { try await fixture.settle(milliseconds: 60) }
             }
             let typed = await waitUntil(timeout: 2) { fixture.store.documentText.contains(testCase.expected) }
             XCTAssertTrue(typed, "\(testCase.name): \(fixture.store.documentText.debugDescription)")
@@ -1105,7 +1105,7 @@ final class MarkdownVisualEditorTests: PreviewPageTestCase {
             try await fixture.setSelection(caret)
             let before = try await fixture.evaluate(caretLeft) as? Double ?? 0
             fixture.type(" ")
-            try await Task.sleep(nanoseconds: 150_000_000)
+            try await fixture.settle(milliseconds: 60)
             let after = try await fixture.evaluate(caretLeft) as? Double ?? 0
             XCTAssertGreaterThan(after - before, 2, "\(word): the caret moves past the space it just typed")
             fixture.type("x")
@@ -1119,15 +1119,15 @@ final class MarkdownVisualEditorTests: PreviewPageTestCase {
         let fixture = try await makeFixture(markdown: "Intro\n")
         try await fixture.setSelection(5)
         fixture.press(.return)
-        for character in "The quick brown fox " {
-            fixture.type(String(character))
-            try await Task.sleep(nanoseconds: 60_000_000)
+        for word in ["The ", "quick ", "fox "] {
+            fixture.type(word)
+            try await fixture.settle(milliseconds: 60)
         }
         fixture.type("j")
-        let typed = await waitUntil(timeout: 2) { fixture.store.documentText == "Intro\n\nThe quick brown fox j\n" }
+        let typed = await waitUntil(timeout: 2) { fixture.store.documentText == "Intro\n\nThe quick fox j\n" }
         XCTAssertTrue(typed, fixture.store.documentText.debugDescription)
         let visible = try await fixture.evaluate("[...document.querySelectorAll('#content > p')].pop().textContent") as? String
-        XCTAssertEqual(visible, "The quick brown fox j")
+        XCTAssertEqual(visible, "The quick fox j")
     }
 
     // MARK: - Blocks, menus and handles

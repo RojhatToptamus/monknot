@@ -22,10 +22,25 @@ struct PageKeyboard {
         modifiers: NSEvent.ModifierFlags = [],
         isRepeat: Bool = false
     ) {
+        deliver(types.map { (type: $0, characters: characters, keyCode: keyCode) }, modifiers: modifiers, isRepeat: isRepeat)
+    }
+
+    /// Types `text`, its keys close behind one another as a fast typist's are.
+    func type(_ text: String) {
+        deliver(text.flatMap { character in
+            [NSEvent.EventType.keyDown, .keyUp].map { (type: $0, characters: String(character), keyCode: 0) }
+        })
+    }
+
+    private func deliver(
+        _ keys: [(type: NSEvent.EventType, characters: String, keyCode: UInt16)],
+        modifiers: NSEvent.ModifierFlags = [],
+        isRepeat: Bool = false
+    ) {
         // Keys reach the page only while its web view has the window's focus.
         let page = webView().flatMap { window.firstResponder === $0 ? $0 : nil }
         let received = page.flatMap { Self.receivedKeys(in: $0) }
-        for type in types {
+        for (type, characters, keyCode) in keys {
             guard let event = NSEvent.keyEvent(
                 with: type,
                 location: .zero,
@@ -43,7 +58,7 @@ struct PageKeyboard {
         RunLoop.main.run(until: Date().addingTimeInterval(settle))
         guard let page, let received else { return }
         let deadline = Date().addingTimeInterval(2)
-        while Date() < deadline, (Self.receivedKeys(in: page) ?? .max) < received + types.count {
+        while Date() < deadline, (Self.receivedKeys(in: page) ?? .max) < received + keys.count {
             RunLoop.main.run(until: Date().addingTimeInterval(0.005))
         }
     }

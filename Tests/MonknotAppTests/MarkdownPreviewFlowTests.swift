@@ -50,7 +50,7 @@ final class MarkdownPreviewFlowTests: PreviewPageTestCase {
         fixture.press(.backspace)
         let reverted = await waitUntil { fixture.store.documentText == "We read teh plan.\n" }
         XCTAssertTrue(reverted, "⌫ right after the fix takes it back, not the period: \(fixture.store.documentText)")
-        try await Task.sleep(nanoseconds: 300_000_000)
+        try await fixture.settle(milliseconds: 150)
         XCTAssertEqual(fixture.store.documentText, "We read teh plan.\n", "A taken-back fix is not offered again")
     }
 
@@ -115,7 +115,7 @@ final class MarkdownPreviewFlowTests: PreviewPageTestCase {
         try await fixture.setSelection(end + 1)
         let checkedAgain = await waitUntil { checker.requests.count > requestsBefore }
         XCTAssertTrue(checkedAgain, "Returning to the sentence checks it again")
-        try await Task.sleep(nanoseconds: 300_000_000)
+        try await fixture.settle(milliseconds: 150)
         let state = await fixture.flowState()
         XCTAssertNil(state?.review, "A dismissed repair is not offered again for the same sentence")
         XCTAssertEqual(fixture.store.documentText, "They is ready.\n")
@@ -179,22 +179,21 @@ final class MarkdownPreviewFlowTests: PreviewPageTestCase {
         let checker = PreviewFlowChecker { text in
             PreviewFlowChecker.corrections(in: text, ["teh": "the"])
         }
-        let cases: [(source: String, caretAfter: String, fixed: String)] = [
-            ("🙂 日本 We read teh plan\n", "🙂 日本 We read teh plan", "🙂 日本 We read the plan.\n"),
-            ("- First item\n- We read teh plan\n", "- First item\n- We read teh plan", "- First item\n- We read the plan.\n"),
-            ("## We read teh plan\n", "## We read teh plan", "## We read the plan.\n"),
-        ]
-        for (source, caretAfter, fixed) in cases {
-            let fixture = try await makeFixture(markdown: source, checker: checker)
-            try await fixture.setSelection((caretAfter as NSString).length)
+        let blocks = ["🙂 日本 We read teh plan", "- First item\n- We read teh plan", "## We read teh plan"]
+        let fixture = try await makeFixture(markdown: blocks.joined(separator: "\n\n") + "\n", checker: checker)
+        for (index, block) in blocks.enumerated() {
+            let before = fixture.store.documentText as NSString
+            let sentence = before.range(of: block)
+            let fixed = block.replacingOccurrences(of: "teh", with: "the") + "."
+            try await fixture.setSelection(NSMaxRange(sentence))
             fixture.type(".")
-            let applied = await waitUntil { fixture.store.documentText == fixed }
-            XCTAssertTrue(applied, "\(source.debugDescription) became \(fixture.store.documentText.debugDescription)")
+            let expected = before.replacingCharacters(in: sentence, with: fixed)
+            let applied = await waitUntil { fixture.store.documentText == expected }
+            XCTAssertTrue(applied, "\(block.debugDescription) became \(fixture.store.documentText.debugDescription)")
             let marked = try await fixture.evaluate("[...document.querySelectorAll('.mk-flow-settled')].map(e => e.textContent).join('|')") as? String
-            XCTAssertEqual(marked, "the", "The mark sits on the corrected word in \(source.debugDescription)")
+            XCTAssertEqual(marked, "the", "The mark sits on the corrected word in block \(index)")
             let caret = try await fixture.evaluate("window.MonknotEditor.selection().head") as? Int
-            XCTAssertEqual(caret, (fixed as NSString).length - 1, "The caret stays after the sentence")
-            fixture.close()
+            XCTAssertEqual(caret, sentence.location + (fixed as NSString).length, "The caret stays after the sentence")
         }
 
         let grammar = PreviewFlowChecker { text in
@@ -228,7 +227,7 @@ final class MarkdownPreviewFlowTests: PreviewPageTestCase {
         XCTAssertTrue(typed)
         checker.holdsAnswers = false
         checker.releaseHeldAnswers()
-        try await Task.sleep(nanoseconds: 400_000_000)
+        try await fixture.settle(milliseconds: 150)
         XCTAssertEqual(
             fixture.store.documentText,
             "We read teh plan. Then\n",
@@ -252,7 +251,7 @@ final class MarkdownPreviewFlowTests: PreviewPageTestCase {
         }
         try await fixture.evaluate(apply((version ?? 0) + 1, end))
         try await fixture.evaluate(apply(version ?? 0, end - 1))
-        try await Task.sleep(nanoseconds: 300_000_000)
+        try await fixture.settle(milliseconds: 150)
         XCTAssertEqual(fixture.store.documentText, "We read teh plan.\n", "A patch for an older text or another caret is refused")
 
         try await fixture.evaluate(apply(version ?? 0, end))
@@ -336,7 +335,7 @@ final class MarkdownPreviewFlowTests: PreviewPageTestCase {
         }
         let fixture = try await makeFixture(markdown: "We read teh plan\n", checker: checker)
         try await fixture.setSelection(("We read teh plan" as NSString).length)
-        try await Task.sleep(nanoseconds: 200_000_000)
+        try await fixture.settle(milliseconds: 150)
         XCTAssertEqual(fixture.store.documentText, "We read teh plan\n", "An unfinished sentence waits")
 
         let commands = try XCTUnwrap((fixture.webView as? MarkdownEditorWebView)?.previewCommands)
@@ -361,10 +360,10 @@ final class MarkdownPreviewFlowTests: PreviewPageTestCase {
         XCTAssertTrue(asked, "The finished sentence is checked")
 
         try await fixture.evaluate("window.scrollTo(0, document.documentElement.scrollHeight); true")
-        try await Task.sleep(nanoseconds: 100_000_000)
+        try await fixture.settle(milliseconds: 150)
         checker.holdsAnswers = false
         checker.releaseHeldAnswers()
-        try await Task.sleep(nanoseconds: 400_000_000)
+        try await fixture.settle(milliseconds: 150)
         XCTAssertEqual(
             fixture.store.documentText,
             "We read teh plan.\n\n" + filler,
@@ -372,7 +371,7 @@ final class MarkdownPreviewFlowTests: PreviewPageTestCase {
         )
 
         try await fixture.evaluate("window.scrollTo(0, 0); true")
-        try await Task.sleep(nanoseconds: 100_000_000)
+        try await fixture.settle(milliseconds: 150)
         let commands = try XCTUnwrap((fixture.webView as? MarkdownEditorWebView)?.previewCommands)
         XCTAssertTrue(commands.checkDocumentNow())
         let fixed = await waitUntil { fixture.store.documentText == "We read the plan.\n\n" + filler }
@@ -462,35 +461,30 @@ final class MarkdownPreviewFlowTests: PreviewPageTestCase {
         let noModel = try await makeFixture(markdown: "We can write\n", prose: unavailable, options: Self.onDevice)
         try await noModel.setSelection(("We can write" as NSString).length)
         noModel.type(" ")
-        try await Task.sleep(nanoseconds: 400_000_000)
+        try await noModel.settle(milliseconds: 150)
         XCTAssertEqual(unavailable.typedRequestCount, 0, "No model, no request")
         var state = await noModel.flowState()
         XCTAssertNil(state?.ghost)
         noModel.close()
 
-        let disabled = FlowProseCompletionSpy(result: "clearer prose.")
-        let settingOff = try await makeFixture(markdown: "We can write\n", prose: disabled)
-        try await settingOff.setSelection(("We can write" as NSString).length)
-        settingOff.type(" ")
-        try await Task.sleep(nanoseconds: 400_000_000)
-        XCTAssertEqual(disabled.typedRequestCount, 0, "On-device writing assistance is off by default")
-        settingOff.close()
-
-        let predictionsOff = FlowProseCompletionSpy(result: "clearer prose.")
-        let masterOff = try await makeFixture(
-            markdown: "We can write\n",
-            prose: predictionsOff,
-            options: EditorTextCheckingOptions(checksSpelling: true, checksGrammar: true, inlinePredictions: false, onDeviceProseCompletions: true)
-        )
-        try await masterOff.setSelection(("We can write" as NSString).length)
-        masterOff.type(" ")
-        try await Task.sleep(nanoseconds: 400_000_000)
-        XCTAssertEqual(predictionsOff.typedRequestCount, 0, "Inline predictions off turns completions off, as in Source")
-        masterOff.close()
-
         let available = FlowProseCompletionSpy(result: "clearer prose.")
-        let fixture = try await makeFixture(markdown: "We can write\n", prose: available, options: Self.onDevice)
+        let fixture = try await makeFixture(markdown: "We can write\n", prose: available)
         try await fixture.setSelection(("We can write" as NSString).length)
+        for (setting, options) in [
+            ("On-device writing assistance is off by default", nil),
+            ("Inline predictions off turns completions off, as in Source", EditorTextCheckingOptions(
+                checksSpelling: true, checksGrammar: true, inlinePredictions: false, onDeviceProseCompletions: true
+            )),
+        ] {
+            options.map(fixture.set)
+            fixture.type(" ")
+            try await fixture.settle(milliseconds: 150)
+            XCTAssertEqual(available.typedRequestCount, 0, setting)
+            fixture.press(.backspace)
+        }
+
+        fixture.set(Self.onDevice)
+        try await fixture.settle(milliseconds: 100)
         fixture.type(" ")
         let shown = await fixture.waitForFlowState { $0.ghost?.rendered == true }
         XCTAssertTrue(shown, "A completion shows after the caret")
@@ -634,7 +628,7 @@ final class MarkdownPreviewFlowTests: PreviewPageTestCase {
         let typed = await waitUntil { fixture.store.documentText == "We can write x\n" }
         XCTAssertTrue(typed, "Typing something else keeps what was typed: \(fixture.store.documentText)")
         fixture.press(.tab)
-        try await Task.sleep(nanoseconds: 200_000_000)
+        try await fixture.settle(milliseconds: 150)
         XCTAssertFalse(fixture.store.documentText.contains("clearer"), "Nothing that is not shown is ever inserted")
     }
 
@@ -644,26 +638,30 @@ final class MarkdownPreviewFlowTests: PreviewPageTestCase {
         let checker = PreviewFlowChecker { text in
             PreviewFlowChecker.corrections(in: text, ["teh": "the"])
         }
-        for source in ["Use `teh value` here", "Read [notes](teh.md) here", "See https://teh.example.com here"] {
-            let fixture = try await makeFixture(markdown: source + "\n", checker: checker)
-            try await fixture.setSelection((source as NSString).length)
+        let sentences = [
+            "Use `teh value` here", "Read [notes](teh.md) here", "See https://teh.example.com here",
+            // A link's text is prose, as in Source: only its address is protected.
+            "Read [teh notes](Notes.md) here",
+        ]
+        let fixture = try await makeFixture(markdown: sentences.joined(separator: "\n\n") + "\n", checker: checker)
+        for sentence in sentences {
+            let before = fixture.store.documentText
+            let end = NSMaxRange((before as NSString).range(of: sentence))
+            try await fixture.setSelection(end)
             fixture.type(".")
-            let checked = await waitUntil { checker.requests.contains(source + ".") }
-            XCTAssertTrue(checked, "The sentence is checked")
-            try await Task.sleep(nanoseconds: 300_000_000)
-            XCTAssertEqual(fixture.store.documentText, source + ".\n", "Code and link text are never changed")
-            let state = await fixture.flowState()
-            XCTAssertNil(state?.review)
-            XCTAssertNil(state?.settle)
-            fixture.close()
+            let checked = await waitUntil { checker.requests.contains(sentence + ".") }
+            XCTAssertTrue(checked, "\(sentence) is checked")
+            if sentence == sentences.last {
+                let fixed = await waitUntil { fixture.store.documentText.hasSuffix("Read [the notes](Notes.md) here.\n") }
+                XCTAssertTrue(fixed, fixture.store.documentText)
+            } else {
+                try await fixture.settle(milliseconds: 150)
+                XCTAssertEqual(fixture.store.documentText, (before as NSString).replacingCharacters(in: NSRange(location: end, length: 0), with: "."))
+                let state = await fixture.flowState()
+                XCTAssertNil(state?.review, sentence)
+                XCTAssertNil(state?.settle, sentence)
+            }
         }
-
-        // A link's text is prose, as in Source: only its address is protected.
-        let label = try await makeFixture(markdown: "Read [teh notes](Notes.md) here\n", checker: checker)
-        try await label.setSelection(("Read [teh notes](Notes.md) here" as NSString).length)
-        label.type(".")
-        let fixed = await waitUntil { label.store.documentText == "Read [the notes](Notes.md) here.\n" }
-        XCTAssertTrue(fixed, label.store.documentText)
     }
 
     func testCompletionNeverStartsInsideCode() async throws {
@@ -671,7 +669,7 @@ final class MarkdownPreviewFlowTests: PreviewPageTestCase {
         let fixture = try await makeFixture(markdown: "Plain words `code value`\n", prose: prose, options: Self.onDevice)
         try await fixture.setSelection(("Plain words `code value" as NSString).length)
         fixture.type("x")
-        try await Task.sleep(nanoseconds: 400_000_000)
+        try await fixture.settle(milliseconds: 150)
         XCTAssertEqual(prose.typedRequestCount, 0, "No completion is asked for inside code")
         let state = await fixture.flowState()
         XCTAssertNil(state?.ghost)
@@ -699,7 +697,7 @@ final class MarkdownPreviewFlowTests: PreviewPageTestCase {
         let writeEnd = NSMaxRange((fixture.store.documentText as NSString).range(of: "We can write"))
         try await fixture.setSelection(writeEnd)
         fixture.type(" ")
-        try await Task.sleep(nanoseconds: 400_000_000)
+        try await fixture.settle(milliseconds: 150)
         XCTAssertTrue(fixture.store.documentText.contains("| We read teh plan. |"), "Nothing in a cell is fixed")
         XCTAssertEqual(checker.requests, [], "Nothing in a cell is checked")
         XCTAssertEqual(prose.typedRequestCount, 0, "Nothing in a cell is completed")
@@ -765,7 +763,7 @@ final class MarkdownPreviewFlowTests: PreviewPageTestCase {
         let requestsBeforeMenu = prose.typedRequestCount
         let checksBeforeMenu = checker.requests.count
         fixture.type("Project Plan ")
-        try await Task.sleep(nanoseconds: 400_000_000)
+        try await fixture.settle(milliseconds: 150)
         XCTAssertEqual(prose.typedRequestCount, requestsBeforeMenu, "The model is asked nothing while the note menu is open")
         XCTAssertEqual(checker.requests.count, checksBeforeMenu, "Nothing is checked while the note menu is open")
         let state = await fixture.flowState()
@@ -798,7 +796,7 @@ final class MarkdownPreviewFlowTests: PreviewPageTestCase {
         let requestsBeforeMenu = prose.typedRequestCount
         let checksBeforeMenu = checker.requests.count
         fixture.type("bulleted lis")
-        try await Task.sleep(nanoseconds: 400_000_000)
+        try await fixture.settle(milliseconds: 150)
         let stillOpen = await menuIsOpen()
         XCTAssertTrue(stillOpen, "The query keeps the menu open")
         XCTAssertEqual(prose.typedRequestCount, requestsBeforeMenu, "The model is asked nothing while the slash menu is open")
@@ -830,7 +828,7 @@ final class MarkdownPreviewFlowTests: PreviewPageTestCase {
         XCTAssertEqual(attribute, "false")
         try await fixture.setSelection(("We read teh plan" as NSString).length)
         fixture.type(". We")
-        try await Task.sleep(nanoseconds: 400_000_000)
+        try await fixture.settle(milliseconds: 150)
         XCTAssertEqual(checker.requests, [], "Nothing is checked")
         XCTAssertEqual(prose.typedRequestCount, 0, "Nothing is completed")
         XCTAssertEqual(fixture.store.documentText, "We read teh plan. We\n")

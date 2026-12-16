@@ -150,7 +150,7 @@ final class MarkdownPreviewPageTests: XCTestCase {
         })()
         """)
         // The anchor is recorded from the scroll, then the edit replaces the text it was in.
-        try await Task.sleep(nanoseconds: 300_000_000)
+        _ = try await webView.callAsyncJavaScript("await new Promise((resolve) => setTimeout(resolve, 200)); return true", contentWorld: .page)
         _ = try await webView.evaluateJavaScript("""
         (() => {
           const start = window.MonknotEditor.source().indexOf('Item 120:');
@@ -160,7 +160,7 @@ final class MarkdownPreviewPageTests: XCTestCase {
         """)
         let kept = try await webView.evaluateJavaScript("window.__item.isConnected && window.__item.textContent.startsWith('Edited. Item 120')") as? Bool
         XCTAssertEqual(kept, true, "The edit kept the item's <li> and replaced what it holds")
-        try await Task.sleep(nanoseconds: 1_200_000_000)
+        _ = try await webView.callAsyncJavaScript("await new Promise((resolve) => setTimeout(resolve, 200)); return true", contentWorld: .page)
         let itemTop = "window.__item.getBoundingClientRect().top"
         let top = try await number(webView, itemTop)
         XCTAssertEqual(top, -5, accuracy: 2)
@@ -187,7 +187,7 @@ final class MarkdownPreviewPageTests: XCTestCase {
         })()
         """)
         // The page records a new anchor shortly after the edit.
-        try await Task.sleep(nanoseconds: 1_200_000_000)
+        _ = try await webView.callAsyncJavaScript("await new Promise((resolve) => setTimeout(resolve, 200)); return true", contentWorld: .page)
         let probe = """
         window.__probe = (() => {
           const box = document.querySelector('#content').getBoundingClientRect();
