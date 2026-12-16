@@ -1,7 +1,8 @@
-# XCTest isolation and execution policy
+# Tests
 
-`script/test_suite.sh` runs a small, explicit allowlist concurrently, then runs every other
-XCTest serially. New tests remain serial unless the allowlist is deliberately changed.
+`script/test_suite.sh` runs every XCTest one at a time. They share the screen, the pasteboard, key
+focus, the app's preferences, WebKit's and PDFKit's processes and the disk, so never run the whole
+suite with `--parallel`: a separate process isolates none of these.
 
 ## CI shards
 
@@ -10,59 +11,52 @@ CI runs the suite as three shards on three machines at once: `script/test_suite.
 their viewers) and `app` (everything else, with `MonknotTests`, the repository contracts, the
 release builds and the smoke executables). A `MonknotAppTests` class belongs to `editor` or
 `workspace` by the start of its name, as the runner's filters list; every other class runs in
-`app`, so a new class is never left out. `script/test_suite.sh` with no shard runs everything.
+`app`, so a new class is never left out. `WorkflowPolicyTests` fails when a filter names a prefix
+that no class starts with.
 
 A run that prints nothing for 300 seconds (`MONKNOT_TEST_STALL_SECONDS`) has hung: the runner
 prints the test process's stacks and stops it, so CI fails in minutes and names the stuck test.
 Test output is unbuffered (`NSUnbufferedIO`) so the log shows the test that was running.
 
-Wall-clock budgets (`MarkdownVisualEditorTests`' keystroke costs) are four times larger when `CI`
-is set, since a shared runner is several times slower than a Mac at a desk.
+## Writing a test
 
-A test process is never the active app, at a desk or on CI. Tests that need a key window (keys,
-WebKit page focus, SwiftUI focus) use `KeyTestWindow`, which answers as the key and main window.
-Keys for a web page go through `PageKeyboard`, which returns once the page has received them:
-WebKit hands a page one key at a time, so on a slow runner a test that reads the page a moment
-after a key could read it before the key arrived. A click on an AppKit control queues its mouse-up
-before the mouse-down, since the control tracks the press in a loop of its own. Tests that record
-an animation frame by frame skip on CI (`skipFrameByFrameRecordingOnCI`), whose virtual display
-drops frames.
+- Wait for what the test needs, never for a length of time: `waitUntil` and `waitOrFail`
+  (`TestSupport.swift`). Where the test shows that nothing happens, wait only as long as the code
+  could take to do it; in Preview, `PreviewPage.settle` waits for the page's own timers.
+- Take folders from `makeTemporaryDirectory()`, which removes them, and preferences from a
+  `UserDefaults` suite of the test's own.
+- Cases that differ only in their values are rows of one table, each with a name that its failure
+  prints.
+- Text, names and files in tests are invented.
+- A CI runner is several times slower than a Mac at a desk. The wall-clock budgets of
+  `MarkdownVisualEditorTests` are four times larger when `CI` is set.
 
-## Parallel allowlist
+A test process is never the active app, at a desk or on CI:
 
-The following `MonknotAppTests` suites can run concurrently:
+- Tests that need a key window (keys, WebKit page focus, SwiftUI focus) use `KeyTestWindow`, which
+  answers as the key and main window, and `MonknotKeyFocus.window` where the app asks for it.
+- Keys for a web page go through `PageKeyboard`, which returns once the page has received them:
+  WebKit hands a page one key at a time, so on a slow runner a test that reads the page a moment
+  after a key could read it before the key arrived.
+- A click on an AppKit control queues its mouse-up before the mouse-down, since the control tracks
+  the press in a loop of its own.
+- WebKit runs no animations, and gives a page in no window no animation frames.
+- Nothing reads where the pointer is: someone may be moving it.
 
-- `HostedFlowCorpusTests`
-- `ProseCompletionEditorTests`
-- `SentenceRepairCoordinatorTests`
+A movement of the window's panes is played at made-up times (`WorkspacePanesTests`), so how many
+frames a display draws does not matter. Tests that record real frames skip on CI
+(`skipFrameByFrameRecordingOnCI`), whose virtual display drops them.
 
-Each test owns its coordinator, text view, and window. Pasteboard-driven corpus tests use a
-UUID-named pasteboard, and hosted views are dismantled before the test exits. These suites do
-not use `UserDefaults.standard`, fixed filesystem paths, shared WebKit/PDF runtimes, PTYs, or
-the general pasteboard. SwiftPM runs each parallel XCTest method in a separate process, which
-also keeps the suites' AppKit object graphs process-local. The tests are long enough to recover
-the cost of launching those processes.
+`MonknotContextMenuController` and `MonknotPopoverController` are one each for the app. A suite that
+opens menus or popovers closes both before it starts.
 
-The default is two workers. Set `MONKNOT_TEST_WORKERS=1` to run the complete suite serially.
-Higher worker counts are useful only for benchmarking and must not become the default without
-repeating the isolation audit and full-suite stress runs.
+## Shared fixtures
 
-## Serial groups
-
-- `MonknotTests` and `RepositoryContractTests` are generally isolated, but their tests are too
-  short for process-level parallelism. Parallel execution increases their wall time.
-- Workspace split, settings, migration, and Sparkle tests touch persisted or standard defaults.
-- Workspace store, watcher, and file-operation tests coordinate asynchronous filesystem state.
-- AppKit focus/window tests, general pasteboard tests, PDFKit tests, and WebKit tests use
-  platform-global or lifecycle-sensitive resources.
-- Menu and popover suites (`MonknotContextMenuTests`, `MonknotPopUpMenuTests`,
-  `MonknotPopoverTests`, the sidebar suites) share `MonknotContextMenuController.shared`,
-  `MonknotPopoverController.shared` and their event monitors; each closes
-  both controllers before it starts.
-- Terminal tests create PTYs, processes, dispatch sources, and file descriptors.
-- All other `MonknotAppTests` stay serial until they have both an isolation audit and a measured
-  end-to-end benefit.
-
-Do not replace the allowlist with whole-suite `--parallel`. Process isolation does not isolate
-persisted user-default domains, filesystem paths, OS focus, subprocess resources, or other
-machine-wide state.
+- `showWorkspaceWindow` hosts the whole window (`ContentView`) over a workspace.
+- `EditorPaneHost` hosts the document area over a store, as the window does.
+- `PreviewPageTestCase` opens a note in an editable Preview and types, presses keys and reads the
+  page.
+- `SidebarMenuHarness` hosts the real sidebar over a real workspace.
+- `FlowEditorTestCase` hosts Source with stand-ins for the spell checker and the on-device model.
+- `FileOperationsTestCase` and `WorkspaceStoreTestCase` make stores over temporary workspaces.
+- `DocumentFileTypeFixtures` writes one small file of every type the app lists.

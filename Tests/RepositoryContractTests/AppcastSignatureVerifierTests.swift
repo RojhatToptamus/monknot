@@ -3,11 +3,17 @@ import Foundation
 import XCTest
 
 final class AppcastSignatureVerifierTests: XCTestCase {
+    /// Compiling the script's imports takes longer than running it, so the tests share what they built.
+    private static let moduleCache = FileManager.default.temporaryDirectory
+        .appendingPathComponent("MonknotAppcastSignatureVerifierTests-\(UUID().uuidString)", isDirectory: true)
+
+    override class func tearDown() {
+        try? FileManager.default.removeItem(at: moduleCache)
+        super.tearDown()
+    }
+
     func testVerifierRejectsAFeedWithAnInvalidEd25519Signature() throws {
-        let root = repositoryRoot
-        let temporaryDirectory = FileManager.default.temporaryDirectory
-            .appendingPathComponent("MonknotAppcastSignatureVerifierTests-\(UUID().uuidString)", isDirectory: true)
-        try FileManager.default.createDirectory(at: temporaryDirectory, withIntermediateDirectories: true)
+        let temporaryDirectory = try makeTemporaryDirectory()
         defer { try? FileManager.default.removeItem(at: temporaryDirectory) }
 
         let appcastURL = temporaryDirectory.appendingPathComponent("appcast.xml")
@@ -32,31 +38,9 @@ final class AppcastSignatureVerifierTests: XCTestCase {
         try Data(signedAppcast.utf8).write(to: appcastURL)
         try Data("eRFPLZuNM6m8bltmtpPX4fzKbufI1z6rKJHtgIIsllk=\n".utf8).write(to: publicKeyURL)
 
-        let process = Process()
-        process.executableURL = URL(fileURLWithPath: "/usr/bin/xcrun")
-        process.arguments = [
-            "swift",
-            root.appendingPathComponent("script/verify_appcast_signatures.swift").path,
-            appcastURL.path,
-            archiveURL.path,
-            publicKeyURL.path,
-        ]
-        var environment = ProcessInfo.processInfo.environment
-        environment["CLANG_MODULE_CACHE_PATH"] = temporaryDirectory.appendingPathComponent("clang-cache").path
-        environment["SWIFT_MODULECACHE_PATH"] = temporaryDirectory.appendingPathComponent("swift-cache").path
-        process.environment = environment
-        let errorPipe = Pipe()
-        process.standardError = errorPipe
-
-        try process.run()
-        process.waitUntilExit()
-
-        let errorOutput = String(
-            data: errorPipe.fileHandleForReading.readDataToEndOfFile(),
-            encoding: .utf8
-        ) ?? ""
-        XCTAssertNotEqual(process.terminationStatus, 0)
-        XCTAssertTrue(errorOutput.contains("appcast signed-feed signature is invalid"), errorOutput)
+        let result = try runVerifier(appcastURL: appcastURL, archiveURL: archiveURL, publicKeyURL: publicKeyURL)
+        XCTAssertNotEqual(result.status, 0)
+        XCTAssertTrue(result.error.contains("appcast signed-feed signature is invalid"), result.error)
     }
 
     func testVerifierAcceptsValidFeedAndArchiveSignatures() throws {
@@ -89,12 +73,7 @@ final class AppcastSignatureVerifierTests: XCTestCase {
         try archiveData.write(to: archiveURL)
         try Data(privateKey.publicKey.rawRepresentation.base64EncodedString().utf8).write(to: publicKeyURL)
 
-        let result = try runVerifier(
-            appcastURL: appcastURL,
-            archiveURL: archiveURL,
-            publicKeyURL: publicKeyURL,
-            moduleCacheRoot: temporaryDirectory
-        )
+        let result = try runVerifier(appcastURL: appcastURL, archiveURL: archiveURL, publicKeyURL: publicKeyURL)
 
         XCTAssertEqual(result.status, 0, result.error)
         XCTAssertTrue(result.output.contains("Verified Sparkle feed and archive Ed25519 signatures"))
@@ -110,8 +89,7 @@ final class AppcastSignatureVerifierTests: XCTestCase {
     private func runVerifier(
         appcastURL: URL,
         archiveURL: URL,
-        publicKeyURL: URL,
-        moduleCacheRoot: URL
+        publicKeyURL: URL
     ) throws -> (status: Int32, output: String, error: String) {
         let process = Process()
         process.executableURL = URL(fileURLWithPath: "/usr/bin/xcrun")
@@ -123,8 +101,8 @@ final class AppcastSignatureVerifierTests: XCTestCase {
             publicKeyURL.path,
         ]
         var environment = ProcessInfo.processInfo.environment
-        environment["CLANG_MODULE_CACHE_PATH"] = moduleCacheRoot.appendingPathComponent("clang-cache").path
-        environment["SWIFT_MODULECACHE_PATH"] = moduleCacheRoot.appendingPathComponent("swift-cache").path
+        environment["CLANG_MODULE_CACHE_PATH"] = Self.moduleCache.appendingPathComponent("clang-cache").path
+        environment["SWIFT_MODULECACHE_PATH"] = Self.moduleCache.appendingPathComponent("swift-cache").path
         process.environment = environment
         let outputPipe = Pipe()
         let errorPipe = Pipe()
