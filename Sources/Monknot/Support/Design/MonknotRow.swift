@@ -434,6 +434,35 @@ struct MonknotDisclosureChevron: View {
     }
 }
 
+/// A row's name on one line. Short of room it keeps its start and, for a file, its extension:
+/// `Weekly plan for the n….md`. The start is what tells siblings apart (a number, a date), and while
+/// the width changes only the letter before the ellipsis does (design.md §10.4).
+struct MonknotRowName: View {
+    private let stem: String
+    private let fileExtension: String
+
+    init(_ name: String) {
+        let pathExtension = (name as NSString).pathExtension
+        let isFileName = !pathExtension.isEmpty && WorkspaceDocumentSupport.isKnownFileExtension(pathExtension)
+        fileExtension = isFileName ? ".\(pathExtension)" : ""
+        stem = String(name.dropLast(fileExtension.count))
+    }
+
+    var body: some View {
+        HStack(spacing: 0) {
+            Text(stem)
+                .truncationMode(.tail)
+            if !fileExtension.isEmpty {
+                Text(fileExtension)
+                    .fixedSize()
+            }
+        }
+        .lineLimit(1)
+        .accessibilityElement(children: .ignore)
+        .accessibilityLabel(stem + fileExtension)
+    }
+}
+
 /// What a list row shows in its glyph column.
 enum MonknotListRowGlyph {
     case disclosure(isExpanded: Bool)
@@ -468,11 +497,9 @@ struct MonknotListRowLabel<Trailing: View>: View {
                 .monknotStateStyle(glyphColor)
                 .accessibilityHidden(true)
 
-            Text(title)
+            MonknotRowName(title)
                 .font(MonknotTypography.rowTitle(theme: theme, zoomScale: zoomScale))
                 .monknotStateStyle(labelColor)
-                .lineLimit(1)
-                .truncationMode(.middle)
                 .frame(maxWidth: .infinity, alignment: .leading)
 
             trailing()

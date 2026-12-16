@@ -53,6 +53,18 @@ enum MonknotScrollbarStyle {
         }
     }
 
+    /// A chrome list in a `MonknotChromeScrollView`. Its thumb lies in the list's gutter and takes no
+    /// width, so the list follows "Show scroll bars" like a document: always visible, or fading.
+    static func applyGutter(to scrollView: MonknotChromeScrollView, thumbColor: NSColor) {
+        scrollView.autohidesScrollers = true
+        install(on: scrollView, thumbColor: thumbColor)
+        applyEndInsets(to: scrollView)
+        let style = NSScroller.preferredScrollerStyle
+        if scrollView.scrollerStyle != style {
+            scrollView.scrollerStyle = style
+        }
+    }
+
     /// The thumb takes the theme's ink, like every other mark in the chrome (design.md §5.7).
     static func thumbColor(for theme: AppTheme) -> NSColor {
         NSColor(hex: theme.foreground)
@@ -212,20 +224,49 @@ final class MonknotScroller: NSScroller {
         )
     }
 
+    /// Whether the visible thumb, with a point around it to grab, is at `point` in the scroller.
+    func thumbContains(_ point: NSPoint) -> Bool {
+        guard !isHidden, alphaValue > 0, knobProportion < 1 else { return false }
+        let thumb = Self.thumbRect(
+            knob: rect(for: .knob), bounds: bounds, isVertical: bounds.height >= bounds.width, isHovered: isHovered
+        )
+        return thumb.insetBy(dx: -1, dy: -1).contains(point)
+    }
+
     /// No slot in any style: the lane shows what is behind it.
     override func drawKnobSlot(in slotRect: NSRect, highlight flag: Bool) {}
 }
 
-/// Keeps a chrome list on the overlay thumb whatever "Show scroll bars" says (design.md §5.7). The thumb
-/// appears only while the list scrolls, as the system's overlay scroller does: a thumb that also
-/// appeared whenever the pointer crossed the list sat beside the divider and read as a resize handle.
+/// A chrome list's scroll view whose content always has the full width (design.md §5.7). The thumb
+/// lies over the list's gutter, so a list that grows past its height shows it without narrowing:
+/// a row keeps its width, and its name the letters it shows.
+class MonknotChromeScrollView: NSScrollView {
+    override func tile() {
+        super.tile()
+        if contentView.frame != bounds { contentView.frame = bounds }
+    }
+}
+
+/// Keeps a chrome list on Monknot's thumb (design.md §5.7). AppKit resets a scroll view's style when the
+/// system setting or the attached mouse changes, and a legacy bar would take width from the rows. A
+/// SwiftUI scroll view cannot give its thumb a gutter, so it stays on the fading overlay thumb.
 final class MonknotChromeScrollerBehavior: NSResponder {
     private weak var scrollView: NSScrollView?
     private var styleObserver: NSObjectProtocol?
+    private var styleObservation: NSKeyValueObservation?
 
     var thumbColor: NSColor = .labelColor {
         didSet {
-            guard thumbColor != oldValue, let scrollView else { return }
+            guard thumbColor != oldValue else { return }
+            apply()
+        }
+    }
+
+    private func apply() {
+        guard let scrollView else { return }
+        if let list = scrollView as? MonknotChromeScrollView {
+            MonknotScrollbarStyle.applyGutter(to: list, thumbColor: thumbColor)
+        } else {
             MonknotScrollbarStyle.applyChrome(to: scrollView, thumbColor: thumbColor)
         }
     }
@@ -241,12 +282,14 @@ final class MonknotChromeScrollerBehavior: NSResponder {
             object: nil,
             queue: .main
         ) { [weak self] _ in
-            DispatchQueue.main.async {
-                guard let self, let scrollView = self.scrollView else { return }
-                MonknotScrollbarStyle.applyChrome(to: scrollView, thumbColor: self.thumbColor)
-            }
+            DispatchQueue.main.async { self?.apply() }
         }
-        MonknotScrollbarStyle.applyChrome(to: scrollView, thumbColor: thumbColor)
+        // AppKit also sets the style as a scroll view joins a window, after this.
+        styleObservation = scrollView.observe(\.scrollerStyle) { [weak self] scrollView, _ in
+            guard !(scrollView is MonknotChromeScrollView), scrollView.scrollerStyle != .overlay else { return }
+            MainActor.assumeIsolated { self?.apply() }
+        }
+        apply()
     }
 
     func detach() {
@@ -254,6 +297,7 @@ final class MonknotChromeScrollerBehavior: NSResponder {
             NotificationCenter.default.removeObserver(styleObserver)
         }
         styleObserver = nil
+        styleObservation = nil
         scrollView = nil
     }
 

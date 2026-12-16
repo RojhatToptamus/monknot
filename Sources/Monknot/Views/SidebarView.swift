@@ -2805,7 +2805,7 @@ private final class SidebarClipView: NSClipView {
     }
 }
 
-private final class SidebarNativeScrollView<Content: View>: NSScrollView {
+private final class SidebarNativeScrollView<Content: View>: MonknotChromeScrollView {
     private let chromeScrollerBehavior = MonknotChromeScrollerBehavior()
 
     var thumbColor: NSColor {

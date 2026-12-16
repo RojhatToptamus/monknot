@@ -570,16 +570,19 @@ trailing 30 push buttons, Cancel before the default action.
 **Scroll thumbs.** One thumb everywhere (`ScrollThumbGeometry` in MonknotCore, drawn by
 `MonknotScrollbarStyle` and by every page that styles a scroll bar): no track, a capsule 4pt wide at
 `ink` 25 % that grows from its centre to 6pt at 45 % under the pointer, centred in a 9 lane flush
-with the container's edge (2.5 clear of it at rest, right against the divider beside it), its ends
+with the container's edge (2.5 clear of it at rest), its ends
 6 clear of the lane's ends so it never runs into a card's rounded corner. Only those ends are inset,
 never the lane: an inset across it would leave an unpainted strip between the thumb and the card's
 edge. It takes its colour from the theme's `ink`.
 
-- **Chrome lists** (sidebar, search results, palettes, panels, PDF navigator, diff panes, Settings)
-  always overlay, whatever "Show scroll bars" says: the thumb appears only while the list scrolls,
-  and fades. It never shows merely because the pointer is over a list: beside a divider a resting
-  thumb reads as a resize handle. A chrome list takes the thumb before its first layout, so
-  no legacy bar flashes and nothing shifts sideways.
+- **The sidebar's tree** keeps its thumb in the gutter between its rows and the document's card
+  (`MonknotChromeScrollView`), so the thumb takes no width: a list that grows past its height never
+  narrows its rows, and no name loses a letter. It follows "Show scroll bars" as a document does,
+  always visible or fading, and sits 2.5 from the card it stands beside.
+- **Other chrome lists** (search results, palettes, panels, PDF navigator, diff panes, Settings) have
+  no gutter for a thumb, so they always overlay it, whatever "Show scroll bars" says: it appears only
+  while the list scrolls, and fades. A chrome list takes the thumb before its first layout, and again
+  whenever AppKit resets its style, so no legacy bar flashes and nothing shifts sideways.
 - **Documents** follow the system setting, so side-by-side panes always behave alike. Overlay: the
   thumb fades as the system's does. "Always": the same thumb stays in its 9 lane with no track —
   Source and PDF through `MonknotScroller`, Preview through `html.mk-legacy-scrollbars`
@@ -1262,12 +1265,19 @@ menu is Open and the file row's location items, and they follow a rename or move
 grows past a third of the sidebar; the tree keeps the rest. It is a jump list and never marks a
 selection.
 
-**Dividers** (sidebar and terminal alike). Dragging a divider past half a pane's minimum closes that
-pane. A drag that pushes the *opposite* pane below its minimum closes that pane too, as the user's
-choice. Narrowing the window is not a drag: it may squeeze a pane closed, and widening the window
-brings it back. A divider drag never opens the opposite pane, whether the drag pushed it out or the
-window squeezed it: when the drag ends, a pane that is out of the layout is closed and reopens from
-its toolbar button, so a pane and its toolbar button always agree.
+**Names.** A name that does not fit keeps its start, and a file's its extension: `Weekly plan for
+t….md` (`MonknotRowName`). The start tells siblings apart (a number, a date, a first word), and while
+the sidebar changes width only the letter before the ellipsis changes; cut in the middle, a name
+changes at both of its ends with every point.
+
+**Dividers** (sidebar and terminal alike). A divider follows the pointer between its pane's limits and
+stops where the document and the other pane would go below their minimums; a drag never closes or
+opens the other pane. Dragged past half its pane's minimum, it closes the pane, and back again opens
+it, in the pane motion (§11). A closed pane has no divider: the window's own edge is there, for
+resizing the window. VoiceOver reads a divider as a splitter with its width, which it can change.
+
+Too narrow a window hides a pane and a wider one brings it back at its width. The document gives way
+first, down to its minimum of 280, then the terminal, then the sidebar.
 
 **Toolbar buttons always act.** When the window cannot fit the document and both side panes, the pane
 shown last stays and the other steps aside: its button reads closed, and it returns on its own once the
@@ -1975,8 +1985,8 @@ Before calling any UI work done:
 - [ ] Hairlines, shadows and focus rings do not scale.
 - [ ] Tabs hug to 220 and scroll; fades appear only where content actually overflows.
 - [ ] Terminal sessions are tabs showing glyph + number, never a session name.
-- [ ] A divider's handle is `ink` 28 % / 42 %, never accent; chrome lists show a thumb only while they
-      scroll.
+- [ ] A divider's handle is `ink` 28 % / 42 %, never accent; the sidebar's thumb stands 2.5 from
+      the document's card and takes no width; other chrome lists show a thumb only while they scroll.
 - [ ] Hover animates colour only, 120ms.
 - [ ] Every control comes from the shared components; nothing on the screen is a local copy of one.
 - [ ] No `.animation(_:value:)` on a control; a state change animates only what it changes (§11).

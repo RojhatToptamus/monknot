@@ -454,7 +454,8 @@ Before adding custom parsing, indexing, PDF handling, file watching, or renderin
   Panel toggles never take an on state. A state change animates only its colour or opacity
   (`monknotStateStyle`, `monknotStateOpacity` in `MonknotMotion.swift`); a control never takes
   `.animation(_:value:)`, which also slides a frame that moves in the same update
-  (`MonknotMotionContractTests`). Every scroll bar except an HTML file's own page (which keeps WebKit's) is `MonknotScrollbarStyle`'s thumb; Preview draws it with `html.mk-legacy-scrollbars`
+  (`MonknotMotionContractTests`). The sidebar's tree keeps its thumb in its gutter
+  (`MonknotChromeScrollView`), so it never takes width from the rows. Every scroll bar except an HTML file's own page (which keeps WebKit's) is `MonknotScrollbarStyle`'s thumb; Preview draws it with `html.mk-legacy-scrollbars`
   (CSS the shell gets from `MarkdownRenderService`, built from `ScrollThumbGeometry`, which
   `MonknotScrollbarStyle` takes its numbers from too) when the system shows scroll bars always, a class `MarkdownRenderService` puts on
   the shell's root (`legacyScrollbars`) so WebKit's own bar never paints first. During a
