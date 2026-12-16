@@ -63,39 +63,10 @@ final class SidebarDocumentFocusTests: FileOperationsTestCase {
         try write("# Note\n\nText.\n", "note.md", in: root)
         try write("# Other\n\nMore text.\n", "docs/other.md", in: root)
         try write("# Third\n\nNever opened.\n", "docs/third.md", in: root)
-        let defaultsName = "SidebarDocumentFocusTests.\(UUID().uuidString)"
-        let defaults = try XCTUnwrap(UserDefaults(suiteName: defaultsName))
-        defer { defaults.removePersistentDomain(forName: defaultsName) }
         let store = makeWorkspaceStore()
-        let host = NSHostingView(rootView: ContentView(
-            store: store,
-            themeStore: ThemeSettingsStore(defaults: defaults),
-            workspaceLibrary: WorkspaceLibraryStore(userDefaults: defaults),
-            terminationCoordinator: ApplicationTerminationCoordinator(),
-            initialLayout: .init(showsSidebar: true, showsTerminal: false)
-        ))
-        let window = KeyTestWindow(
-            contentRect: NSRect(x: 0, y: 0, width: 1_200, height: 760),
-            styleMask: [.titled, .closable, .resizable, .fullSizeContentView],
-            backing: .buffered,
-            defer: false
-        )
-        window.isReleasedWhenClosed = false
-        window.animationBehavior = .none
-        window.contentView = host
-        // The window stands in for the key window, as the app's is, so its focus handling runs.
-        let keyWindow = MonknotKeyFocus.window
-        MonknotKeyFocus.window = { [weak window] in window }
-        window.orderFrontRegardless()
+        let (window, host) = try showWorkspaceWindow(store, root: root)
         let pasteboard = makePasteboard()
-        defer {
-            pasteboard.releaseGlobally()
-            MonknotKeyFocus.window = keyWindow
-            window.orderOut(nil)
-            window.contentView = nil
-            UserDefaults.standard.removeObject(forKey: WorkspaceTreeExpansionPersistence().key(for: root))
-            WorkspaceTabStatePersistence().remove(for: root)
-        }
+        defer { pasteboard.releaseGlobally() }
 
         store.openWorkspace(root, selecting: root.appendingPathComponent("note.md"))
         let opened = await waitUntil(timeout: 10) { !store.isBusy && store.documentText.hasPrefix("# Note") }

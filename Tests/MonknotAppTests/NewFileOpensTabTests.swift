@@ -25,33 +25,9 @@ final class NewFileOpensTabTests: FileOperationsTestCase {
             // What closing the last tab leaves for the workspace.
             persistence.save(WorkspaceTabState(isEmptyByUserChoice: true), for: root)
         }
-        let defaultsName = "NewFileOpensTabTests.\(UUID().uuidString)"
-        let defaults = try XCTUnwrap(UserDefaults(suiteName: defaultsName))
         let store = makeWorkspaceStore()
-        let host = NSHostingView(rootView: ContentView(
-            store: store,
-            themeStore: ThemeSettingsStore(defaults: defaults),
-            workspaceLibrary: WorkspaceLibraryStore(userDefaults: defaults),
-            terminationCoordinator: ApplicationTerminationCoordinator(),
-            initialLayout: .init(showsSidebar: true, showsTerminal: false)
-        ))
-        let window = NSWindow(
-            contentRect: NSRect(x: 0, y: 0, width: 1_100, height: 720),
-            styleMask: [.titled, .closable, .resizable, .fullSizeContentView],
-            backing: .buffered,
-            defer: false
-        )
-        window.isReleasedWhenClosed = false
-        window.animationBehavior = .none
-        window.contentView = host
-        window.orderFrontRegardless()
-        defer {
-            window.orderOut(nil)
-            window.contentView = nil
-            persistence.remove(for: root)
-            UserDefaults.standard.removeObject(forKey: WorkspaceTreeExpansionPersistence().key(for: root))
-            defaults.removePersistentDomain(forName: defaultsName)
-        }
+        let (window, _) = try showWorkspaceWindow(store, root: root)
+        _ = window
 
         let note = root.appendingPathComponent("note.md")
         store.openWorkspace(root, selecting: afterClosingEveryTab ? nil : note)

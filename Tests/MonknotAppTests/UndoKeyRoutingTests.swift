@@ -29,38 +29,8 @@ final class UndoKeyRoutingTests: FileOperationsTestCase {
         try write("alpha beta\n", "a.md", in: root)
         try write("# other\n", "other.md", in: root)
         try mkdir("Archive", in: root)
-        let defaultsName = "UndoKeyRoutingTests.\(UUID().uuidString)"
-        let defaults = try XCTUnwrap(UserDefaults(suiteName: defaultsName))
-        defer { defaults.removePersistentDomain(forName: defaultsName) }
         let store = makeWorkspaceStore()
-        let host = NSHostingView(rootView: ContentView(
-            store: store,
-            themeStore: ThemeSettingsStore(defaults: defaults),
-            workspaceLibrary: WorkspaceLibraryStore(userDefaults: defaults),
-            terminationCoordinator: ApplicationTerminationCoordinator(),
-            initialLayout: .init(showsSidebar: true, showsTerminal: false)
-        ))
-        let window = KeyTestWindow(
-            contentRect: NSRect(x: 0, y: 0, width: 1_200, height: 760),
-            styleMask: [.titled, .closable, .resizable, .fullSizeContentView],
-            backing: .buffered,
-            defer: false
-        )
-        window.isReleasedWhenClosed = false
-        window.animationBehavior = .none
-        window.contentView = host
-        // The window stands in for the key window: its key handling runs and the Edit menu reads
-        // its focus, without taking the active app away from whatever is in front.
-        let keyWindow = MonknotKeyFocus.window
-        MonknotKeyFocus.window = { [weak window] in window }
-        window.orderFrontRegardless()
-        defer {
-            MonknotKeyFocus.window = keyWindow
-            window.orderOut(nil)
-            window.contentView = nil
-            UserDefaults.standard.removeObject(forKey: WorkspaceTreeExpansionPersistence().key(for: root))
-            WorkspaceTabStatePersistence().remove(for: root)
-        }
+        let (window, host) = try showWorkspaceWindow(store, root: root)
 
         let note = root.appendingPathComponent("note.md")
         store.openWorkspace(root, selecting: note)
@@ -112,21 +82,7 @@ final class UndoKeyRoutingTests: FileOperationsTestCase {
     }
 
     private func pressCommandZ(in window: NSWindow) {
-        for type in [NSEvent.EventType.keyDown, .keyUp] {
-            guard let event = NSEvent.keyEvent(
-                with: type,
-                location: .zero,
-                modifierFlags: .command,
-                timestamp: ProcessInfo.processInfo.systemUptime,
-                windowNumber: window.windowNumber,
-                context: nil,
-                characters: "z",
-                charactersIgnoringModifiers: "z",
-                isARepeat: false,
-                keyCode: 6
-            ) else { continue }
-            NSApp.sendEvent(event)
-        }
+        press("z", .command, keyCode: 6, in: window)
     }
 
     /// Source's text view, or Preview's web view.
