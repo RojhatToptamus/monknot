@@ -182,7 +182,7 @@ struct WorkspaceSearchView: View {
                 .foregroundStyle(theme.tertiaryForegroundColor)
 
             TextField(
-                "Search workspace",
+                "Search notes and PDFs",
                 text: Binding(
                     get: { state.query },
                     set: {
@@ -432,15 +432,7 @@ struct WorkspaceSearchView: View {
             }
             .padding(scaled(16))
             .frame(maxHeight: .infinity, alignment: .top)
-        } else if !hasQuery {
-            Text("Searches the text of every note and PDF in this workspace.")
-                .font(MonknotTypography.rowDetail(theme: theme, zoomScale: zoomScale))
-                .foregroundStyle(theme.tertiaryForegroundColor)
-                .fixedSize(horizontal: false, vertical: true)
-                .padding(.horizontal, scaled(16))
-                .padding(.vertical, scaled(12))
-                .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
-        } else if state.results.isEmpty {
+        } else if !hasQuery || state.results.isEmpty {
             Color.clear
                 .frame(maxWidth: .infinity, maxHeight: .infinity)
                 .accessibilityHidden(true)
