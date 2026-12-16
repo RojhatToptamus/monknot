@@ -42,41 +42,30 @@ final class WorkspacePasteboardImportServiceTests: XCTestCase {
         )
     }
 
-    func testURLStringCaptureUsesReadablePathTitleAndMetadata() throws {
-        let pasteboard = NSPasteboard(name: NSPasteboard.Name("monknot-url-capture-\(UUID().uuidString)"))
-        pasteboard.clearContents()
-        pasteboard.setString("https://example.com/research/important-finding?utm_source=test#section", forType: .string)
+    func testACopiedAddressBecomesANoteTitledFromItsPath() throws {
+        for (address, type, title, source) in [
+            ("https://example.com/research/important-finding?utm_source=test#section", NSPasteboard.PasteboardType.string,
+             "Important Finding", "https://example.com/research/important-finding?utm_source=test"),
+            ("https://docs.example.dev/guides/custom_provider_setup", .URL,
+             "Custom Provider Setup", "https://docs.example.dev/guides/custom_provider_setup"),
+        ] {
+            let pasteboard = NSPasteboard(name: NSPasteboard.Name("monknot-url-capture-\(UUID().uuidString)"))
+            defer { pasteboard.releaseGlobally() }
+            pasteboard.clearContents()
+            pasteboard.setString(address, forType: type)
 
-        let items = try WorkspacePasteboardImportService.importItems(from: pasteboard)
-
-        XCTAssertEqual(items.count, 1)
-        guard case .capturedMarkdown(let markdown, let suggestedName) = items[0].payload else {
-            return XCTFail("Expected captured markdown")
+            let items = try WorkspacePasteboardImportService.importItems(from: pasteboard)
+            XCTAssertEqual(items.count, 1, address)
+            guard case .capturedMarkdown(let markdown, let suggestedName) = items.first?.payload else {
+                return XCTFail("\(address) is no note")
+            }
+            let url = try XCTUnwrap(URL(string: address))
+            XCTAssertTrue(suggestedName.contains("\(title).md"), suggestedName)
+            for line in ["# \(title)", "Source: \(source)", "Host: \(url.host() ?? "")", "Path: \(url.path())"] {
+                XCTAssertTrue(markdown.contains(line), "\(line) is not in \(markdown)")
+            }
+            XCTAssertFalse(markdown.contains("#section"))
         }
-        XCTAssertTrue(suggestedName.contains("Important Finding.md"), suggestedName)
-        XCTAssertTrue(markdown.contains("# Important Finding"))
-        XCTAssertTrue(markdown.contains("Source: https://example.com/research/important-finding?utm_source=test"))
-        XCTAssertTrue(markdown.contains("Host: example.com"))
-        XCTAssertTrue(markdown.contains("Path: /research/important-finding"))
-        XCTAssertFalse(markdown.contains("#section"))
-    }
-
-    func testExplicitURLPasteboardCaptureUsesURLMetadata() throws {
-        let pasteboard = NSPasteboard(name: NSPasteboard.Name("monknot-explicit-url-capture-\(UUID().uuidString)"))
-        pasteboard.clearContents()
-        pasteboard.setString("https://docs.example.dev/guides/custom_provider_setup", forType: .URL)
-
-        let items = try WorkspacePasteboardImportService.importItems(from: pasteboard)
-
-        XCTAssertEqual(items.count, 1)
-        guard case .capturedMarkdown(let markdown, let suggestedName) = items[0].payload else {
-            return XCTFail("Expected captured markdown")
-        }
-        XCTAssertTrue(suggestedName.contains("Custom Provider Setup.md"), suggestedName)
-        XCTAssertTrue(markdown.contains("# Custom Provider Setup"))
-        XCTAssertTrue(markdown.contains("Source: https://docs.example.dev/guides/custom_provider_setup"))
-        XCTAssertTrue(markdown.contains("Host: docs.example.dev"))
-        XCTAssertTrue(markdown.contains("Path: /guides/custom_provider_setup"))
     }
 
     func testCapturedTextItemUsesTitleOverride() throws {

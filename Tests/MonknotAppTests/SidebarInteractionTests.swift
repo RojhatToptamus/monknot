@@ -171,6 +171,7 @@ final class SidebarInteractionTests: WorkspaceStoreTestCase {
             pasteboard.clearContents()
             pasteboard.releaseGlobally()
         }
+        XCTAssertFalse(fixture.treeHasFocus(), "A document just shown keeps the focus until the tree is clicked")
         XCTAssertTrue(fixture.window.makeFirstResponder(fixture.editor))
         XCTAssertTrue(MonknotNativePasteboardCommand.monknotIsNativeTextTarget(fixture.editor))
         let openDocument = fixture.store.selectedDocumentID
@@ -316,14 +317,6 @@ final class SidebarInteractionTests: WorkspaceStoreTestCase {
         let prompted = await waitUntil { fixture.window.attachedSheet != nil }
         XCTAssertTrue(prompted)
         XCTAssertNil(fixture.newItemRequest.value, "The request is answered once")
-    }
-
-    /// The tree takes keyboard focus only when clicked, so a newly shown document still claims it.
-    func testTreeDoesNotTakeFocusUntilClicked() async throws {
-        let fixture = try await makeSidebarFixture()
-        defer { fixture.close() }
-
-        XCTAssertFalse(fixture.treeHasFocus())
     }
 
     /// A click in the empty sidebar below the rows takes keyboard focus from the editor too, so Paste

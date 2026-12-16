@@ -144,10 +144,10 @@ final class SidebarDragTests: FileOperationsTestCase {
         XCTAssertNil(dragCopy(of: h), "The copy glides back and goes")
     }
 
-    func testADropOnNoTargetChangesNothing() async throws {
+    /// Dropped in the folder it is in, an item stays; with Option it is duplicated there, as Finder does.
+    func testADropInItsOwnFolderChangesNothingWithoutOption() async throws {
         let (root, _, h) = try await makeFixture()
         let source = try rowCenter(h, "docs/b.md")
-        // Its own folder's other file: the drop would change nothing.
         let ownFolder = try rowCenter(h, "docs/a.md")
         await press(h, from: source, to: ownFolder)
         XCTAssertNotNil(dragCopy(of: h), "The drag started")
@@ -155,17 +155,11 @@ final class SidebarDragTests: FileOperationsTestCase {
         let returned = await waitUntil { self.dragCopy(of: h) == nil }
         XCTAssertTrue(returned, "The copy glides back and goes")
         XCTAssertEqual(names("docs", in: root), ["a.md", "b.md"])
-    }
 
-    func testOptionCopiesEvenIntoTheFolderItIsIn() async throws {
-        let (root, _, h) = try await makeFixture()
-        let source = try rowCenter(h, "docs/b.md")
-        let ownFolder = try rowCenter(h, "docs/a.md")
         await press(h, from: source, to: ownFolder, modifiers: .option)
         send(.leftMouseUp, h, at: ownFolder, modifiers: .option)
-        let copied = await waitUntil { self.names("docs", in: root).contains("b copy.md") }
-        XCTAssertTrue(copied, "Option duplicates the item where it is dropped, as Finder does: \(names("docs", in: root))")
-        XCTAssertTrue(names("docs", in: root).contains("b.md"), "Copying leaves the original")
+        let copied = await waitUntil { self.names("docs", in: root) == ["a.md", "b.md", "b copy.md"] }
+        XCTAssertTrue(copied, "\(names("docs", in: root))")
     }
 
     func testLettingGoOfOptionBeforeTheDropMovesAgain() async throws {

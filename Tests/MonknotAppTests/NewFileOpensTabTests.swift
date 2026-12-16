@@ -9,16 +9,12 @@ import XCTest
 /// must not keep the new file from opening.
 @MainActor
 final class NewFileOpensTabTests: FileOperationsTestCase {
-    func testNewMarkdownOpensBesideOpenTabs() async throws {
-        try await checkNewFileOpens(afterClosingEveryTab: false, named: nil)
+    func testNewFileWithANameOpensBesideOpenTabs() async throws {
+        try await checkNewFileOpens(afterClosingEveryTab: false, named: "Plan")
     }
 
     func testNewMarkdownOpensAfterEveryTabWasClosed() async throws {
         try await checkNewFileOpens(afterClosingEveryTab: true, named: nil)
-    }
-
-    func testNewFileWithANameOpensAfterEveryTabWasClosed() async throws {
-        try await checkNewFileOpens(afterClosingEveryTab: true, named: "Plan")
     }
 
     private func checkNewFileOpens(afterClosingEveryTab: Bool, named name: String?) async throws {

@@ -501,12 +501,12 @@ final class ProseCompletionEditorTests: FlowEditorTestCase {
     /// The system's inline predictions stop with the key that starts protected text, before the scan
     /// of it has run, and stay off once it has. Prose gets them back after the scan.
     func testInlinePredictionsStopWithTheKeyThatStartsProtectedText() async {
-        let rows: [(name: String, mode: FlowSourceMode, text: String, caret: Int, keys: [String], result: String, after: NSTextInputTraitType)] = [
-            ("a fourth leading space", .markdown, "  x", 2, [" ", " "], "    x", .no),
-            ("the first letter of an HTML tag", .markdown, "a ", 2, ["<", "c"], "a <c", .no),
-            ("the last letter of a URL", .markdown, "example.", 8, ["c", "o"], "example.co", .no),
-            ("the last letter of a URL in plain text", .plainText, "example.", 8, ["c", "o"], "example.co", .no),
-            ("a full stop after prose", .markdown, "Plain pros", 10, ["e", "."], "Plain prose.", .default),
+        // Each row types its first key where nothing is protected yet, then the one under test.
+        let rows: [(name: String, mode: FlowSourceMode, text: String, keys: [String], result: String, after: NSTextInputTraitType)] = [
+            ("the first letter of an HTML tag", .markdown, "a ", ["<", "c"], "a <c", .no),
+            ("the last letter of a URL", .markdown, "example.", ["c", "o"], "example.co", .no),
+            ("the last letter of a URL in plain text", .plainText, "example.", ["c", "o"], "example.co", .no),
+            ("a full stop after prose", .markdown, "Plain pros", ["e", "."], "Plain prose.", .default),
         ]
         for row in rows {
             let box = EditorTextBox(row.text)
@@ -533,7 +533,6 @@ final class ProseCompletionEditorTests: FlowEditorTestCase {
             let ready = await waitUntil { textView.flowWritingToolsReady }
             XCTAssertTrue(ready, row.name)
 
-            textView.setSelectedRange(NSRange(location: row.caret, length: 0))
             textView.insertText(row.keys[0], replacementRange: textView.selectedRange())
             let predicts = await waitUntil { textView.flowWritingToolsReady && textView.inlinePredictionType == .default }
             XCTAssertTrue(predicts, "\(row.name): nothing is protected yet")

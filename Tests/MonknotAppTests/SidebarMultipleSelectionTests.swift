@@ -272,45 +272,38 @@ final class SidebarMultipleSelectionTests: FileOperationsTestCase {
 
     // MARK: - Menus
 
+    /// A row's menu acts on the whole selection when the row is part of it, and on that row alone
+    /// when it is not: Move to Trash and Duplicate then never reach the selected items, and the
+    /// selection stays.
     func testARowMenuActsOnTheWholeSelectionOnlyWhenTheRowIsPartOfIt() async throws {
         let f = try await makeFixture()
         try await f.click("b.md")
         try await f.click("d.md", modifiers: .command)
-
-        let selectedRow = try XCTUnwrap(f.rowPaths.firstIndex(of: "d.md"))
-        f.harness.perform("Copy Path", in: f.harness.contextMenu(row: selectedRow))
+        func menu(_ row: String) throws -> NSMenu? {
+            f.harness.contextMenu(row: try XCTUnwrap(f.rowPaths.firstIndex(of: row), row))
+        }
+        f.harness.perform("Copy Path", in: try menu("d.md"))
         XCTAssertEqual(f.harness.copiedPaths.suffix(2).map(\.path), [f.path("b.md"), f.path("d.md")])
+        f.harness.perform("Copy Path", in: try menu("c.md"))
+        XCTAssertEqual(f.harness.copiedPaths.last?.path, f.path("c.md"))
 
-        let otherRow = try XCTUnwrap(f.rowPaths.firstIndex(of: "c.md"))
-        f.harness.perform("Copy Path", in: f.harness.contextMenu(row: otherRow))
-        XCTAssertEqual(f.harness.copiedPaths.last?.path, f.path("c.md"), "A row outside the selection acts on itself")
-
-        f.harness.perform("Move to Trash", in: f.harness.contextMenu(row: selectedRow))
+        for row in ["c.md", "Archive"] {
+            f.harness.perform("Move to Trash", in: try menu(row))
+            await idle(f.store)
+        }
+        XCTAssertNil(f.store.errorMessage)
+        XCTAssertEqual(names("", in: f.root), ["docs", "a.md", "b.md", "d.md"])
+        XCTAssertEqual(f.selected, ["b.md", "d.md"], "The selection stays")
+        f.harness.perform("Duplicate", in: try menu("a.md"))
         await idle(f.store)
-        XCTAssertFalse(names("", in: f.root).contains("b.md"))
-        XCTAssertFalse(names("", in: f.root).contains("d.md"))
-        XCTAssertTrue(names("", in: f.root).contains("c.md"))
-    }
+        XCTAssertEqual(names("", in: f.root), ["docs", "a.md", "a copy.md", "b.md", "d.md"])
 
-    /// Right-clicking a row outside a selection of several acts on that row alone: Move to Trash
-    /// and Duplicate never reach the selected items, and the selection stays.
-    func testARowMenuOutsideTheSelectionTrashesAndDuplicatesOnlyThatRow() async throws {
-        let f = try await makeFixture()
+        await f.harness.waitUntilLaidOut()
         try await f.click("b.md")
         try await f.click("d.md", modifiers: .command)
-        XCTAssertEqual(f.selected, ["b.md", "d.md"])
-
-        let c = try XCTUnwrap(f.rowPaths.firstIndex(of: "c.md"))
-        f.harness.perform("Move to Trash", in: f.harness.contextMenu(row: c))
+        f.harness.perform("Move to Trash", in: try menu("d.md"))
         await idle(f.store)
-        XCTAssertNil(f.store.errorMessage)
-        XCTAssertEqual(names("", in: f.root), ["Archive", "docs", "a.md", "b.md", "d.md"])
-        XCTAssertEqual(f.selected, ["b.md", "d.md"], "The selection stays")
-
-        let a = try XCTUnwrap(f.rowPaths.firstIndex(of: "a.md"))
-        f.harness.perform("Duplicate", in: f.harness.contextMenu(row: a))
-        await idle(f.store)
-        XCTAssertEqual(names("", in: f.root), ["Archive", "docs", "a.md", "a copy.md", "b.md", "d.md"])
+        XCTAssertEqual(names("", in: f.root), ["docs", "a.md", "a copy.md"])
     }
 
     /// Collapsing a folder hands its hidden selection, the open document included, to the folder's
