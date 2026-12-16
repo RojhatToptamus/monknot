@@ -198,102 +198,48 @@ final class WorkspaceStoreWritingToolsTests: WorkspaceStoreConflictTestCase {
         XCTAssertNil(store.activeWritingToolsDocumentID)
     }
 
-    func testCleanWritingToolsSessionBlocksWorkspaceCreation() async throws {
+    /// While macOS's Writing Tools hold a note, even one without changes, nothing else writes to the
+    /// workspace: they would put their result over text that moved.
+    func testAWritingToolsSessionBlocksEveryOtherChange() async throws {
         let root = try makeTemporaryDirectory()
-        let fileURL = root.appendingPathComponent("Flow.md")
-        let createdFileURL = root.appendingPathComponent("Created.txt")
-        let createdFolderURL = root.appendingPathComponent("Created Folder", isDirectory: true)
-        try "Original\n".write(to: fileURL, atomically: true, encoding: .utf8)
-
+        let noteURL = root.appendingPathComponent("Flow.md")
+        try "Original\n".write(to: noteURL, atomically: true, encoding: .utf8)
+        try Data("%PDF-1.4\n%%EOF".utf8).write(to: root.appendingPathComponent("Sample.pdf"))
         let store = makeWorkspaceStore()
-        store.openWorkspace(root)
-        let didLoad = await waitUntil { !store.isBusy && !store.isDocumentLoading }
+        store.openWorkspace(root, selecting: noteURL)
+        let didLoad = await waitUntil { !store.isBusy && !store.isDocumentLoading && store.documentText == "Original\n" }
         XCTAssertTrue(didLoad)
         let documentID = try XCTUnwrap(store.selectedDocumentID)
         store.testing_stopFileWatcher()
+        let before = try FileManager.default.subpathsOfDirectory(atPath: root.path).sorted()
 
-        XCTAssertEqual(store.saveState(for: documentID), .clean)
         XCTAssertTrue(store.setWritingToolsActive(true, documentID: documentID))
-
-        store.createFile(named: createdFileURL.lastPathComponent)
-        XCTAssertFalse(store.isBusy)
-        XCTAssertFalse(FileManager.default.fileExists(atPath: createdFileURL.path))
-
-        store.createFolder(named: createdFolderURL.lastPathComponent)
-        XCTAssertFalse(store.isBusy)
-        XCTAssertFalse(FileManager.default.fileExists(atPath: createdFolderURL.path))
-
-        XCTAssertTrue(store.setWritingToolsActive(false, documentID: documentID))
-    }
-
-    func testCleanWritingToolsSessionBlocksWorkspacePDFAnnotationExport() async throws {
-        let root = try makeTemporaryDirectory()
-        let flowURL = root.appendingPathComponent("Flow.md")
-        let pdfURL = root.appendingPathComponent("Sample.pdf")
-        try "Original\n".write(to: flowURL, atomically: true, encoding: .utf8)
-        try Data("%PDF-1.4\n%%EOF".utf8).write(to: pdfURL)
-
-        let store = makeWorkspaceStore()
-        store.openWorkspace(root)
-        let didLoad = await waitUntil { !store.isBusy && store.documents.count == 2 }
-        XCTAssertTrue(didLoad)
-        let flowDocument = try XCTUnwrap(
-            store.documents.first { $0.url == flowURL.standardizedFileURL }
-        )
-        XCTAssertTrue(store.selectDocument(id: flowDocument.id))
-        let didSelectFlowDocument = await waitUntil {
-            !store.isDocumentLoading && store.selectedDocumentID == flowDocument.id
+        for (name, change) in [
+            ("New File", { store.createFile(named: "Created.txt") }),
+            ("New Folder", { store.createFolder(named: "Created Folder") }),
+            ("exporting the PDFs' annotations", { store.exportAllPDFAnnotationsToMarkdown() }),
+            ("Replace", { store.replaceInWorkspace(find: "Original", replacement: "Replaced") }),
+            ("a change to the text", {
+                XCTAssertNil(store.applyTextMutation(
+                    documentID: documentID,
+                    range: NSRange(location: 0, length: 8),
+                    expectedText: "Original",
+                    replacement: "Changed"
+                ))
+            }),
+        ] as [(String, () -> Void)] {
+            store.errorMessage = nil
+            change()
+            XCTAssertFalse(store.isBusy, name)
+            XCTAssertEqual(try FileManager.default.subpathsOfDirectory(atPath: root.path).sorted(), before, name)
+            XCTAssertEqual(try String(contentsOf: noteURL, encoding: .utf8), "Original\n", name)
+            XCTAssertEqual(store.documentText, "Original\n", name)
+            XCTAssertEqual(store.selectedDocumentID, documentID, name)
+            XCTAssertEqual(store.saveState(for: documentID), .clean, name)
+            if name.hasPrefix("exporting") {
+                XCTAssertEqual(store.errorMessage?.contains("Finish Writing Tools"), true, "\(store.errorMessage ?? "nothing said")")
+            }
         }
-        XCTAssertTrue(didSelectFlowDocument)
-        store.testing_stopFileWatcher()
-
-        XCTAssertEqual(store.saveState(for: flowDocument.id), .clean)
-        XCTAssertTrue(store.setWritingToolsActive(true, documentID: flowDocument.id))
-        let selectedDocumentID = store.selectedDocumentID
-
-        store.exportAllPDFAnnotationsToMarkdown()
-
-        XCTAssertFalse(store.isBusy)
-        XCTAssertEqual(store.selectedDocumentID, selectedDocumentID)
-        XCTAssertEqual(store.documentText, "Original\n")
-        XCTAssertTrue(store.errorMessage?.contains("Finish Writing Tools") == true)
-        XCTAssertFalse(
-            FileManager.default.fileExists(
-                atPath: root.appendingPathComponent("notes/Workspace PDF Annotations.md").path
-            )
-        )
-        XCTAssertTrue(store.setWritingToolsActive(false, documentID: flowDocument.id))
-    }
-
-    func testCleanWritingToolsSessionBlocksWorkspaceReplaceAndDirectMutation() async throws {
-        let root = try makeTemporaryDirectory()
-        let fileURL = root.appendingPathComponent("Flow.md")
-        try "Original\n".write(to: fileURL, atomically: true, encoding: .utf8)
-
-        let store = makeWorkspaceStore()
-        store.openWorkspace(root)
-        let didLoad = await waitUntil { !store.isBusy && !store.isDocumentLoading }
-        XCTAssertTrue(didLoad)
-        let documentID = try XCTUnwrap(store.selectedDocumentID)
-        store.testing_stopFileWatcher()
-
-        XCTAssertEqual(store.saveState(for: documentID), .clean)
-        XCTAssertTrue(store.setWritingToolsActive(true, documentID: documentID))
-
-        store.replaceInWorkspace(find: "Original", replacement: "Replaced")
-        XCTAssertFalse(store.isBusy)
-        XCTAssertEqual(try String(contentsOf: fileURL, encoding: .utf8), "Original\n")
-
-        let mutation = store.applyTextMutation(
-            documentID: documentID,
-            range: NSRange(location: 0, length: 8),
-            expectedText: "Original",
-            replacement: "Changed"
-        )
-        XCTAssertNil(mutation)
-        XCTAssertEqual(store.documentText, "Original\n")
-        XCTAssertEqual(store.saveState(for: documentID), .clean)
-
         XCTAssertTrue(store.setWritingToolsActive(false, documentID: documentID))
     }
 

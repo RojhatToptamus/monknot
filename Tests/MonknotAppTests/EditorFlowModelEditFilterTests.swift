@@ -76,6 +76,8 @@ final class EditorFlowModelEditFilterTests: XCTestCase {
             ("He go to school every day.", "He goes to school every day."),
             ("The gallery owners approves your drawings.", "The gallery owners approve your drawings."),
             ("Its a beautiful day.", "It's a beautiful day."),
+            ("Their going home.", "They're going home."),
+            ("Thanks for your help, your the best.", "Thanks for your help, you're the best."),
             ("It is bigger then the last one.", "It is bigger than the last one."),
             ("She ate a apple.", "She ate an apple."),
         ] {
@@ -150,16 +152,6 @@ final class EditorFlowModelEditFilterTests: XCTestCase {
             EditorFlowModelEditFilter.verdict(for: hyphen, in: "The site is self-hosted.", flags: []),
             .drop,
             "A space for a hyphen is the writer's style"
-        )
-    }
-
-    func testAContractionMixedUpWithAWordIsFixed() throws {
-        let sentence = "Their going home."
-        XCTAssertEqual(apply(try offered(sentence, "They're going home.", flags: []), to: sentence), "They're going home.")
-        let yours = "Thanks for your help, your the best."
-        XCTAssertEqual(
-            apply(try offered(yours, "Thanks for your help, you're the best.", flags: []), to: yours),
-            "Thanks for your help, you're the best."
         )
     }
 

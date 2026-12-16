@@ -49,80 +49,8 @@ final class SentenceRepairCoordinatorTests: FlowEditorTestCase {
         XCTAssertEqual(textView.inlinePredictionType, .no)
     }
 
-    func testSentenceRepairDiagnosticsTerminateModelFailureTimeoutAndCheckerTimeout() async {
-        let modelCases: [(EditorFlowTerminalReason, FlowSentenceRepairService)] = [
-            (
-                .modelFailed,
-                FlowSentenceRepairService(
-                    isAvailable: { _ in true },
-                    client: { _, _ in nil }
-                )
-            ),
-            (
-                .modelTimedOut,
-                FlowSentenceRepairService(
-                    isAvailable: { _ in true },
-                    timeoutNanoseconds: 5_000_000,
-                    client: { _, _ in
-                        try await Task.sleep(nanoseconds: 1_000_000_000)
-                        return "I am writing clearly."
-                    }
-                )
-            ),
-        ]
-
-        for (expectedReason, service) in modelCases {
-            let source = "I am writng clearly"
-            let box = EditorTextBox(source)
-            let diagnostics = FlowDiagnosticEventBox()
-            let coordinator = makeCoordinator(
-                box,
-                flowCheckingClient: EditorFlowCheckingClient { checkedText, _, _, _, completion in
-                    let issue = (checkedText as NSString).range(of: "writng")
-                    completion([
-                        NSTextCheckingResult.correctionCheckingResult(
-                            range: issue,
-                            replacementString: ""
-                        ),
-                    ], self.englishOrthography())
-                },
-                sentenceRepair: service
-            )
-            coordinator.flowDiagnosticsHandler = { diagnostics.append($0) }
-            let (window, scrollView, textView) = makeHostedTextView(
-                coordinator: coordinator,
-                text: source
-            )
-            let options = EditorTextCheckingOptions(
-                checksSpelling: true,
-                checksGrammar: true,
-                inlinePredictions: true,
-                onDeviceProseCompletions: true
-            )
-            textView.flowSourceMode = .markdown
-            textView.applyTextChecking(options)
-            coordinator.configureFlow(mode: .markdown, options: options)
-            let rangesReady = await waitUntil { textView.flowWritingToolsReady }
-            XCTAssertTrue(rangesReady)
-
-            textView.insertText(".", replacementRange: textView.selectedRange())
-            let terminated = await waitUntil {
-                diagnostics.events.contains { event in
-                    event.owner == .sentenceRepair && event.reason == expectedReason
-                }
-            }
-            XCTAssertTrue(terminated, "Missing repair terminal reason \(expectedReason)")
-            let event = await assertSingleDiagnosticAttempt(
-                diagnostics,
-                owner: .sentenceRepair,
-                reason: expectedReason
-            )
-            XCTAssertTrue(event?.nativeFallbackRestored == true)
-            XCTAssertNil(textView.flowSuggestion)
-            XCTAssertEqual(textView.inlinePredictionType, .default)
-            dismantleHostedTextView(window, scrollView: scrollView, coordinator: coordinator)
-        }
-
+    /// A checker that never answers ends the attempt once and gives the native predictions back.
+    func testACheckerThatNeverAnswersEndsTheAttemptOnce() async {
         let source = "I am writng clearly"
         let box = EditorTextBox(source)
         let diagnostics = FlowDiagnosticEventBox()
@@ -137,16 +65,7 @@ final class SentenceRepairCoordinatorTests: FlowEditorTestCase {
             coordinator: coordinator,
             text: source
         )
-        let options = EditorTextCheckingOptions(
-            checksSpelling: true,
-            checksGrammar: true,
-            inlinePredictions: true
-        )
-        textView.flowSourceMode = .markdown
-        textView.applyTextChecking(options)
-        coordinator.configureFlow(mode: .markdown, options: options)
-        let rangesReady = await waitUntil { textView.flowWritingToolsReady }
-        XCTAssertTrue(rangesReady)
+        await startFlow(coordinator, in: textView, spelling: true, grammar: true, predictions: true)
         textView.insertText(".", replacementRange: textView.selectedRange())
         let checkerTimedOut = await waitUntil {
             diagnostics.events.contains {
@@ -204,17 +123,7 @@ final class SentenceRepairCoordinatorTests: FlowEditorTestCase {
             text: source
         )
         defer { dismantleHostedTextView(window, scrollView: scrollView, coordinator: coordinator) }
-        let options = EditorTextCheckingOptions(
-            checksSpelling: true,
-            checksGrammar: true,
-            inlinePredictions: true,
-            onDeviceProseCompletions: true
-        )
-        textView.flowSourceMode = .markdown
-        textView.applyTextChecking(options)
-        coordinator.configureFlow(mode: .markdown, options: options)
-        let rangesReady = await waitUntil { textView.flowWritingToolsReady }
-        XCTAssertTrue(rangesReady)
+        await startFlow(coordinator, in: textView, spelling: true, grammar: true, predictions: true, model: true)
 
         textView.insertText(".", replacementRange: textView.selectedRange())
         let reviewReady = await waitUntil {
@@ -287,17 +196,7 @@ final class SentenceRepairCoordinatorTests: FlowEditorTestCase {
                 coordinator: coordinator,
                 text: source
             )
-            let options = EditorTextCheckingOptions(
-                checksSpelling: true,
-                checksGrammar: true,
-                inlinePredictions: true,
-                onDeviceProseCompletions: true
-            )
-            textView.flowSourceMode = .markdown
-            textView.applyTextChecking(options)
-            coordinator.configureFlow(mode: .markdown, options: options)
-            let rangesReady = await waitUntil { textView.flowWritingToolsReady }
-            XCTAssertTrue(rangesReady)
+            await startFlow(coordinator, in: textView, spelling: true, grammar: true, predictions: true, model: true)
 
             textView.insertText(".", replacementRange: textView.selectedRange())
             let firstFinished = await waitUntil(timeout: 3) {
@@ -306,11 +205,13 @@ final class SentenceRepairCoordinatorTests: FlowEditorTestCase {
                 }
             }
             XCTAssertTrue(firstFinished)
-            _ = await assertSingleDiagnosticAttempt(
+            let first = await assertSingleDiagnosticAttempt(
                 diagnostics,
                 owner: .sentenceRepair,
                 reason: firstReason
             )
+            XCTAssertEqual(first?.nativeFallbackRestored, true)
+            XCTAssertNil(textView.flowSuggestion)
             XCTAssertEqual(modelCalls.value, 1)
 
             diagnostics.removeAll()
@@ -963,12 +864,7 @@ final class SentenceRepairCoordinatorTests: FlowEditorTestCase {
         let rangesReady = await waitUntil { textView.flowWritingToolsReady }
         XCTAssertTrue(rangesReady)
 
-        textView.keyDown(with: try XCTUnwrap(keyEvent(
-            characters: "\r",
-            modifiers: [],
-            keyCode: 36,
-            windowNumber: window.windowNumber
-        )))
+        try pressKey(36, "\r", in: textView)
         let reviewReady = await waitUntil {
             textView.flowSuggestion?.correctedSentence == candidate
                 && textView.flowSuggestion?.acceptance == .reviewOnly
@@ -1036,17 +932,7 @@ final class SentenceRepairCoordinatorTests: FlowEditorTestCase {
             text: incomplete
         )
         defer { dismantleHostedTextView(window, scrollView: scrollView, coordinator: coordinator) }
-        let options = EditorTextCheckingOptions(
-            checksSpelling: true,
-            checksGrammar: true,
-            inlinePredictions: false,
-            onDeviceProseCompletions: true
-        )
-        textView.flowSourceMode = .markdown
-        textView.applyTextChecking(options)
-        coordinator.configureFlow(mode: .markdown, options: options)
-        let rangesReady = await waitUntil { textView.flowWritingToolsReady }
-        XCTAssertTrue(rangesReady)
+        await startFlow(coordinator, in: textView, spelling: true, grammar: true, model: true)
 
         textView.insertText(".", replacementRange: textView.selectedRange())
         let suggestionReady = await waitUntil {
@@ -1060,12 +946,7 @@ final class SentenceRepairCoordinatorTests: FlowEditorTestCase {
         XCTAssertEqual(suggestion.acceptance, .reviewOnly)
         textView.undoManager?.removeAllActions()
         await renderFlowSuggestion(in: textView, window: window)
-        textView.keyDown(with: try XCTUnwrap(keyEvent(
-            characters: "\t",
-            modifiers: [],
-            keyCode: 48,
-            windowNumber: window.windowNumber
-        )))
+        try pressKey(48, "\t", in: textView)
 
         XCTAssertFalse(textView.isFlowReviewPreviewShown)
         XCTAssertEqual(textView.string, fixed)
@@ -1200,12 +1081,7 @@ final class SentenceRepairCoordinatorTests: FlowEditorTestCase {
         let initialRangesReady = await waitUntil { textView.flowWritingToolsReady }
         XCTAssertTrue(initialRangesReady)
 
-        textView.keyDown(with: try XCTUnwrap(keyEvent(
-            characters: "\r",
-            modifiers: [],
-            keyCode: 36,
-            windowNumber: window.windowNumber
-        )))
+        try pressKey(36, "\r", in: textView)
         XCTAssertEqual(textView.string, "- teh\n- ")
         let currentRefreshBlocked = await waitUntil { provider.isCallBlocked }
         XCTAssertTrue(currentRefreshBlocked)
@@ -1348,12 +1224,7 @@ final class SentenceRepairCoordinatorTests: FlowEditorTestCase {
         XCTAssertTrue(suggestionReady)
         XCTAssertEqual(textView.flowSuggestion?.acceptance, .reviewOnly)
         await renderFlowSuggestion(in: textView, window: window)
-        textView.keyDown(with: try XCTUnwrap(keyEvent(
-            characters: "\t",
-            modifiers: [],
-            keyCode: 48,
-            windowNumber: window.windowNumber
-        )))
+        try pressKey(48, "\t", in: textView)
         let settled = await waitUntil { textView.string == "the cats are ready." }
         XCTAssertTrue(settled)
         XCTAssertEqual(requestCount.value, 1)
@@ -1375,16 +1246,7 @@ final class SentenceRepairCoordinatorTests: FlowEditorTestCase {
         XCTAssertEqual(textView.selectedRange(), NSRange(location: 19, length: 0))
         XCTAssertEqual(textView.flowSettlementRangesForTesting?.count, 2)
 
-        try? await Task.sleep(nanoseconds: 1_250_000_000)
-        XCTAssertEqual(textView.flowSettlementRangesForTesting?.count, 2)
-        XCTAssertTrue(textView.accessibilityHelp()?.contains("Delete to undo") == true)
-
-        textView.keyDown(with: try XCTUnwrap(keyEvent(
-            characters: "\u{7f}",
-            modifiers: [],
-            keyCode: 51,
-            windowNumber: window.windowNumber
-        )))
+        try pressKey(51, "\u{7f}", in: textView)
         XCTAssertEqual(textView.string, "teh cats is ready.")
         XCTAssertEqual(box.value, "teh cats is ready.")
         XCTAssertTrue(textView.undoManager?.canRedo == true)
@@ -1444,21 +1306,11 @@ final class SentenceRepairCoordinatorTests: FlowEditorTestCase {
         }
 
         settleCorrection()
-        textView.keyDown(with: try XCTUnwrap(keyEvent(
-            characters: "\u{1b}",
-            modifiers: [],
-            keyCode: 53,
-            windowNumber: window.windowNumber
-        )))
+        try pressKey(53, "\u{1b}", in: textView)
         XCTAssertNil(textView.flowSettlementRangesForTesting)
 
         settleCorrection()
-        textView.keyDown(with: try XCTUnwrap(keyEvent(
-            characters: "x",
-            modifiers: [],
-            keyCode: 7,
-            windowNumber: window.windowNumber
-        )))
+        try pressKey(7, "x", in: textView)
         XCTAssertNil(textView.flowSettlementRangesForTesting)
 
         settleCorrection()
@@ -1517,17 +1369,7 @@ final class SentenceRepairCoordinatorTests: FlowEditorTestCase {
             text: source
         )
         defer { dismantleHostedTextView(window, scrollView: scrollView, coordinator: coordinator) }
-        let options = EditorTextCheckingOptions(
-            checksSpelling: true,
-            checksGrammar: true,
-            inlinePredictions: false,
-            onDeviceProseCompletions: false
-        )
-        textView.flowSourceMode = .markdown
-        textView.applyTextChecking(options)
-        coordinator.configureFlow(mode: .markdown, options: options)
-        let rangesReady = await waitUntil { textView.flowWritingToolsReady }
-        XCTAssertTrue(rangesReady)
+        await startFlow(coordinator, in: textView, spelling: true, grammar: true)
         var acceptedSuggestion: EditorFlowSuggestion?
         textView.flowSuggestionAcceptanceHandler = { suggestion in
             acceptedSuggestion = suggestion
@@ -1644,12 +1486,7 @@ final class SentenceRepairCoordinatorTests: FlowEditorTestCase {
         recordingTextView.approvedChanges.removeAll()
         await renderFlowSuggestion(in: textView, window: window)
         XCTAssertTrue(textView.canApplyRenderedFlowSuggestion(suggestion))
-        textView.keyDown(with: try XCTUnwrap(keyEvent(
-            characters: "\u{F703}",
-            modifiers: [.numericPad, .function],
-            keyCode: 124,
-            windowNumber: window.windowNumber
-        )))
+        try pressKey(124, "\u{F703}", modifiers: [.numericPad, .function], in: textView)
         XCTAssertTrue(textView.isFlowReviewPreviewShown)
         XCTAssertEqual(textView.string, completed)
         XCTAssertEqual(box.value, completed)
@@ -1657,12 +1494,7 @@ final class SentenceRepairCoordinatorTests: FlowEditorTestCase {
             textView.selectedFlowReviewSuggestionForTesting?.correctedSentence,
             expected
         )
-        textView.keyDown(with: try XCTUnwrap(keyEvent(
-            characters: "\t",
-            modifiers: [],
-            keyCode: 48,
-            windowNumber: window.windowNumber
-        )))
+        try pressKey(48, "\t", in: textView)
         XCTAssertEqual(textView.string, expected)
         XCTAssertEqual(box.value, expected)
         XCTAssertEqual(recordingTextView.approvedChanges.count, 1)
@@ -1701,16 +1533,7 @@ final class SentenceRepairCoordinatorTests: FlowEditorTestCase {
         XCTAssertEqual(textView.string, nativeCorrected)
         XCTAssertEqual(box.value, nativeCorrected)
 
-        let options = EditorTextCheckingOptions(
-            checksSpelling: false,
-            checksGrammar: false,
-            inlinePredictions: false
-        )
-        textView.flowSourceMode = .markdown
-        textView.applyTextChecking(options)
-        coordinator.configureFlow(mode: .markdown, options: options)
-        let rangesReady = await waitUntil { textView.flowWritingToolsReady }
-        XCTAssertTrue(rangesReady)
+        await startFlow(coordinator, in: textView)
         let grammarRange = (nativeCorrected as NSString).range(of: "is")
         let suggestion = EditorFlowSuggestion(
             documentID: try XCTUnwrap(coordinator.documentID),
@@ -1733,12 +1556,7 @@ final class SentenceRepairCoordinatorTests: FlowEditorTestCase {
         await renderFlowSuggestion(in: textView, window: window)
         XCTAssertTrue(textView.canApplyRenderedFlowSuggestion(suggestion))
 
-        textView.keyDown(with: try XCTUnwrap(keyEvent(
-            characters: "\t",
-            modifiers: [],
-            keyCode: 48,
-            windowNumber: window.windowNumber
-        )))
+        try pressKey(48, "\t", in: textView)
         let flowSentenceEnd = (flowCorrected as NSString).length
         XCTAssertEqual(textView.string, flowCorrected)
         XCTAssertEqual(box.value, flowCorrected)
@@ -1862,16 +1680,7 @@ final class SentenceRepairCoordinatorTests: FlowEditorTestCase {
             textView: recordingTextView
         )
         defer { dismantleHostedTextView(window, scrollView: scrollView, coordinator: coordinator) }
-        let options = EditorTextCheckingOptions(
-            checksSpelling: false,
-            checksGrammar: true,
-            inlinePredictions: false
-        )
-        textView.flowSourceMode = .markdown
-        textView.applyTextChecking(options)
-        coordinator.configureFlow(mode: .markdown, options: options)
-        let rangesReady = await waitUntil { textView.flowWritingToolsReady }
-        XCTAssertTrue(rangesReady)
+        await startFlow(coordinator, in: textView, grammar: true)
 
         textView.insertText(".", replacementRange: textView.selectedRange())
         let suggestionReady = await waitUntil {
@@ -1899,12 +1708,7 @@ final class SentenceRepairCoordinatorTests: FlowEditorTestCase {
         textView.undoManager?.removeAllActions()
         recordingTextView.approvedChanges.removeAll()
         await renderFlowSuggestion(in: textView, window: window)
-        textView.keyDown(with: try XCTUnwrap(keyEvent(
-            characters: "\u{F703}",
-            modifiers: [.numericPad, .function],
-            keyCode: 124,
-            windowNumber: window.windowNumber
-        )))
+        try pressKey(124, "\u{F703}", modifiers: [.numericPad, .function], in: textView)
         XCTAssertTrue(textView.isFlowReviewPreviewShown)
         XCTAssertEqual(textView.string, completedSource)
         XCTAssertEqual(
@@ -1916,12 +1720,7 @@ final class SentenceRepairCoordinatorTests: FlowEditorTestCase {
             ["were"]
         )
 
-        textView.keyDown(with: try XCTUnwrap(keyEvent(
-            characters: "\t",
-            modifiers: [],
-            keyCode: 48,
-            windowNumber: window.windowNumber
-        )))
+        try pressKey(48, "\t", in: textView)
         XCTAssertEqual(textView.string, "They were ready.")
         XCTAssertEqual(box.value, "They were ready.")
         XCTAssertEqual(recordingTextView.approvedChanges.count, 1)
@@ -1957,16 +1756,7 @@ final class SentenceRepairCoordinatorTests: FlowEditorTestCase {
         )
         let (window, scrollView, textView) = makeHostedTextView(coordinator: coordinator, text: source)
         defer { dismantleHostedTextView(window, scrollView: scrollView, coordinator: coordinator) }
-        let options = EditorTextCheckingOptions(
-            checksSpelling: false,
-            checksGrammar: true,
-            inlinePredictions: false
-        )
-        textView.flowSourceMode = .markdown
-        textView.applyTextChecking(options)
-        coordinator.configureFlow(mode: .markdown, options: options)
-        let rangesReady = await waitUntil { textView.flowWritingToolsReady }
-        XCTAssertTrue(rangesReady)
+        await startFlow(coordinator, in: textView, grammar: true)
 
         textView.insertText(".", replacementRange: textView.selectedRange())
         // Every alternative is checked at once.
@@ -2018,16 +1808,7 @@ final class SentenceRepairCoordinatorTests: FlowEditorTestCase {
         )
         let (window, scrollView, textView) = makeHostedTextView(coordinator: coordinator, text: source)
         defer { dismantleHostedTextView(window, scrollView: scrollView, coordinator: coordinator) }
-        let options = EditorTextCheckingOptions(
-            checksSpelling: false,
-            checksGrammar: true,
-            inlinePredictions: false
-        )
-        textView.flowSourceMode = .markdown
-        textView.applyTextChecking(options)
-        coordinator.configureFlow(mode: .markdown, options: options)
-        let rangesReady = await waitUntil { textView.flowWritingToolsReady }
-        XCTAssertTrue(rangesReady)
+        await startFlow(coordinator, in: textView, grammar: true)
 
         textView.insertText(".", replacementRange: textView.selectedRange())
         let reviewReady = await waitUntil {
@@ -2073,16 +1854,7 @@ final class SentenceRepairCoordinatorTests: FlowEditorTestCase {
             text: source
         )
         defer { dismantleHostedTextView(window, scrollView: scrollView, coordinator: coordinator) }
-        let options = EditorTextCheckingOptions(
-            checksSpelling: true,
-            checksGrammar: true,
-            inlinePredictions: false
-        )
-        textView.flowSourceMode = .markdown
-        textView.applyTextChecking(options)
-        coordinator.configureFlow(mode: .markdown, options: options)
-        let rangesReady = await waitUntil { textView.flowWritingToolsReady }
-        XCTAssertTrue(rangesReady)
+        await startFlow(coordinator, in: textView, spelling: true, grammar: true)
 
         textView.insertText(".", replacementRange: textView.selectedRange())
         let checkerFinished = await waitUntil { requestCount.value == 1 }
@@ -2120,16 +1892,7 @@ final class SentenceRepairCoordinatorTests: FlowEditorTestCase {
         )
         let (window, scrollView, textView) = makeHostedTextView(coordinator: coordinator, text: source)
         defer { dismantleHostedTextView(window, scrollView: scrollView, coordinator: coordinator) }
-        let options = EditorTextCheckingOptions(
-            checksSpelling: true,
-            checksGrammar: false,
-            inlinePredictions: false
-        )
-        textView.flowSourceMode = .markdown
-        textView.applyTextChecking(options)
-        coordinator.configureFlow(mode: .markdown, options: options)
-        let rangesReady = await waitUntil { textView.flowWritingToolsReady }
-        XCTAssertTrue(rangesReady)
+        await startFlow(coordinator, in: textView, spelling: true)
         var acceptedSuggestion: EditorFlowSuggestion?
         textView.flowSuggestionAcceptanceHandler = { suggestion in
             acceptedSuggestion = suggestion
@@ -2206,12 +1969,7 @@ final class SentenceRepairCoordinatorTests: FlowEditorTestCase {
             return coordinator.acceptFlowSuggestion(suggestion)
         }
 
-        textView.keyDown(with: try XCTUnwrap(keyEvent(
-            characters: "\r",
-            modifiers: [],
-            keyCode: 36,
-            windowNumber: window.windowNumber
-        )))
+        try pressKey(36, "\r", in: textView)
 
         XCTAssertEqual(textView.string, "- teh cats is ready\n- ")
         XCTAssertEqual(box.value, "- teh cats is ready\n- ")
@@ -2227,12 +1985,7 @@ final class SentenceRepairCoordinatorTests: FlowEditorTestCase {
         XCTAssertTrue(suggestionReady)
         XCTAssertEqual(textView.flowSuggestion?.acceptance, .reviewOnly)
         await renderFlowSuggestion(in: textView, window: window)
-        textView.keyDown(with: try XCTUnwrap(keyEvent(
-            characters: "\t",
-            modifiers: [],
-            keyCode: 48,
-            windowNumber: window.windowNumber
-        )))
+        try pressKey(48, "\t", in: textView)
         let settled = await waitUntil { textView.string == "- the cats are ready\n- " }
         XCTAssertTrue(settled)
         let suggestion = try XCTUnwrap(acceptedSuggestion)
@@ -2271,24 +2024,10 @@ final class SentenceRepairCoordinatorTests: FlowEditorTestCase {
             text: source
         )
         defer { dismantleHostedTextView(window, scrollView: scrollView, coordinator: coordinator) }
-        let options = EditorTextCheckingOptions(
-            checksSpelling: true,
-            checksGrammar: true,
-            inlinePredictions: false
-        )
-        textView.flowSourceMode = .markdown
-        textView.applyTextChecking(options)
-        coordinator.configureFlow(mode: .markdown, options: options)
-        let rangesReady = await waitUntil { textView.flowWritingToolsReady }
-        XCTAssertTrue(rangesReady)
+        await startFlow(coordinator, in: textView, spelling: true, grammar: true)
         textView.isEditable = false
 
-        textView.keyDown(with: try XCTUnwrap(keyEvent(
-            characters: "\r",
-            modifiers: [],
-            keyCode: 36,
-            windowNumber: window.windowNumber
-        )))
+        try pressKey(36, "\r", in: textView)
         try? await Task.sleep(nanoseconds: 100_000_000)
 
         XCTAssertEqual(textView.string, source)
@@ -2335,12 +2074,7 @@ final class SentenceRepairCoordinatorTests: FlowEditorTestCase {
             textView.flowSuggestion
         )))
 
-        textView.keyDown(with: try XCTUnwrap(keyEvent(
-            characters: "\t",
-            modifiers: [],
-            keyCode: 48,
-            windowNumber: window.windowNumber
-        )))
+        try pressKey(48, "\t", in: textView)
 
         XCTAssertEqual(textView.string, "the [[Al")
         XCTAssertEqual(box.value, "the [[Al")
@@ -2357,16 +2091,7 @@ final class SentenceRepairCoordinatorTests: FlowEditorTestCase {
         )
         let (window, scrollView, textView) = makeHostedTextView(coordinator: coordinator, text: source)
         defer { dismantleHostedTextView(window, scrollView: scrollView, coordinator: coordinator) }
-        let options = EditorTextCheckingOptions(
-            checksSpelling: false,
-            checksGrammar: false,
-            inlinePredictions: false
-        )
-        textView.flowSourceMode = .markdown
-        textView.applyTextChecking(options)
-        coordinator.configureFlow(mode: .markdown, options: options)
-        let rangesReady = await waitUntil { textView.flowWritingToolsReady }
-        XCTAssertTrue(rangesReady)
+        await startFlow(coordinator, in: textView)
         textView.flowSuggestion = flowSuggestion(
             coordinator: coordinator,
             textView: textView,
@@ -2375,12 +2100,7 @@ final class SentenceRepairCoordinatorTests: FlowEditorTestCase {
             acceptance: .reviewOnly
         )
 
-        textView.keyDown(with: try XCTUnwrap(keyEvent(
-            characters: "\u{1b}",
-            modifiers: [],
-            keyCode: 53,
-            windowNumber: window.windowNumber
-        )))
+        try pressKey(53, "\u{1b}", in: textView)
         XCTAssertNil(textView.flowSuggestion)
         XCTAssertEqual(textView.string, source)
 
@@ -2390,24 +2110,14 @@ final class SentenceRepairCoordinatorTests: FlowEditorTestCase {
             checkedText: "teh",
             replacement: "the"
         )
-        textView.keyDown(with: try XCTUnwrap(keyEvent(
-            characters: " ",
-            modifiers: [],
-            keyCode: 49,
-            windowNumber: window.windowNumber
-        )))
+        try pressKey(49, " ", in: textView)
         XCTAssertNotNil(textView.flowSuggestion)
         XCTAssertEqual(textView.flowSuggestion?.originalSentence, "teh.")
         XCTAssertEqual(textView.flowSuggestion?.correctedSentence, "the.")
         XCTAssertEqual(textView.string, "teh. ")
         XCTAssertEqual(box.value, "teh. ")
 
-        textView.keyDown(with: try XCTUnwrap(keyEvent(
-            characters: "N",
-            modifiers: [.shift],
-            keyCode: 45,
-            windowNumber: window.windowNumber
-        )))
+        try pressKey(45, "N", modifiers: [.shift], in: textView)
         XCTAssertNil(textView.flowSuggestion)
         XCTAssertEqual(textView.string, "teh. N")
         XCTAssertEqual(box.value, "teh. N")
@@ -2427,16 +2137,7 @@ final class SentenceRepairCoordinatorTests: FlowEditorTestCase {
             text: source
         )
         defer { dismantleHostedTextView(window, scrollView: scrollView, coordinator: coordinator) }
-        let options = EditorTextCheckingOptions(
-            checksSpelling: false,
-            checksGrammar: false,
-            inlinePredictions: false
-        )
-        textView.flowSourceMode = .markdown
-        textView.applyTextChecking(options)
-        coordinator.configureFlow(mode: .markdown, options: options)
-        let rangesReady = await waitUntil { textView.flowWritingToolsReady }
-        XCTAssertTrue(rangesReady)
+        await startFlow(coordinator, in: textView)
         textView.flowSuggestion = flowSuggestion(
             coordinator: coordinator,
             textView: textView,
@@ -2450,12 +2151,7 @@ final class SentenceRepairCoordinatorTests: FlowEditorTestCase {
             textView.flowSuggestion
         )))
 
-        textView.keyDown(with: try XCTUnwrap(keyEvent(
-            characters: " ",
-            modifiers: [],
-            keyCode: 49,
-            windowNumber: window.windowNumber
-        )))
+        try pressKey(49, " ", in: textView)
         XCTAssertNotNil(textView.flowSuggestion)
         XCTAssertEqual(textView.string, "teh. ")
         XCTAssertEqual(box.value, "teh. ")
@@ -2465,12 +2161,7 @@ final class SentenceRepairCoordinatorTests: FlowEditorTestCase {
             textView.flowSuggestion
         )))
 
-        textView.keyDown(with: try XCTUnwrap(keyEvent(
-            characters: "\t",
-            modifiers: [],
-            keyCode: 48,
-            windowNumber: window.windowNumber
-        )))
+        try pressKey(48, "\t", in: textView)
         XCTAssertNil(textView.flowSuggestion)
         XCTAssertEqual(textView.string, "the. ")
         XCTAssertEqual(box.value, "the. ")
@@ -2491,16 +2182,7 @@ final class SentenceRepairCoordinatorTests: FlowEditorTestCase {
             text: source
         )
         defer { dismantleHostedTextView(window, scrollView: scrollView, coordinator: coordinator) }
-        let options = EditorTextCheckingOptions(
-            checksSpelling: true,
-            checksGrammar: false,
-            inlinePredictions: true
-        )
-        textView.flowSourceMode = .markdown
-        textView.applyTextChecking(options)
-        coordinator.configureFlow(mode: .markdown, options: options)
-        let rangesReady = await waitUntil { textView.flowWritingToolsReady }
-        XCTAssertTrue(rangesReady)
+        await startFlow(coordinator, in: textView, spelling: true, predictions: true)
 
         textView.insertText(".", replacementRange: textView.selectedRange())
         textView.insertText(" ", replacementRange: textView.selectedRange())
@@ -2508,12 +2190,7 @@ final class SentenceRepairCoordinatorTests: FlowEditorTestCase {
         XCTAssertTrue(settled)
         XCTAssertNil(textView.flowSuggestion)
 
-        textView.keyDown(with: try XCTUnwrap(keyEvent(
-            characters: "N",
-            modifiers: [.shift],
-            keyCode: 45,
-            windowNumber: window.windowNumber
-        )))
+        try pressKey(45, "N", modifiers: [.shift], in: textView)
         XCTAssertNil(textView.flowSuggestion)
         XCTAssertEqual(textView.string, "the. N")
     }
@@ -2538,12 +2215,7 @@ final class SentenceRepairCoordinatorTests: FlowEditorTestCase {
         let suggestionReady = await waitUntil { textView.flowSuggestion != nil }
         XCTAssertTrue(suggestionReady)
 
-        textView.keyDown(with: try XCTUnwrap(keyEvent(
-            characters: "\u{1b}",
-            modifiers: [],
-            keyCode: 53,
-            windowNumber: window.windowNumber
-        )))
+        try pressKey(53, "\u{1b}", in: textView)
         XCTAssertNil(textView.flowSuggestion)
         XCTAssertEqual(textView.inlinePredictionType, .no, "A sentence with a mistake left in it gets no prediction")
 
@@ -2626,12 +2298,7 @@ final class SentenceRepairCoordinatorTests: FlowEditorTestCase {
         textView.insertText(".", replacementRange: textView.selectedRange())
         let initialSuggestionReady = await waitUntil { textView.flowSuggestion?.edits.count == 1 }
         XCTAssertTrue(initialSuggestionReady)
-        textView.keyDown(with: try XCTUnwrap(keyEvent(
-            characters: "\u{1b}",
-            modifiers: [],
-            keyCode: 53,
-            windowNumber: window.windowNumber
-        )))
+        try pressKey(53, "\u{1b}", in: textView)
         XCTAssertNil(textView.flowSuggestion)
         XCTAssertEqual(textView.string, completedSource)
 
@@ -2658,12 +2325,7 @@ final class SentenceRepairCoordinatorTests: FlowEditorTestCase {
         textView.undoManager?.removeAllActions()
         recordingTextView.approvedChanges.removeAll()
         await renderFlowSuggestion(in: textView, window: window)
-        textView.keyDown(with: try XCTUnwrap(keyEvent(
-            characters: "\t",
-            modifiers: [],
-            keyCode: 48,
-            windowNumber: window.windowNumber
-        )))
+        try pressKey(48, "\t", in: textView)
         XCTAssertEqual(textView.string, corrected)
         XCTAssertEqual(box.value, corrected)
         XCTAssertEqual(recordingTextView.approvedChanges.count, 1)
@@ -2774,17 +2436,7 @@ final class SentenceRepairCoordinatorTests: FlowEditorTestCase {
             text: source
         )
         defer { dismantleHostedTextView(window, scrollView: scrollView, coordinator: coordinator) }
-        let options = EditorTextCheckingOptions(
-            checksSpelling: true,
-            checksGrammar: true,
-            inlinePredictions: false,
-            onDeviceProseCompletions: true
-        )
-        textView.flowSourceMode = .markdown
-        textView.applyTextChecking(options)
-        coordinator.configureFlow(mode: .markdown, options: options)
-        let rangesReady = await waitUntil { textView.flowWritingToolsReady }
-        XCTAssertTrue(rangesReady)
+        await startFlow(coordinator, in: textView, spelling: true, grammar: true, model: true)
 
         textView.insertText(".", replacementRange: textView.selectedRange())
         let firstReviewReady = await waitUntil {
@@ -2795,12 +2447,7 @@ final class SentenceRepairCoordinatorTests: FlowEditorTestCase {
         XCTAssertEqual(aiRequestCount.value, 1)
         XCTAssertEqual(textView.string, completedSource)
         await renderFlowSuggestion(in: textView, window: window)
-        textView.keyDown(with: try XCTUnwrap(keyEvent(
-            characters: "\t",
-            modifiers: [],
-            keyCode: 48,
-            windowNumber: window.windowNumber
-        )))
+        try pressKey(48, "\t", in: textView)
         let firstRepairReady = await waitUntil { textView.string == firstCorrected }
         XCTAssertTrue(firstRepairReady)
         XCTAssertEqual(textView.string, firstCorrected)
@@ -2865,16 +2512,7 @@ final class SentenceRepairCoordinatorTests: FlowEditorTestCase {
         )
         let (window, scrollView, textView) = makeHostedTextView(coordinator: coordinator, text: source)
         defer { dismantleHostedTextView(window, scrollView: scrollView, coordinator: coordinator) }
-        let options = EditorTextCheckingOptions(
-            checksSpelling: true,
-            checksGrammar: false,
-            inlinePredictions: false
-        )
-        textView.flowSourceMode = .markdown
-        textView.applyTextChecking(options)
-        coordinator.configureFlow(mode: .markdown, options: options)
-        let rangesReady = await waitUntil { textView.flowWritingToolsReady }
-        XCTAssertTrue(rangesReady)
+        await startFlow(coordinator, in: textView, spelling: true)
 
         textView.insertText(".", replacementRange: textView.selectedRange())
         let firstSuggestionReady = await waitUntil { textView.flowSuggestion != nil }

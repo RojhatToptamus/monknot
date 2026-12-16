@@ -915,19 +915,15 @@ final class MarkdownPreviewFlowTests: PreviewPageTestCase {
         XCTAssertTrue(settled, "Check Spelling While Typing turns on WebKit's own marks in the page")
         XCTAssertTrue(state("toggleGrammarChecking:"))
         XCTAssertFalse(state("toggleAutomaticSpellingCorrection:"), "WebKit never changes the text by itself")
+        XCTAssertFalse(
+            fixture.webView.configuration.allowsInlinePredictions,
+            "WebKit's own predictions would write into the page outside a source patch (design.md §10.10)"
+        )
 
         fixture.set(EditorTextCheckingOptions(checksSpelling: false, checksGrammar: false, inlinePredictions: true, onDeviceProseCompletions: false))
         let off = await waitUntil { !state("toggleContinuousSpellChecking:") }
         XCTAssertTrue(off, "Turning the setting off takes the marks away")
         XCTAssertFalse(state("toggleGrammarChecking:"))
-    }
-
-    func testSystemInlinePredictionsStayOffInPreview() async throws {
-        let fixture = try await makeFixture(markdown: "Plain prose here\n")
-        XCTAssertFalse(
-            fixture.webView.configuration.allowsInlinePredictions,
-            "WebKit's own predictions would write into the page outside a source patch (design.md §10.10)"
-        )
     }
 
     private static let onDevice = EditorTextCheckingOptions(

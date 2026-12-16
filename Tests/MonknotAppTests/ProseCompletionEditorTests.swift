@@ -90,12 +90,7 @@ final class ProseCompletionEditorTests: FlowEditorTestCase {
         await renderFlowSuggestion(in: textView, window: window)
         XCTAssertTrue(textView.canDirectlyAcceptFlowProseSuggestion(suggestion))
 
-        textView.keyDown(with: try XCTUnwrap(keyEvent(
-            characters: "\t",
-            modifiers: [],
-            keyCode: 48,
-            windowNumber: window.windowNumber
-        )))
+        try pressKey(48, "\t", in: textView)
         let fullAcceptanceReady = await waitUntil(timeout: 1.5) {
             acceptanceCount.value == 1
         }
@@ -147,17 +142,7 @@ final class ProseCompletionEditorTests: FlowEditorTestCase {
             text: source
         )
         defer { dismantleHostedTextView(window, scrollView: scrollView, coordinator: coordinator) }
-        let options = EditorTextCheckingOptions(
-            checksSpelling: true,
-            checksGrammar: true,
-            inlinePredictions: true,
-            onDeviceProseCompletions: true
-        )
-        textView.flowSourceMode = .markdown
-        textView.applyTextChecking(options)
-        coordinator.configureFlow(mode: .markdown, options: options)
-        let rangesReady = await waitUntil { textView.flowWritingToolsReady }
-        XCTAssertTrue(rangesReady)
+        await startFlow(coordinator, in: textView, spelling: true, grammar: true, predictions: true, model: true)
 
         textView.insertText(" ", replacementRange: textView.selectedRange())
         let initialCheckStarted = await waitUntil { completions.count == 1 }
@@ -172,12 +157,7 @@ final class ProseCompletionEditorTests: FlowEditorTestCase {
             textView.flowProseSuggestion
         )))
 
-        textView.keyDown(with: try XCTUnwrap(keyEvent(
-            characters: "\t",
-            modifiers: [],
-            keyCode: 48,
-            windowNumber: window.windowNumber
-        )))
+        try pressKey(48, "\t", in: textView)
         textView.keyUp(with: try XCTUnwrap(keyEvent(
             type: .keyUp,
             characters: "\t",
@@ -252,12 +232,7 @@ final class ProseCompletionEditorTests: FlowEditorTestCase {
         textView.insertText(" ", replacementRange: textView.selectedRange())
         let suggestionReady = await waitUntil { textView.flowProseSuggestion != nil }
         XCTAssertTrue(suggestionReady)
-        textView.keyDown(with: try XCTUnwrap(keyEvent(
-            characters: "\u{1b}",
-            modifiers: [],
-            keyCode: 53,
-            windowNumber: window.windowNumber
-        )))
+        try pressKey(53, "\u{1b}", in: textView)
 
         XCTAssertNil(textView.flowProseSuggestion)
         XCTAssertEqual(textView.string, "We can write ")
@@ -278,12 +253,7 @@ final class ProseCompletionEditorTests: FlowEditorTestCase {
         textView.insertText(" ", replacementRange: textView.selectedRange())
         let suggestionReady = await waitUntil { textView.flowProseSuggestion != nil }
         XCTAssertTrue(suggestionReady)
-        textView.keyDown(with: try XCTUnwrap(keyEvent(
-            characters: "x",
-            modifiers: [],
-            keyCode: 7,
-            windowNumber: window.windowNumber
-        )))
+        try pressKey(7, "x", in: textView)
 
         XCTAssertNil(textView.flowProseSuggestion)
         XCTAssertEqual(textView.string, "We can write x")
@@ -305,12 +275,7 @@ final class ProseCompletionEditorTests: FlowEditorTestCase {
         textView.insertText(" ", replacementRange: textView.selectedRange())
         let suggestionReady = await waitUntil { textView.flowProseSuggestion != nil }
         XCTAssertTrue(suggestionReady)
-        textView.keyDown(with: try XCTUnwrap(keyEvent(
-            characters: "c",
-            modifiers: [],
-            keyCode: 8,
-            windowNumber: window.windowNumber
-        )))
+        try pressKey(8, "c", in: textView)
         let remainder = try XCTUnwrap(textView.flowProseSuggestion)
         XCTAssertEqual(remainder.continuation, "learer prose.")
         XCTAssertTrue(remainder.continuesTypedText)
@@ -320,12 +285,7 @@ final class ProseCompletionEditorTests: FlowEditorTestCase {
         await renderFlowSuggestion(in: textView, window: window)
 
         // Held Tab takes the rest.
-        textView.keyDown(with: try XCTUnwrap(keyEvent(
-            characters: "\t",
-            modifiers: [],
-            keyCode: 48,
-            windowNumber: window.windowNumber
-        )))
+        try pressKey(48, "\t", in: textView)
         let accepted = await waitUntil(timeout: 1.5) { textView.string == "We can write clearer prose." }
         XCTAssertTrue(accepted, "Took the rest as \(textView.string.debugDescription)")
         textView.keyUp(with: try XCTUnwrap(keyEvent(
@@ -564,12 +524,7 @@ final class ProseCompletionEditorTests: FlowEditorTestCase {
             WorkspaceDocument(url: root.appendingPathComponent("Alpha.md"), rootURL: root)
         ]
 
-        textView.keyDown(with: try XCTUnwrap(keyEvent(
-            characters: "\t",
-            modifiers: [],
-            keyCode: 48,
-            windowNumber: window.windowNumber
-        )))
+        try pressKey(48, "\t", in: textView)
 
         XCTAssertEqual(textView.string, "- [[Alpha]]")
         XCTAssertEqual(box.value, "- [[Alpha]]")

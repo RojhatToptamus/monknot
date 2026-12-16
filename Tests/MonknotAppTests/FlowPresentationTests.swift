@@ -35,12 +35,7 @@ final class FlowPresentationTests: FlowEditorTestCase {
         textView.flowProseSuggestion = suggestion
         coordinator.refreshNativeFlowAvailability()
 
-        textView.keyDown(with: try XCTUnwrap(keyEvent(
-            characters: "\t",
-            modifiers: [],
-            keyCode: 48,
-            windowNumber: window.windowNumber
-        )))
+        try pressKey(48, "\t", in: textView)
 
         XCTAssertEqual(textView.string, unchangedText + "\t")
         XCTAssertEqual(box.value, unchangedText + "\t")
@@ -74,12 +69,7 @@ final class FlowPresentationTests: FlowEditorTestCase {
         coordinator.refreshNativeFlowAvailability()
         XCTAssertFalse(textView.canDirectlyAcceptFlowProseSuggestion(suggestion))
 
-        textView.keyDown(with: try XCTUnwrap(keyEvent(
-            characters: "\u{F703}",
-            modifiers: [.option, .numericPad, .function],
-            keyCode: 124,
-            windowNumber: window.windowNumber
-        )))
+        try pressKey(124, "\u{F703}", modifiers: [.option, .numericPad, .function], in: textView)
 
         XCTAssertEqual(textView.string, source)
         XCTAssertEqual(box.value, source)
@@ -155,12 +145,7 @@ final class FlowPresentationTests: FlowEditorTestCase {
         XCTAssertEqual(textView.flowProseSuggestion?.continuation, "extraordinarilylongword")
         XCTAssertEqual(textView.inlinePredictionType, .no)
 
-        textView.keyDown(with: try XCTUnwrap(keyEvent(
-            characters: "\u{1b}",
-            modifiers: [],
-            keyCode: 53,
-            windowNumber: window.windowNumber
-        )))
+        try pressKey(53, "\u{1b}", in: textView)
         XCTAssertNil(textView.flowProseSuggestion)
 
         window.setContentSize(NSSize(width: 700, height: 260))
@@ -264,48 +249,8 @@ final class FlowPresentationTests: FlowEditorTestCase {
         XCTAssertNil(textView.flowProseSuggestion)
     }
 
-    func testResizeAfterVisibleCustomCompletionReflowsGhost() async throws {
-        let source = "We can write"
-        let box = EditorTextBox(source)
-        let prose = FlowProseCompletionSpy(result: "with confidence.")
-        let coordinator = makeCoordinator(box, proseCompletion: prose.service)
-        let (window, scrollView, textView) = makeHostedTextView(
-            coordinator: coordinator,
-            text: source
-        )
-        defer { dismantleHostedTextView(window, scrollView: scrollView, coordinator: coordinator) }
-        let rangesReady = await prepareProseCompletion(coordinator, textView: textView)
-        XCTAssertTrue(rangesReady)
-
-        textView.insertText(" ", replacementRange: textView.selectedRange())
-        let suggestionReady = await waitUntil { textView.flowProseSuggestion != nil }
-        XCTAssertTrue(suggestionReady)
-        let suggestion = try XCTUnwrap(textView.flowProseSuggestion)
-        XCTAssertEqual(
-            textView.visibleFlowProseContinuation(
-                suggestion.continuation,
-                atUTF16Offset: suggestion.caretUTF16Offset
-            ),
-            suggestion.continuation
-        )
-        await renderFlowSuggestion(in: textView, window: window)
-
-        window.setContentSize(NSSize(width: 150, height: 260))
-        scrollView.frame = window.contentView!.bounds
-        textView.frame = scrollView.bounds
-        textView.refreshContentWidthLayout()
-
-        XCTAssertEqual(textView.flowProseSuggestion, suggestion)
-        XCTAssertFalse(textView.canDirectlyAcceptFlowProseSuggestion(suggestion))
-        await renderFlowSuggestion(in: textView, window: window)
-        XCTAssertTrue(textView.canDirectlyAcceptFlowProseSuggestion(suggestion))
-        XCTAssertEqual(textView.inlinePredictionType, .no)
-        XCTAssertEqual(textView.string, source + " ")
-        XCTAssertEqual(box.value, source + " ")
-        XCTAssertFalse((textView.accessibilityCustomActions() ?? []).isEmpty)
-    }
-
-    func testContentWidthChangeInvalidatesRenderedRepairUntilRepaint() async throws {
+    /// ⇥ takes a repair only as it is drawn: after the text is laid out anew, once it is drawn again.
+    func testARepairIsTakenOnlyWhereItWasLastDrawn() async throws {
         let source = "teh."
         let box = EditorTextBox(source)
         let coordinator = makeCoordinator(
@@ -319,16 +264,7 @@ final class FlowPresentationTests: FlowEditorTestCase {
             text: source
         )
         defer { dismantleHostedTextView(window, scrollView: scrollView, coordinator: coordinator) }
-        let options = EditorTextCheckingOptions(
-            checksSpelling: false,
-            checksGrammar: false,
-            inlinePredictions: false
-        )
-        textView.flowSourceMode = .markdown
-        textView.applyTextChecking(options)
-        coordinator.configureFlow(mode: .markdown, options: options)
-        let rangesReady = await waitUntil { textView.flowWritingToolsReady }
-        XCTAssertTrue(rangesReady)
+        await startFlow(coordinator, in: textView)
         let suggestion = flowSuggestion(
             coordinator: coordinator,
             textView: textView,
@@ -340,85 +276,29 @@ final class FlowPresentationTests: FlowEditorTestCase {
         await renderFlowSuggestion(in: textView, window: window)
         XCTAssertTrue(textView.canApplyRenderedFlowSuggestion(suggestion))
 
-        textView.contentWidthPercent = 64
-        XCTAssertFalse(textView.canApplyRenderedFlowSuggestion(suggestion))
-        XCTAssertFalse(textView.hasRenderedFlowSuggestion(suggestion))
-        XCTAssertEqual(textView.flowSuggestion, suggestion)
-        XCTAssertEqual(textView.string, source)
-        XCTAssertEqual(box.value, source)
-
-        await renderFlowSuggestion(in: textView, window: window)
-        XCTAssertTrue(textView.canApplyRenderedFlowSuggestion(suggestion))
-        textView.keyDown(with: try XCTUnwrap(keyEvent(
-            characters: "\t",
-            modifiers: [],
-            keyCode: 48,
-            windowNumber: window.windowNumber
-        )))
-
-        XCTAssertEqual(textView.string, "the.")
-        XCTAssertEqual(box.value, "the.")
-        XCTAssertNil(textView.flowSuggestion)
-    }
-
-    func testFontChangeInvalidatesRenderedRepairUntilRepaint() async throws {
-        let source = "teh."
-        let box = EditorTextBox(source)
-        let coordinator = makeCoordinator(
-            box,
-            flowCheckingClient: EditorFlowCheckingClient { _, _, _, _, completion in
-                completion([], nil)
-            }
-        )
-        let (window, scrollView, textView) = makeHostedTextView(
-            coordinator: coordinator,
-            text: source
-        )
-        defer { dismantleHostedTextView(window, scrollView: scrollView, coordinator: coordinator) }
-        let options = EditorTextCheckingOptions(
-            checksSpelling: false,
-            checksGrammar: false,
-            inlinePredictions: false
-        )
-        textView.flowSourceMode = .markdown
-        textView.applyTextChecking(options)
-        coordinator.configureFlow(mode: .markdown, options: options)
-        let rangesReady = await waitUntil { textView.flowWritingToolsReady }
-        XCTAssertTrue(rangesReady)
-        let suggestion = flowSuggestion(
-            coordinator: coordinator,
-            textView: textView,
-            checkedText: "teh",
-            replacement: "the",
-            acceptance: .reviewOnly
-        )
-        textView.flowSuggestion = suggestion
-        await renderFlowSuggestion(in: textView, window: window)
-        XCTAssertTrue(textView.canApplyRenderedFlowSuggestion(suggestion))
-
-        textView.font = .monospacedSystemFont(ofSize: 18, weight: .regular)
-        textView.invalidateFlowPresentationForGeometryChange()
-        XCTAssertFalse(textView.canApplyRenderedFlowSuggestion(suggestion))
-        XCTAssertFalse(textView.hasRenderedFlowSuggestion(suggestion))
-        XCTAssertEqual(textView.flowSuggestion, suggestion)
-        XCTAssertEqual(textView.string, source)
-        XCTAssertEqual(box.value, source)
-
-        await renderFlowSuggestion(in: textView, window: window)
-        XCTAssertTrue(textView.canApplyRenderedFlowSuggestion(suggestion))
-        textView.keyDown(with: try XCTUnwrap(keyEvent(
-            characters: "\t",
-            modifiers: [],
-            keyCode: 48,
-            windowNumber: window.windowNumber
-        )))
+        for (name, change) in [
+            ("a new width", { textView.contentWidthPercent = 64 }),
+            ("a new font", {
+                textView.font = .monospacedSystemFont(ofSize: 18, weight: .regular)
+                textView.invalidateFlowPresentationForGeometryChange()
+            }),
+        ] as [(String, () -> Void)] {
+            change()
+            XCTAssertFalse(textView.canApplyRenderedFlowSuggestion(suggestion), name)
+            XCTAssertFalse(textView.hasRenderedFlowSuggestion(suggestion), name)
+            XCTAssertEqual(textView.flowSuggestion, suggestion, name)
+            XCTAssertEqual(textView.string, source, name)
+            await renderFlowSuggestion(in: textView, window: window)
+            XCTAssertTrue(textView.canApplyRenderedFlowSuggestion(suggestion), name)
+        }
+        try pressKey(48, "\t", in: textView)
 
         XCTAssertEqual(textView.string, "the.")
         XCTAssertEqual(box.value, "the.")
         XCTAssertNil(textView.flowSuggestion)
     }
 
-    func testFontChangeReflowsWrappedProseGhostWithoutDiscardingIt() async throws {
+    func testACompletionIsLaidOutAgainInANarrowWindowAndALargerFont() async throws {
         let source = "We can write"
         let box = EditorTextBox(source)
         let prose = FlowProseCompletionSpy(result: "with confidence and precision.")
@@ -445,20 +325,31 @@ final class FlowPresentationTests: FlowEditorTestCase {
         await renderFlowSuggestion(in: textView, window: window)
         XCTAssertTrue(textView.canDirectlyAcceptFlowProseSuggestion(suggestion))
 
-        textView.font = .monospacedSystemFont(ofSize: 36, weight: .regular)
-        textView.invalidateFlowPresentationForGeometryChange()
-
-        XCTAssertEqual(textView.flowProseSuggestion, suggestion)
-        XCTAssertFalse(textView.canDirectlyAcceptFlowProseSuggestion(suggestion))
-        await renderFlowSuggestion(in: textView, window: window)
-        XCTAssertEqual(
-            textView.visibleFlowProseContinuation(
+        for (name, change) in [
+            ("a larger font", {
+                textView.font = .monospacedSystemFont(ofSize: 36, weight: .regular)
+                textView.invalidateFlowPresentationForGeometryChange()
+            }),
+            ("a narrow window", {
+                textView.font = .monospacedSystemFont(ofSize: 14, weight: .regular)
+                window.setContentSize(NSSize(width: 150, height: 260))
+                scrollView.frame = window.contentView!.bounds
+                textView.frame = scrollView.bounds
+                textView.refreshContentWidthLayout()
+            }),
+        ] as [(String, () -> Void)] {
+            change()
+            XCTAssertEqual(textView.flowProseSuggestion, suggestion, name)
+            XCTAssertFalse(textView.canDirectlyAcceptFlowProseSuggestion(suggestion), name)
+            await renderFlowSuggestion(in: textView, window: window)
+            XCTAssertEqual(
+                textView.visibleFlowProseContinuation(suggestion.continuation, atUTF16Offset: suggestion.caretUTF16Offset),
                 suggestion.continuation,
-                atUTF16Offset: suggestion.caretUTF16Offset
-            ),
-            suggestion.continuation
-        )
-        XCTAssertTrue(textView.canDirectlyAcceptFlowProseSuggestion(suggestion))
+                name
+            )
+            XCTAssertTrue(textView.canDirectlyAcceptFlowProseSuggestion(suggestion), name)
+            XCTAssertEqual(textView.inlinePredictionType, .no, name)
+        }
         XCTAssertEqual(textView.string, source + " ")
         XCTAssertEqual(box.value, source + " ")
         XCTAssertEqual(textView.accessibilityCustomActions()?.map(\.name), [
@@ -577,16 +468,7 @@ final class FlowPresentationTests: FlowEditorTestCase {
             text: source
         )
         defer { dismantleHostedTextView(window, scrollView: scrollView, coordinator: coordinator) }
-        let options = EditorTextCheckingOptions(
-            checksSpelling: false,
-            checksGrammar: false,
-            inlinePredictions: false
-        )
-        textView.flowSourceMode = .markdown
-        textView.applyTextChecking(options)
-        coordinator.configureFlow(mode: .markdown, options: options)
-        let rangesReady = await waitUntil { textView.flowWritingToolsReady }
-        XCTAssertTrue(rangesReady)
+        await startFlow(coordinator, in: textView)
         let suggestion = flowSuggestion(
             coordinator: coordinator,
             textView: textView,
@@ -597,12 +479,7 @@ final class FlowPresentationTests: FlowEditorTestCase {
         XCTAssertEqual(suggestion.acceptance, .direct)
         XCTAssertFalse(textView.canApplyRenderedFlowSuggestion(suggestion))
 
-        textView.keyDown(with: try XCTUnwrap(keyEvent(
-            characters: "\t",
-            modifiers: [],
-            keyCode: 48,
-            windowNumber: window.windowNumber
-        )))
+        try pressKey(48, "\t", in: textView)
 
         XCTAssertEqual(textView.string, source + "\t")
         XCTAssertEqual(box.value, source + "\t")
@@ -668,12 +545,7 @@ final class FlowPresentationTests: FlowEditorTestCase {
         XCTAssertTrue(repairCleared)
         XCTAssertFalse(textView.canApplyRenderedFlowSuggestion(suggestion))
 
-        textView.keyDown(with: try XCTUnwrap(keyEvent(
-            characters: "\t",
-            modifiers: [],
-            keyCode: 48,
-            windowNumber: window.windowNumber
-        )))
+        try pressKey(48, "\t", in: textView)
         XCTAssertEqual(textView.string, source + "\t")
         XCTAssertEqual(box.value, source + "\t")
         XCTAssertFalse(textView.string.hasSuffix("the.\t"))
@@ -749,12 +621,7 @@ final class FlowPresentationTests: FlowEditorTestCase {
         XCTAssertEqual(textView.string, source)
         XCTAssertEqual(box.value, source)
 
-        textView.keyDown(with: try XCTUnwrap(keyEvent(
-            characters: "\t",
-            modifiers: [],
-            keyCode: 48,
-            windowNumber: window.windowNumber
-        )))
+        try pressKey(48, "\t", in: textView)
         XCTAssertEqual(textView.string, corrected)
         XCTAssertEqual(box.value, corrected)
         textView.undoManager?.undo()
@@ -879,12 +746,7 @@ final class FlowPresentationTests: FlowEditorTestCase {
         XCTAssertEqual(textView.flowSettlementRangesForTesting, [survivingCourier])
         XCTAssertTrue(textView.accessibilityHelp()?.contains("Delete to undo") == true)
 
-        textView.keyDown(with: try XCTUnwrap(keyEvent(
-            characters: "\u{7f}",
-            modifiers: [],
-            keyCode: 51,
-            windowNumber: window.windowNumber
-        )))
+        try pressKey(51, "\u{7f}", in: textView)
         XCTAssertEqual(textView.string, source)
         XCTAssertEqual(box.value, source)
         XCTAssertEqual(textView.selectedRange(), originalCaret)

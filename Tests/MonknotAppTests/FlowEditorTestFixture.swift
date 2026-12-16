@@ -146,16 +146,7 @@ class FlowEditorTestCase: XCTestCase {
         )
         let (window, scrollView, textView) = makeHostedTextView(coordinator: coordinator, text: source)
         defer { dismantleHostedTextView(window, scrollView: scrollView, coordinator: coordinator) }
-        let options = EditorTextCheckingOptions(
-            checksSpelling: false,
-            checksGrammar: true,
-            inlinePredictions: false
-        )
-        textView.flowSourceMode = .markdown
-        textView.applyTextChecking(options)
-        coordinator.configureFlow(mode: .markdown, options: options)
-        let rangesReady = await waitUntil { textView.flowWritingToolsReady }
-        XCTAssertTrue(rangesReady)
+        await startFlow(coordinator, in: textView, grammar: true)
 
         textView.insertText(".", replacementRange: textView.selectedRange())
         let validationFinished = await waitUntil { requestedTexts.count == 3 }
@@ -205,6 +196,44 @@ class FlowEditorTestCase: XCTestCase {
         return await waitUntil { textView.flowWritingToolsReady }
     }
 
+    /// Turns writing assistance on as Settings would and waits until it has read the text.
+    func startFlow(
+        _ coordinator: MarkdownTextEditor.Coordinator,
+        in textView: MarkdownNSTextView,
+        spelling: Bool = false,
+        grammar: Bool = false,
+        predictions: Bool = false,
+        model: Bool = false,
+        file: StaticString = #filePath,
+        line: UInt = #line
+    ) async {
+        let options = EditorTextCheckingOptions(
+            checksSpelling: spelling,
+            checksGrammar: grammar,
+            inlinePredictions: predictions,
+            onDeviceProseCompletions: model
+        )
+        textView.flowSourceMode = .markdown
+        textView.applyTextChecking(options)
+        coordinator.configureFlow(mode: .markdown, options: options)
+        let isReady = await waitUntil { textView.flowWritingToolsReady }
+        XCTAssertTrue(isReady, "The text was never read", file: file, line: line)
+    }
+
+    func pressKey(
+        _ keyCode: UInt16,
+        _ characters: String,
+        modifiers: NSEvent.ModifierFlags = [],
+        in textView: NSTextView
+    ) throws {
+        textView.keyDown(with: try XCTUnwrap(keyEvent(
+            characters: characters,
+            modifiers: modifiers,
+            keyCode: keyCode,
+            windowNumber: textView.window?.windowNumber ?? 0
+        )))
+    }
+
     func prepareProseCompletion(
         _ coordinator: MarkdownTextEditor.Coordinator,
         textView: MarkdownNSTextView,
@@ -223,64 +252,15 @@ class FlowEditorTestCase: XCTestCase {
         return await waitUntil { textView.flowWritingToolsReady }
     }
 
-    func makeCoordinator(_ box: EditorTextBox) -> MarkdownTextEditor.Coordinator {
-        MarkdownTextEditor.Coordinator(
-            text: Binding(
-                get: { box.value },
-                set: { box.value = $0 }
-            ),
-            flowSentenceRepairDelayNanoseconds: 0,
-            flowFixDelayNanoseconds: 0,
-            flowCheckDelayNanoseconds: nil
-        )
-    }
-
+    /// The Source editor's coordinator with stand-ins for Apple's checker and the on-device model. It
+    /// does not wait for a writer to pause, except the moment that makes one check of several changes.
     func makeCoordinator(
         _ box: EditorTextBox,
-        flowCheckingClient: EditorFlowCheckingClient,
-        flowCheckDelayNanoseconds: UInt64? = nil
-    ) -> MarkdownTextEditor.Coordinator {
-        MarkdownTextEditor.Coordinator(
-            text: Binding(
-                get: { box.value },
-                set: { box.value = $0 }
-            ),
-            flowCheckingClient: flowCheckingClient,
-            flowSentenceRepairDelayNanoseconds: 0,
-            flowFixDelayNanoseconds: 0,
-            flowCheckDelayNanoseconds: flowCheckDelayNanoseconds,
-            flowFocusValidator: { _ in true }
-        )
-    }
-
-    func makeCoordinator(
-        _ box: EditorTextBox,
-        flowCheckingClient: EditorFlowCheckingClient,
-        sentenceRepair: FlowSentenceRepairService,
-        flowCheckDelayNanoseconds: UInt64? = nil
-    ) -> MarkdownTextEditor.Coordinator {
-        MarkdownTextEditor.Coordinator(
-            text: Binding(
-                get: { box.value },
-                set: { box.value = $0 }
-            ),
-            flowCheckingClient: flowCheckingClient,
-            flowSentenceRepairService: sentenceRepair,
-            flowSentenceRepairDelayNanoseconds: 0,
-            flowFixDelayNanoseconds: 0,
-            flowCheckDelayNanoseconds: flowCheckDelayNanoseconds,
-            flowFocusValidator: { _ in true }
-        )
-    }
-
-    func makeCoordinator(
-        _ box: EditorTextBox,
-        flowCheckingClient: EditorFlowCheckingClient = EditorFlowCheckingClient {
-            _, _, _, _, completion in completion([], nil)
-        },
-        proseCompletion: FlowProseCompletionService,
+        flowCheckingClient: EditorFlowCheckingClient = EditorFlowCheckingClient { _, _, _, _, completion in completion([], nil) },
+        sentenceRepair: FlowSentenceRepairService = FlowSentenceRepairService(isAvailable: { _ in false }) { _, _ in nil },
+        proseCompletion: FlowProseCompletionService = FlowProseCompletionService(isAvailable: { _ in false }) { _, _ in nil },
         proseCompletionDelayNanoseconds: UInt64 = 0,
-        flowCheckDelayNanoseconds: UInt64? = nil
+        flowCheckDelayNanoseconds: UInt64? = 60_000_000
     ) -> MarkdownTextEditor.Coordinator {
         MarkdownTextEditor.Coordinator(
             text: Binding(
@@ -289,8 +269,7 @@ class FlowEditorTestCase: XCTestCase {
             ),
             flowCheckingClient: flowCheckingClient,
             flowProseCompletionService: proseCompletion,
-            // Completion tests never reach Apple's real model through a sentence repair.
-            flowSentenceRepairService: FlowSentenceRepairService(isAvailable: { _ in false }) { _, _ in nil },
+            flowSentenceRepairService: sentenceRepair,
             flowProseCompletionDelayNanoseconds: proseCompletionDelayNanoseconds,
             flowSentenceRepairDelayNanoseconds: 0,
             flowFixDelayNanoseconds: 0,
@@ -378,12 +357,7 @@ class FlowEditorTestCase: XCTestCase {
         expectedText: String
     ) async throws -> Bool {
         let heldSuggestion = textView.flowProseSuggestion
-        textView.keyDown(with: try XCTUnwrap(keyEvent(
-            characters: "\t",
-            modifiers: [],
-            keyCode: 48,
-            windowNumber: window.windowNumber
-        )))
+        try pressKey(48, "\t", in: textView)
         // The completion taken goes; the next one may already show after it.
         let accepted = await waitUntil(timeout: 1.5) {
             textView.string == expectedText && textView.flowProseSuggestion != heldSuggestion
