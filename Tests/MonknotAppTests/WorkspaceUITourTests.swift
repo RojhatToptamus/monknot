@@ -223,19 +223,17 @@ final class WorkspaceUITourTests: WorkspaceStoreTestCase {
         let themeIDKey = stop.theme == .dark ? "Monknot.darkThemeID" : "Monknot.lightThemeID"
         let savedThemeID = defaults.object(forKey: themeIDKey)
         // Each stop opens like a first window: no divider positions left over from the stop before.
-        let splitFramesKey = "NSSplitView Subview Frames \(WorkspaceSplitMetrics.autosaveName)"
-        let defaultWidthKey = WorkspaceSplitMetrics.defaultSidebarWidthAppliedKey
-        let savedSplitFrames = defaults.object(forKey: splitFramesKey)
-        let savedDefaultWidth = defaults.object(forKey: defaultWidthKey)
+        let savedSidebarWidth = defaults.object(forKey: WorkspacePaneWidthStore.sidebarKey)
+        let savedTerminalWidth = defaults.object(forKey: WorkspacePaneWidthStore.terminalKey)
         let savedZoom = defaults.object(forKey: "Monknot.zoomScale")
-        defaults.removeObject(forKey: splitFramesKey)
-        defaults.removeObject(forKey: defaultWidthKey)
+        defaults.removeObject(forKey: WorkspacePaneWidthStore.sidebarKey)
+        defaults.removeObject(forKey: WorkspacePaneWidthStore.terminalKey)
         defer {
             defaults.set(savedMode, forKey: "Monknot.editorMode")
             defaults.set(savedTheme, forKey: "Monknot.themePreference")
             defaults.set(savedThemeID, forKey: themeIDKey)
-            defaults.set(savedSplitFrames, forKey: splitFramesKey)
-            defaults.set(savedDefaultWidth, forKey: defaultWidthKey)
+            defaults.set(savedSidebarWidth, forKey: WorkspacePaneWidthStore.sidebarKey)
+            defaults.set(savedTerminalWidth, forKey: WorkspacePaneWidthStore.terminalKey)
             defaults.set(savedZoom, forKey: "Monknot.zoomScale")
         }
         if let zoom = stop.zoom {
@@ -442,20 +440,18 @@ final class WorkspaceUITourTests: WorkspaceStoreTestCase {
         let defaults = UserDefaults.standard
         let savedMode = defaults.object(forKey: "Monknot.editorMode")
         let savedThemeID = defaults.object(forKey: "Monknot.lightThemeID")
-        let splitFramesKey = "NSSplitView Subview Frames \(WorkspaceSplitMetrics.autosaveName)"
-        let defaultWidthKey = WorkspaceSplitMetrics.defaultSidebarWidthAppliedKey
-        let savedSplitFrames = defaults.object(forKey: splitFramesKey)
-        let savedDefaultWidth = defaults.object(forKey: defaultWidthKey)
+        let savedSidebarWidth = defaults.object(forKey: WorkspacePaneWidthStore.sidebarKey)
+        let savedTerminalWidth = defaults.object(forKey: WorkspacePaneWidthStore.terminalKey)
         defer {
             defaults.set(savedMode, forKey: "Monknot.editorMode")
             defaults.set(savedThemeID, forKey: "Monknot.lightThemeID")
-            defaults.set(savedSplitFrames, forKey: splitFramesKey)
-            defaults.set(savedDefaultWidth, forKey: defaultWidthKey)
+            defaults.set(savedSidebarWidth, forKey: WorkspacePaneWidthStore.sidebarKey)
+            defaults.set(savedTerminalWidth, forKey: WorkspacePaneWidthStore.terminalKey)
         }
         defaults.set(mode.rawValue, forKey: "Monknot.editorMode")
         defaults.set("catppuccin-latte", forKey: "Monknot.lightThemeID")
-        defaults.removeObject(forKey: splitFramesKey)
-        defaults.removeObject(forKey: defaultWidthKey)
+        defaults.removeObject(forKey: WorkspacePaneWidthStore.sidebarKey)
+        defaults.removeObject(forKey: WorkspacePaneWidthStore.terminalKey)
         // `MONKNOT_UI_TRANSITION_LIKE_APP` records at a large zoom in a full-screen window, where the
         // text column is wider than the card and rewraps whenever a pane opens or closes.
         let likeApp = environment["MONKNOT_UI_TRANSITION_LIKE_APP"] != nil
@@ -475,13 +471,7 @@ final class WorkspaceUITourTests: WorkspaceStoreTestCase {
             for (key, value) in appKeys {
                 defaults.set(value, forKey: key)
             }
-            defaults.set([
-                "0.000000, 0.000000, 343.000000, 1053.000000, NO, NO",
-                "349.000000, 0.000000, 1445.000000, 1053.000000, NO, NO",
-                "1800.000000, 0.000000, 560.000000, 1053.000000, YES, NO",
-            ], forKey: splitFramesKey)
-            // A saved layout, as the app has: the first-window default must not replace it.
-            defaults.set(true, forKey: defaultWidthKey)
+            defaults.set(196, forKey: WorkspacePaneWidthStore.sidebarKey)
         }
         let windowSize = likeApp ? NSSize(width: 1_800, height: 1_100) : NSSize(width: 1_300, height: 820)
 

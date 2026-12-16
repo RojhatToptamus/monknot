@@ -310,6 +310,7 @@ build_app_icon() {
 
 CORE_SOURCES=(
   "Sources/MonknotCore/Models/AppTheme.swift"
+  "Sources/MonknotCore/Models/WorkspacePaneLayout.swift"
   "Sources/MonknotCore/Models/MonknotThemeCatalog.swift"
   "Sources/MonknotCore/Models/EditorMode.swift"
   "Sources/MonknotCore/Models/DocumentMeasure.swift"

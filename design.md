@@ -926,7 +926,7 @@ Round **once**, at the point of use, from the base number in the scale table. Ne
 
 The traffic lights themselves (the system owns them; their inset follows the sidebar's glyph column,
 which does scale, §10.1), and the 64 reserved for them · the window corner radius · the 6 gaps between
-cards and the cards' radius 12 (they are AppKit's split dividers, which do not scale) · every 1 pt
+cards and the cards' radius 12 · every 1 pt
 hairline (`line`, `line2`, `cardring`, elevation rings stay 1 pt at every zoom, because a border is a
 boundary rather than an object) · shadow blur and offset, for the same reason · focus rings stay 3 pt.
 
@@ -979,9 +979,11 @@ is open. Nothing else draws an edge: there is no rule under the titlebar, beside
 around the terminal, because the cards' edges are the seams.
 
 Every gap is **6**: between the sidebar and the document card, between the cards, and between a card
-and the window's trailing and bottom edges. The gaps are the split view's dividers, so a collapsed
-pane leaves its divider at the window edge as that margin, and the document card never moves when a
-pane opens or closes. A divider draws nothing at rest; under the pointer, a 1 pt hairline down the
+and the window's trailing and bottom edges. The sidebar's content runs on through its gap to the
+document's card, so its rows end 10 from the card as they start 10 from the window, and its thumb
+stands beside the card. `WorkspacePaneLayout` (MonknotCore) is the arithmetic behind all of this: one
+window width always gives one layout. The gap before an open pane's neighbour is that pane's divider.
+It draws nothing at rest; under the pointer, a 1 pt hairline down the
 middle of the gap (`ink` 28 %, 42 % while dragging) shows what will move. Never `accent`. The card's
 top edge meets the titlebar, 8 below the tab chips.
 
@@ -1226,7 +1228,7 @@ several selected; the whole drag is designed, frame by frame (`SidebarDragSessio
   row holds the `accsoft` tint and lets it go over 900 ms (none with Reduce Motion). A moved file is
   not opened and the selection stays where it was; a copy is selected, as Duplicate selects it. A move
   that would rewrite links asks first (Update Links Before Moving?), and the landing waits for it.
-- **Esc, or a drop on no target**: the copy glides back to its row over 250 ms ease-in-ease-out and the
+- **Esc, or a drop on no target**: the copy glides back to its row on the pane motion (240 ms) and the
   row returns to full strength. Nothing changes on disk.
 - **Out of the sidebar** the drag becomes a system file drag with the same copy as its image: the
   terminal types the path, Source and Preview link the file, Finder copies it — never moves it out of
@@ -1281,9 +1283,8 @@ first, down to its minimum of 280, then the terminal, then the sidebar.
 
 **Toolbar buttons always act.** When the window cannot fit the document and both side panes, the pane
 shown last stays and the other steps aside: its button reads closed, and it returns on its own once the
-window is wide enough or the pane that displaced it closes. With no sidebar, the terminal shows at its
-minimum beside the document's minimum; if even that does not fit (high zoom in a small window),
-the button beeps rather than doing nothing.
+window is wide enough or the pane that displaced it closes. If not even one pane fits beside the
+document (high zoom in a small window), the button beeps rather than doing nothing.
 
 ### 10.5 Outline rail
 
@@ -1354,7 +1355,7 @@ The header order is session scroller → fullscreen → new session → close pa
 Fullscreen is the regular button with the diagonal arrows (sized as a picture, §8.2): they point out when docked
 and in when expanded. The control temporarily covers the
 document area while leaving the titlebar and left sidebar in place. The
-document stays mounted, the terminal divider is disabled, and the button shows its state by its
+document stays mounted, the terminal's divider goes, and the button shows its state by its
 arrows alone (§1.3). Restoring returns to the exact pre-expand terminal width. Closing the
 panel clears fullscreen, so reopening uses the docked width. ⌃⌘↩ toggles fullscreen; Escape does
 not.
@@ -1789,30 +1790,32 @@ in reverse, however it is closed.
   in it that changes in the same update, frames included: a chevron whose folder opens as its list
   lays out drew one row lower and slid back. `MonknotMotionContractTests` keeps it out, with no
   exception: the outline's panel floats beside its rail, so opening it moves nothing else.
-- **250ms ease-in-ease-out** for every pane movement, from the toolbar, the menu or the keyboard
-  alike: AppKit's own split-view transition, opening and closing alike. As the sidebar or terminal
+- **240ms on `cubic-bezier(0.3, 0.1, 0.1, 1)`** for every pane movement, from the toolbar, the menu,
+  the keyboard or a divider alike, opening and closing alike (`MonknotMotion.paneCurve`): the pane
+  answers in the first frame and settles gently. One clock moves every edge
+  (`WorkspacePaneContainerView`), and a pane turned round while it moves goes back from where it is.
+  Nothing else runs during a movement: the window's views hear about it once, when it is over, so no
+  frame waits for them. As the sidebar or terminal
   shows or hides, the pane's content keeps its open width and slides under the window edge, so rows
   never squeeze and the terminal is not resized frame by frame. The document beside it is laid out live, as in a browser:
   its column re-centres and its text rewraps on every frame, the outline rail, word count and scroll
   thumb ride the card's edges, and nothing jumps at the end because the last frame is the final
   layout. Preview's web view cannot follow a moving edge frame by frame (it lays out in another
   process and shows a stale frame at each new size), so it holds still over the card's old and new
-  areas while its page reflows inside them on the same clock (`WebViewPaneTransitionHold`,
-  renderer.js `monknotPaneTransition`); a snapshot covers it only while its frame really changes. In
-  Low Power Mode WebKit draws at 30 fps, so there Preview's reflow steps at 30 fps. The line at the
+  areas while its page reflows inside them (`WebViewPaneTransitionHold`, renderer.js
+  `monknotPaneTransition`). The page first draws itself where it starts, under a picture of the same
+  thing; then the panes and the page start together on one wall clock, a few frames after the click.
+  In Low Power Mode WebKit draws at 30 fps, so there Preview's reflow steps at 30 fps. The line at the
   top of the window stays put in both modes as the text rewraps. Nothing else moves: the titlebar's
-  buttons stay put and the tab strip keeps to the card's leading edge until it meets them. A sidebar
-  hidden when the window opened first opens at its default 240, never AppKit's minimum.
-  The terminal taking the full width and giving it back is one transition run each way: the
-  document's card narrows toward the sidebar with its ring and corners intact while the document
-  inside keeps its width and the terminal slides over it, a 6pt gap on both sides on every frame,
-  and it returns exactly where it was with nothing settling after. While the document is collapsed
-  the split halves its dividers, so the two that meet beside the sidebar still make one gap; the
-  document card takes back what they give up, so no edge moves as they change.
+  buttons stay put and the tab strip keeps to the card's leading edge until it meets them.
+  The terminal taking the full width and giving it back is one movement run each way: the document's
+  card narrows toward the sidebar with its ring and corners intact while the document inside keeps its
+  width, and the terminal, laid out once at its full width, slides over it with a 6pt gap on every
+  frame.
 - **Context menus, popovers and the outline's panel** grow in over 150 ms, a menu from the pointer, a
   popover from its control and the outline's panel from its rail, and leave in 90 ms (§5.8, §5.9,
   §10.5), on one timing (`MonknotMotion.surfaceEntrance`, `surfaceExit`); one opened from the keyboard
-  appears at once; a sidebar drag's copy glides back over 250 ms on Esc, and a landed row lets go of
+  appears at once; a sidebar drag's copy glides back over 240 ms on Esc, and a landed row lets go of
   its tint over 900 ms (§10.4).
 - **Marks that come and go fade over 120 ms**: a working spinner, a search's spinner. A dragged tab,
   sidebar row or Preview block fades to 35 % and back. The heading a jump lands on flashes the selection tint and

@@ -317,14 +317,14 @@ struct ContentView: View {
     @StoredPreference("Monknot.fontSmoothing") private var fontSmoothing = true
     @StoredPreference(TerminalWorkingDirectoryPreference.key)
     private var terminalWorkingDirectory = TerminalWorkingDirectoryPreference.defaultValue.rawValue
-    /// The side panes this window asks for (design.md §10.0). `SceneStorage` restores them with the
-    /// window but takes no writes outside a scene (a SwiftUI preview, a window hosted by a test), so a
-    /// choice the window makes is held in `@State` and the stored value is read until it makes one.
+    /// The window's side panes (design.md §10.0). They open, close and resize without this view being
+    /// evaluated; `panes.presentation` changes once they have come to rest. `SceneStorage` restores them
+    /// with the window.
+    @StateObject private var panes = WorkspacePanes()
+    @SceneStorage("Monknot.sidebarPreferredVisible") private var storedSidebarPreference = true
     @SceneStorage("Monknot.isTerminalDrawerOpen") private var storedTerminalPreference = false
-    @State private var sessionTerminalPreference: Bool?
-    @State private var isTerminalVisible = false
-    @State private var isTerminalFullscreen = false
-    @State private var terminalRevealRequest: UInt = 0
+    /// The terminal's views exist: it is open, or about to open.
+    @State private var mountsTerminal = false
     /// Held, not observed: the card edge moves on every frame of a pane transition, and only the tab
     /// strip that follows it should redraw.
     @State private var chromeAlignment = ChromeAlignmentModel()
@@ -371,10 +371,6 @@ struct ContentView: View {
     @State private var canRedoPDFAnnotation = false
     @State private var documentSearch = DocumentSearchState()
     @State private var searchOptions = MonknotSearchOptions()
-    @State private var isSidebarVisible = true
-    @SceneStorage("Monknot.sidebarPreferredVisible") private var storedSidebarPreference = true
-    @State private var sessionSidebarPreference: Bool?
-    @State private var sidebarRevealRequest: UInt = 0
     @State private var sidebarNewItemRequest: SidebarNewItemRequest?
     /// Each change selects every row the sidebar's tree shows.
     @State private var sidebarSelectAllRequest = 0
@@ -432,25 +428,8 @@ struct ContentView: View {
         _workspaceLibrary = ObservedObject(wrappedValue: workspaceLibrary)
         self.terminationCoordinator = terminationCoordinator
         _storedSidebarPreference = SceneStorage(wrappedValue: initialLayout.showsSidebar, "Monknot.sidebarPreferredVisible")
-        _isSidebarVisible = State(initialValue: initialLayout.showsSidebar)
         _storedTerminalPreference = SceneStorage(wrappedValue: initialLayout.showsTerminal, "Monknot.isTerminalDrawerOpen")
         _pendingInitialOverlay = State(initialValue: initialLayout.overlay)
-    }
-
-    private var sidebarPreferredVisible: Bool {
-        get { sessionSidebarPreference ?? storedSidebarPreference }
-        nonmutating set {
-            sessionSidebarPreference = newValue
-            storedSidebarPreference = newValue
-        }
-    }
-
-    private var terminalPreferredVisible: Bool {
-        get { sessionTerminalPreference ?? storedTerminalPreference }
-        nonmutating set {
-            sessionTerminalPreference = newValue
-            storedTerminalPreference = newValue
-        }
     }
 
     private func presentPendingInitialOverlay() {
@@ -713,7 +692,7 @@ struct ContentView: View {
         terminalSessions.stopAll()
         if !newPath.isEmpty {
             workspaceLibrary.markActive(URL(fileURLWithPath: newPath, isDirectory: true))
-            if terminalPreferredVisible {
+            if panes.isWanted(.terminal) {
                 terminalSessions.ensureActiveTerminal(
                     in: activeTerminalDirectory,
                     workspaceRoot: store.workspaceURL
@@ -797,6 +776,24 @@ struct ContentView: View {
         rootContentStack
             .onAppear {
                 persistedZoomScale = WorkspaceZoomPolicy.clamp(persistedZoomScale)
+                panes.onDocumentLeadingEdgeChange = { [chromeAlignment] edge in
+                    if chromeAlignment.documentLeadingEdge != edge {
+                        chromeAlignment.documentLeadingEdge = edge
+                    }
+                }
+            }
+            .onChange(of: reduceMotion, initial: true) { _, reducesMotion in
+                panes.reducesMotion = reducesMotion
+            }
+            .onChange(of: panes.presentation) { old, new in
+                handlePanePresentation(from: old, to: new)
+            }
+            // A scene can restore its values after the window's first layout.
+            .onChange(of: storedSidebarPreference) { _, isShown in
+                if panes.isWanted(.sidebar) != isShown { panes.setShown(.sidebar, isShown, animated: false) }
+            }
+            .onChange(of: storedTerminalPreference) { _, isShown in
+                if panes.isWanted(.terminal) != isShown { panes.setShown(.terminal, isShown, animated: false) }
             }
             .onChange(of: store.isDocumentLoading) { _, _ in
                 presentPendingInitialOverlay()
@@ -814,37 +811,17 @@ struct ContentView: View {
                     .background(activeTheme.chromeSurfaceColor)
 
                 WorkspaceSplitView(
-                    isSidebarPresented: sidebarPreferredVisible,
-                    isTerminalPresented: terminalPreferredVisible,
-                    isTerminalFullscreen: isTerminalFullscreen,
+                    panes: panes,
+                    initiallyShowsSidebar: storedSidebarPreference,
+                    initiallyShowsTerminal: storedTerminalPreference,
                     layoutScale: activeTheme.layoutScale(zoomScale: zoomScale),
                     handleInkColor: NSColor(hex: activeTheme.foreground),
-                    onDocumentLeadingEdgeChange: { edge in
-                        if chromeAlignment.documentLeadingEdge != edge {
-                            chromeAlignment.documentLeadingEdge = edge
-                        }
-                    },
                     cardStyle: WorkspaceCardStyle(
                         documentBackground: NSColor(activeTheme.surfaceColor),
                         terminalBackground: NSColor(activeTheme.surfaceColor),
                         border: NSColor(activeTheme.cardRingColor),
-                        cornerRadius: MonknotMetrics.cardCornerRadius,
-                        inset: WorkspaceSplitMetrics.dividerThickness
-                    ),
-                    sidebarRevealRequest: sidebarRevealRequest,
-                    terminalRevealRequest: terminalRevealRequest,
-                    onSidebarPresentationChange: { isPresented, userInitiated in
-                        handleNativeSidebarPresentationChange(
-                            isPresented,
-                            userInitiated: userInitiated
-                        )
-                    },
-                    onTerminalPresentationChange: { isPresented, userInitiated in
-                        handleNativeTerminalPresentationChange(
-                            isPresented,
-                            userInitiated: userInitiated
-                        )
-                    }
+                        cornerRadius: MonknotMetrics.cardCornerRadius
+                    )
                 ) {
                     sidebarContent
                 } detail: {
@@ -972,8 +949,8 @@ struct ContentView: View {
             isSaving: store.isSaving,
             theme: activeTheme,
             zoomScale: zoomScale,
-            isTerminalPresented: isTerminalVisible,
-            isSidebarVisible: isSidebarVisible,
+            isTerminalPresented: panes.presentation.showsTerminal,
+            isSidebarVisible: panes.presentation.showsSidebar,
             toggleTerminal: { toggleTerminalDrawer(animated: true) },
             toggleSidebar: { toggleSidebar(animated: true) },
             toggleSplitView: toggleMarkdownSplitView,
@@ -1114,7 +1091,7 @@ struct ContentView: View {
     /// closed and shows it at once when it opens again.
     @ViewBuilder
     private var terminalContent: some View {
-        if terminalPreferredVisible || terminalSessions.activeSession != nil {
+        if mountsTerminal || panes.isWanted(.terminal) || terminalSessions.activeSession != nil {
             TerminalDrawerView(
                 sessions: terminalSessions,
                 workingDirectory: activeTerminalDirectory,
@@ -1124,7 +1101,7 @@ struct ContentView: View {
                 usePointerCursors: usePointerCursors,
                 fontSmoothing: fontSmoothing,
                 showsChrome: true,
-                isFullscreen: isTerminalFullscreen,
+                isFullscreen: panes.presentation.isTerminalFullWidth,
                 toggleFullscreen: { toggleTerminalFullscreen(animated: true) },
                 close: { setTerminalDrawerPresented(false, animated: true) }
             )
@@ -2391,7 +2368,7 @@ struct ContentView: View {
             canConfigureSearch: documentSearch.isPresented || workspaceSearch.isPresented,
             toggleTerminal: { toggleTerminalDrawer(animated: true) },
             toggleTerminalFullscreen: { toggleTerminalFullscreen(animated: true) },
-            canToggleTerminalFullscreen: isTerminalVisible,
+            canToggleTerminalFullscreen: panes.presentation.showsTerminal,
             toggleSidebar: { toggleSidebar(animated: true) },
             toggleSplitView: { toggleMarkdownSplitView() },
             canToggleSplitView: canToggleMarkdownSplitView,
@@ -2711,7 +2688,7 @@ struct ContentView: View {
             canToggleSplitView: canToggleMarkdownSplitView,
             canInspectLinks: canInspectLinks,
             canUndoWorkspaceReplace: canUndoWorkspaceReplace,
-            canToggleTerminalFullscreen: isTerminalVisible,
+            canToggleTerminalFullscreen: panes.presentation.showsTerminal,
             isBusy: store.isBusy
         )
     }
@@ -3192,124 +3169,58 @@ struct ContentView: View {
     }
 
     private func toggleTerminalDrawer(animated: Bool) {
-        setTerminalDrawerPresented(!isTerminalVisible, animated: animated)
+        setTerminalDrawerPresented(!panes.isWanted(.terminal) || !panes.presentation.showsTerminal && !panes.isMoving, animated: animated)
     }
 
     private func toggleTerminalFullscreen(animated: Bool) {
-        guard isTerminalVisible else { return }
-        // The same transition as a pane opening or closing (design.md §11).
-        updateChromeState(animated: animated) {
-            isTerminalFullscreen.toggle()
-        }
+        guard panes.isWanted(.terminal) else { return }
+        panes.setTerminalFullWidth(!panes.layout.isTerminalFullWidth, animated: animated)
     }
 
     private func setTerminalDrawerPresented(_ isPresented: Bool, animated: Bool) {
-        guard terminalPreferredVisible != isPresented || isTerminalVisible != isPresented else { return }
-        let wasEffectivelyVisible = isTerminalVisible
-        if isPresented {
-            dismissPalettes()
-            terminalFocusRestorer.capture(from: responderWindow)
-        }
-        let terminalOwnedFocus = terminalPanelOwnsFocus
-        updateChromeState(animated: animated) {
-            terminalPreferredVisible = isPresented
-            // The button reflects the request at once; a pane that cannot open reports back.
-            isTerminalVisible = isPresented
-            if isPresented {
-                terminalRevealRequest &+= 1
-            } else {
-                isTerminalFullscreen = false
-            }
-        }
-        if !isPresented {
-            if wasEffectivelyVisible, terminalOwnedFocus {
-                terminalFocusRestorer.restore(fallbackFrom: responderWindow)
-            } else {
-                terminalFocusRestorer.discard()
-            }
-        }
-    }
-
-    private func handleNativeTerminalPresentationChange(
-        _ isPresented: Bool,
-        userInitiated: Bool
-    ) {
-        let updatesPreference = userInitiated && terminalPreferredVisible != isPresented
-        let updatesEffectiveState = isTerminalVisible != isPresented
-        guard updatesPreference || updatesEffectiveState else {
-            if !userInitiated, !isPresented, terminalPreferredVisible {
-                // A pane AppKit keeps closed cancels the focus capture without
-                // moving keyboard focus.
-                terminalFocusRestorer.discard()
-            }
+        guard isPresented else {
+            let terminalOwnedFocus = terminalPanelOwnsFocus
+            panes.setShown(.terminal, false, animated: animated)
+            terminalFocusRestorer.finish(restoringFocus: terminalOwnedFocus, fallbackFrom: responderWindow)
             return
         }
-
-        if userInitiated, isPresented {
-            terminalFocusRestorer.capture(from: responderWindow)
+        dismissPalettes()
+        terminalFocusRestorer.capture(from: responderWindow)
+        guard terminalSessions.activeSession == nil, !mountsTerminal else {
+            panes.setShown(.terminal, true, animated: animated)
+            return
         }
-
-        // A pane AppKit closes on its own, for a reveal that can't fit or a narrowing window,
-        // takes focus back only if it had it.
-        let shouldRestoreDocumentFocus = isTerminalVisible && !isPresented
-            && (terminalPanelOwnsFocus
-                || (userInitiated && !TerminalFocusRestorer.hasVisibleContentResponder(in: responderWindow)))
-        updateChromeState(animated: false) {
-            if userInitiated {
-                terminalPreferredVisible = isPresented
-            }
-            if !isPresented {
-                isTerminalFullscreen = false
-            }
-            isTerminalVisible = isPresented
-        }
-        if shouldRestoreDocumentFocus {
-            terminalFocusRestorer.restore(fallbackFrom: responderWindow)
-        } else if !isPresented {
-            terminalFocusRestorer.discard()
+        // The first terminal is made before its pane opens, so the movement carries a finished view.
+        mountsTerminal = true
+        DispatchQueue.main.async {
+            panes.setShown(.terminal, true, animated: animated)
         }
     }
 
     private func toggleSidebar(animated: Bool) {
-        requestSidebarPresentation(!isSidebarVisible, animated: animated)
+        panes.setShown(.sidebar, !panes.isWanted(.sidebar) || !panes.presentation.showsSidebar && !panes.isMoving, animated: animated)
     }
 
     private func requestSidebarPresentation(_ isPresented: Bool, animated: Bool) {
-        guard sidebarPreferredVisible != isPresented || isSidebarVisible != isPresented else { return }
-        updateChromeState(animated: animated) {
-            sidebarPreferredVisible = isPresented
-            isSidebarVisible = isPresented
-            if isPresented {
-                sidebarRevealRequest &+= 1
-            }
-        }
+        guard panes.isWanted(.sidebar) != isPresented || panes.presentation.showsSidebar != isPresented else { return }
+        panes.setShown(.sidebar, isPresented, animated: animated)
     }
 
-    private func handleNativeSidebarPresentationChange(
-        _ isPresented: Bool,
-        userInitiated: Bool
-    ) {
-        let updatesPreference = userInitiated && sidebarPreferredVisible != isPresented
-        let updatesEffectiveState = isSidebarVisible != isPresented
-        guard updatesPreference || updatesEffectiveState else { return }
-        updateChromeState(animated: false) {
-            if userInitiated {
-                sidebarPreferredVisible = isPresented
-            }
-            isSidebarVisible = isPresented
+    /// The panes came to rest: the window remembers them, and keyboard focus leaves a terminal that
+    /// is no longer on screen.
+    private func handlePanePresentation(from old: WorkspacePanes.Presentation, to new: WorkspacePanes.Presentation) {
+        storedSidebarPreference = panes.isWanted(.sidebar)
+        storedTerminalPreference = panes.isWanted(.terminal)
+        mountsTerminal = panes.isWanted(.terminal)
+        if new.showsTerminal {
+            terminalSessions.ensureActiveTerminal(in: activeTerminalDirectory, workspaceRoot: store.workspaceURL)
+        } else if old.showsTerminal {
+            terminalFocusRestorer.finish(
+                restoringFocus: !TerminalFocusRestorer.hasVisibleContentResponder(in: responderWindow),
+                fallbackFrom: responderWindow
+            )
         }
     }
-
-    private func updateChromeState(animated: Bool, updates: () -> Void) {
-        if animated, let animation = MonknotMotion.paneTransition(reduceMotion: reduceMotion) {
-            withAnimation(animation, updates)
-        } else {
-            var transaction = Transaction()
-            transaction.disablesAnimations = true
-            withTransaction(transaction, updates)
-        }
-    }
-
 }
 
 struct WindowNavigationControls: View {

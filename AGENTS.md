@@ -292,6 +292,7 @@ Prefer putting logic in `MonknotCore` when it can be tested without SwiftUI/AppK
 
 - Workspace model:
   - `WorkspaceDocument`: document identity, path, relative path, kind, content type metadata, capabilities, and depth.
+  - `WorkspacePaneLayout`, `WorkspacePaneFrames`, `MovingValue` and `MotionCurve`: the window's panes as arithmetic (see UI Conventions).
   - `WorkspaceDocumentCapabilities`: explicit preview/edit/search/export/outline capability flags.
   - `WorkspaceTabState`: lightweight tab order, active document ID, pinned state, document snapshots, close behavior, and rename/move ID remapping.
   - `SavedWorkspaceStore`: ordered saved-folder metadata, custom labels, opaque bookmark data, last-active workspace, and legacy recent-workspace migration.
@@ -417,23 +418,24 @@ Before adding custom parsing, indexing, PDF handling, file watching, or renderin
   (`MarkdownOutlinePeek` decides when it shows and what is highlighted). Keep its features: hover to
   peek, click to jump, the current section following the scroll, Full Keyboard Access on the marks.
 
-- Main layout is owned by `WorkspaceSplitView`, an `NSSplitViewController`
-  bridge in `ContentView`. The existing `SidebarView` remains the leading pane;
-  AppKit owns divider interaction, accessibility, collapse behavior, window
-  resizing, full-screen transitions, and autosaved divider positions.
+- Main layout is `WorkspaceSplitView` (`Support/WorkspaceSplitView.swift`). `WorkspacePaneLayout`
+  (MonknotCore) is its arithmetic: which panes a window width has room for and how wide they are.
+  `WorkspacePanes`, owned by `ContentView`, opens, closes and sizes panes and publishes `presentation`
+  once they come to rest; `WorkspacePaneContainerView` places the sidebar, the document's card, the
+  terminal's card and the dividers, and moves them on one display-link clock. A movement or a drag
+  never evaluates `ContentView`: keep it so. Widths are saved at zoom 1 (`WorkspacePaneWidthStore`)
+  when a drag ends.
 - Views read preferences with `@StoredPreference`, not `@AppStorage`, which re-evaluates its view on
   every write to the defaults because it cannot observe a key with a dot. Hosted AppKit views conform
   to `FillingViewRepresentable`, which answers SwiftUI's size question; without an answer SwiftUI
   solves the view's constraints in every layout pass.
 - The window is one chrome tone (`AppTheme.chromeSurfaceColor`): titlebar, sidebar and the gaps.
   The document and terminal sit on rounded cards (`WorkspaceCardView`, styled by
-  `WorkspaceCardStyle`) inside their split panes. The 6pt dividers are the gaps, and a collapsed
-  pane keeps its divider as the window margin, so the fit math always counts both dividers
-  (design.md §10.0). The titlebar's edges sit on the columns below them: the traffic lights start on
+  `WorkspaceCardStyle`) with 6pt gaps between them and to the window's edges (design.md §10.0). The titlebar's edges sit on the columns below them: the traffic lights start on
   the sidebar's glyph column and the last control ends over the terminal bar's buttons
-  (`MonknotMetrics.titlebarLeadingInset` / `titlebarTrailingInset`, design.md §10.1). The first window
-  under the split's autosave name opens its sidebar at the default width and records that in
-  `WorkspaceSplitMetrics.defaultSidebarWidthAppliedKey`; later windows restore AppKit's saved layout. Controls are fills, never outlines; selection is the neutral
+  (`MonknotMetrics.titlebarLeadingInset` / `titlebarTrailingInset`, design.md §10.1). AppKit resets the
+  traffic lights whenever it lays the titlebar out; `WindowChromeConfigurator` puts them back in the
+  same pass. Controls are fills, never outlines; selection is the neutral
   `chromeSelectedFillColor`; the active tab on the chrome and a selected segment are the one chip
   (`chipFillColor`, `chipRingColor`, `chipShadowColor`). The ink ladder is derived per theme
   (`AppTheme.labelInkOpacity` / `glyphInkOpacity`, scaled by the theme's contrast) and shared with the
@@ -459,24 +461,17 @@ Before adding custom parsing, indexing, PDF handling, file watching, or renderin
   (CSS the shell gets from `MarkdownRenderService`, built from `ScrollThumbGeometry`, which
   `MonknotScrollbarStyle` takes its numbers from too) when the system shows scroll bars always, a class `MarkdownRenderService` puts on
   the shell's root (`legacyScrollbars`) so WebKit's own bar never paints first. During a
-  side-pane transition the document is laid out live on every frame (Source and the
-  SwiftUI chrome reflow natively), and `WorkspaceSplitViewController` posts
-  `WorkspacePaneTransition` notifications (`WorkspacePaneTransition.swift`: will
-  begin, did start, did end) with the card's start and end frames and the clock. A
-  web view cannot follow a moving edge, so `PaneTransitionWebView` (Preview's
-  `MarkdownEditorWebView`, the HTML preview) holds still through
-  `WebViewPaneTransitionHold` over the card's old and new areas; Preview's page
-  lays out in the part the card shows (`--mk-pane-left/right` in preview.css,
-  animated by renderer.js `monknotPaneTransition` on the same clock) and reflows
-  with it, and a snapshot covers the web view only while its frame really
-  changes. Both modes keep the line at the top of the window in place across width
-  changes (renderer.js's reading anchor, `MarkdownNSTextView`'s, which also undoes
-  AppKit's scroll to the insertion point at the end of a live resize). WebKit runs
-  no animations in a test process, so Preview's reflow is seen only in the app. The terminal
-  taking the full width collapses the document item with AppKit's animation and leaving it undoes
-  that collapse, staged at the width it returns to; `WorkspaceDetailPaneController`'s card follows
-  the part of the pane the split shows while the document keeps its width under it, and takes back
-  the 3pt each halved divider gives up while the terminal is full width.
+  pane movement the document is laid out live on every frame, and the container posts
+  `WorkspacePaneTransition` notifications (`WorkspacePaneTransition.swift`: will begin, did start, did
+  end) with the card's start and end frames. A web view cannot follow a moving edge, so
+  `PaneTransitionWebView` (Preview's `MarkdownEditorWebView`, the HTML preview) holds still through
+  `WebViewPaneTransitionHold` over the card's old and new areas, and Preview's page lays out in the
+  part the card shows (`--mk-pane-left/right` in preview.css, set each frame by renderer.js
+  `monknotPaneTransition`). A page that has to take its place first holds the start back with the
+  transition's `preparation`, for a tenth of a second at most. Both modes keep the line at the top of
+  the window in place across width changes (renderer.js's reading anchor, `MarkdownNSTextView`'s,
+  which also undoes AppKit's scroll to the insertion point at the end of a live resize). WebKit runs
+  no animations in a test process, so Preview's reflow is seen only in the app.
 - Context menus in the chrome are Monknot's own (design.md §5.8): views declare a SwiftUI
   `.contextMenu` built from `MonknotMenuCommand` buttons (`MonknotMenuCommandButton`), and
   `MonknotContextMenuController` (`Support/Design/MonknotContextMenu.swift`, installed at launch)
@@ -630,7 +625,7 @@ Current XCTest coverage focuses on `MonknotCore`:
 - `SidebarDragTests` (app target): real mouse and key events over the real sidebar: the floating copy and the landing (destination open, file not opened), Esc, a drop moving what the drag picked up when the tree changes under it, a drop on no target, Option duplicating into its own folder, spring-loading opening and closing a folder, auto-scroll, refused no-op file drops and the copy's size. With `MONKNOT_SIDEBAR_DRAG_SNAPSHOT_DIR` set, captures the drag's states.
 - `MonknotIconSetTests` (app target): every glyph of every bar, segment, small button, menu and file list is drawn on its place's stroke and meets its optical size, checked on what `MonknotSystemGlyph` renders at zoom 0.8, 1 and 2, including centring; secondary marks match a row glyph's stroke; Back/Forward, Rename and Save glyphs. `WorkspaceDocumentKindSystemImageTests` (core) maps every listed file type to its glyph and keeps the Markdown page for Markdown alone.
 - `MonknotControlTests` (app target): every 28 pt control measures 28 at each zoom, the bar insets, icon-button open state, pop-up and menu-button commands, slider and stepper values, the switch's disabled state, the zoom level mapping and the danger tokens. `MonknotMotionContractTests` keeps `.animation(_:value:)` out of the app.
-- `WorkspacePaneTransitionTests` (app target): a sidebar hidden at launch first opening at its default width, a saved layout surviving the next window, an animated reveal announcing where the card goes without starting layer animations of its own, a web view holding still while a pane moves and taking the card again after, and ContentView toggling panes outside a scene. `WorkspaceSplitFullscreenTests` records the terminal taking the full width and giving it back, frame by frame (on a Mac's display; it skips on CI). `ContentWidthPreferenceTests` checks Source keeping the line at the top through a width change and the end of a live resize.
+- `WorkspacePaneLayoutTests`: over every window width each pane keeps its minimum, the frames of every movement, a movement turned round, and the CSS curve. `WorkspacePanesTests` (app target): the same in a real window: every frame of a movement agrees with the titlebar, a reversed pane never jumps, the window's views hear once and at rest, dragging a divider, a narrow window hiding the sidebar, widths saved by earlier versions, and a web view holding still. `ContentWidthPreferenceTests` checks Source keeping the line at the top through a width change and the end of a live resize.
 - `WorkspaceUITourTests` (app target): with `MONKNOT_UI_TRANSITION_DIR` set, `testCaptureTheSidePaneTransitions` records the window every few milliseconds while a side pane closes and opens (`MONKNOT_UI_TRANSITION_PANE=terminal`, `=fullscreen` for the terminal taking the full width and back, `=folder` for a sidebar folder clicked open and closed, `_COLD`, `_SOURCE`, `_TERMINAL`, `_FILE`, and `_LIKE_APP` for a large zoom in a full-screen window, vary it). Pages in a test process count as hidden, so it shows Source and the chrome moving but not Preview's reflow. With `MONKNOT_UI_TOUR_DIR` set, captures the whole workspace window (sidebar open and collapsed, terminal, Source and Preview, light and dark, narrow and wide, tabs, no workspace, Settings) for design reviews; `MONKNOT_UI_TOUR_ONLY` picks stops by name (`a|b`) and `MONKNOT_UI_TOUR_RAW` also keeps the window server's own image (with WebKit's scroll bars). With `MONKNOT_README_SHOTS_DIR` set, `testCaptureTheReadmeImages` takes the README's three pictures (`docs/images`) in Harbor light from a workspace the test writes, each on the README's backdrop. With `MONKNOT_WEBSITE_SHOTS_DIR` set, `testCaptureTheWebsiteImages` takes the website's product shots and social card in Harbor light and dark, each filling the laptop's screen, and `testRecordTheWritingAssistanceDemos` records the writing-assistance demo with the real spell checker and on-device model, frame by frame, for `script/make_writing_demo_gif.py` (website/README.md lists the steps). They skip otherwise. `ContentView.InitialLayout` sets the side panes a window starts with and an overlay it opens once its document shows (Quick Open, Find, Find in Workspace, Keyboard Shortcuts).
 - `NewFileOpensTabTests` (app target): in a hosted `ContentView`, New Markdown and New File open the file they make in its own tab beside the open tabs, and after every tab was closed.
 - `DocumentViewerRoutingTests` (app target): generated fixtures of every file type (text, unknown source formats, extensionless, uppercase, binary and oversized text, PDF, raster images, video and audio, notebooks, files that open in their own app) are scanned and opened in a hosted `EditorPaneView`, and a notebook's cells render in Preview; also image fit, media playback lifecycle, Open With and Recents.

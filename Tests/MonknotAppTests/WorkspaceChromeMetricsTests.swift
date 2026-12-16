@@ -331,11 +331,6 @@ final class WorkspaceChromeMetricsTests: XCTestCase {
         )
     }
 
-    func testReducedMotionDisablesSidebarAndDrawerMovement() {
-        XCTAssertNil(MonknotMotion.paneTransition(reduceMotion: true))
-        XCTAssertNotNil(MonknotMotion.paneTransition(reduceMotion: false))
-    }
-
     /// design.md §6: the 44 titlebar, the 40 bar inside a card and the 28 control nest at every zoom,
     /// so a tab, a button and a pop-up share one height wherever they sit.
     func testTitlebarBarAndControlHeightsNestAtEveryZoom() {
