@@ -47,10 +47,7 @@ final class WorkspacePDFSearchServiceTests: WorkspaceSearchServiceTestCase {
 
         let document = WorkspaceDocument(url: pdf, rootURL: root)
         let pdfCache = WorkspacePDFTextCache()
-        let results = try WorkspaceSearchService(
-            pdfCache: pdfCache,
-            pdfIndex: WorkspacePDFSearchIndex(pdfCache: pdfCache)
-        ).search(query: "reviewer-only", documents: [document]).results
+        let results = try WorkspaceSearchService(pdfCache: pdfCache).search(query: "reviewer-only", documents: [document]).results
 
         XCTAssertEqual(results.count, 1)
         XCTAssertEqual(results[0].kind, .pdf)
@@ -69,8 +66,7 @@ final class WorkspacePDFSearchServiceTests: WorkspaceSearchServiceTestCase {
 
         let document = WorkspaceDocument(url: pdf, rootURL: root)
         let pdfCache = WorkspacePDFTextCache()
-        let pdfIndex = WorkspacePDFSearchIndex(pdfCache: pdfCache)
-        let service = WorkspaceSearchService(pdfCache: pdfCache, pdfIndex: pdfIndex)
+        let service = WorkspaceSearchService(pdfCache: pdfCache)
 
         let dirtyResults = try service.search(
             query: "unsaved-only",
@@ -79,7 +75,7 @@ final class WorkspacePDFSearchServiceTests: WorkspaceSearchServiceTestCase {
         ).results
         XCTAssertEqual(dirtyResults.count, 1)
         XCTAssertTrue(dirtyResults[0].preview.contains("Unsaved-only annotation needle"))
-        XCTAssertFalse(pdfIndex.indexedDocumentIDs.contains(document.id))
+        XCTAssertFalse(pdfCache.cachedPaths.contains(document.id))
 
         let diskMaskedResults = try service.search(
             query: "disk-only",
@@ -101,13 +97,11 @@ final class WorkspacePDFSearchServiceTests: WorkspaceSearchServiceTestCase {
 
         let document = WorkspaceDocument(url: pdf, rootURL: root)
         let pdfCache = WorkspacePDFTextCache()
-        let pdfIndex = WorkspacePDFSearchIndex(pdfCache: pdfCache)
-        let service = WorkspaceSearchService(pdfCache: pdfCache, pdfIndex: pdfIndex)
+        let service = WorkspaceSearchService(pdfCache: pdfCache)
 
         let first = try service.search(query: "needle", documents: [document]).results
         XCTAssertEqual(first.count, 1)
-        XCTAssertTrue(pdfCache.cachedPaths.contains(pdf.standardizedFileURL.path))
-        XCTAssertTrue(pdfIndex.indexedDocumentIDs.contains(document.id))
+        XCTAssertTrue(pdfCache.cachedPaths.contains(document.id))
 
         try FileManager.default.removeItem(at: pdf)
         try writeSearchablePDF("Replacement token with different length", to: pdf)
@@ -122,6 +116,6 @@ final class WorkspacePDFSearchServiceTests: WorkspaceSearchServiceTestCase {
         let refreshed = try service.search(query: "replacement", documents: [document]).results
         XCTAssertEqual(refreshed.count, 1)
         XCTAssertTrue(refreshed.first?.preview.localizedCaseInsensitiveContains("Replacement") == true)
-        XCTAssertTrue(pdfIndex.indexedDocumentIDs.contains(document.id))
+        XCTAssertTrue(pdfCache.cachedPaths.contains(document.id))
     }
 }

@@ -2392,7 +2392,7 @@ struct MarkdownTextEditor: FillingViewRepresentable {
         return .monospacedSystemFont(ofSize: size, weight: .regular)
     }
 
-    final class Coordinator: NSObject, NSTextViewDelegate {
+    final class Coordinator: NSObject, NSTextViewDelegate, NSLayoutManagerDelegate {
         @Binding private var text: String
         /// Writing assistance (Flow) over this text view; this coordinator is its host.
         private let flow: EditorFlowPipeline
@@ -2427,7 +2427,6 @@ struct MarkdownTextEditor: FillingViewRepresentable {
         var syncScrollEnabled = false
         private var lastNavigatedLocation: MarkdownSourceLocation?
         private var searchMatches: [NSRange] = []
-        private var highlightedRanges: [NSRange] = []
         private var lastSearchQuery = ""
         private var lastSearchOptions = MonknotSearchOptions()
         private var lastSearchedText = ""
@@ -2605,15 +2604,19 @@ struct MarkdownTextEditor: FillingViewRepresentable {
             let storage = textView?.textStorage
             guard storage !== observedTextStorage else { return }
             if let observedTextStorage {
-                NotificationCenter.default.removeObserver(
-                    self,
-                    name: NSTextStorage.didProcessEditingNotification,
-                    object: observedTextStorage
-                )
+                for name in [NSTextStorage.willProcessEditingNotification, NSTextStorage.didProcessEditingNotification] {
+                    NotificationCenter.default.removeObserver(self, name: name, object: observedTextStorage)
+                }
             }
             observedTextStorage = storage
             nativeTextCache = nil
             guard let storage else { return }
+            NotificationCenter.default.addObserver(
+                self,
+                selector: #selector(observedStorageWillProcessEditing(_:)),
+                name: NSTextStorage.willProcessEditingNotification,
+                object: storage
+            )
             NotificationCenter.default.addObserver(
                 self,
                 selector: #selector(observedStorageDidProcessEditing(_:)),
@@ -2630,6 +2633,23 @@ struct MarkdownTextEditor: FillingViewRepresentable {
             // recorded range may have shifted, so styling falls back to a full pass.
             pendingSyntaxEditRange = lastSyntaxEditCount == storageEditCount ? storage.editedRange : nil
             storageEditCount &+= 1
+        }
+
+        /// Keeps the matches on their words from an edit until the next search, which follows it. Once
+        /// the edit is processed its range covers the whole paragraph, so this comes before.
+        @objc private func observedStorageWillProcessEditing(_ notification: Notification) {
+            guard !searchMatches.isEmpty,
+                  let storage = notification.object as? NSTextStorage,
+                  storage.editedMask.contains(.editedCharacters)
+            else { return }
+            lastSearchedText = ""
+            let edited = storage.editedRange
+            let replacedEnd = NSMaxRange(edited) - storage.changeInLength
+            searchMatches = searchMatches.compactMap { match in
+                if NSMaxRange(match) <= edited.location { return match }
+                guard match.location >= replacedEnd else { return nil }
+                return NSRange(location: match.location + storage.changeInLength, length: match.length)
+            }
         }
 
         /// The text view's text as native UTF-8, converted at most once per character edit.
@@ -2660,6 +2680,7 @@ struct MarkdownTextEditor: FillingViewRepresentable {
             flow.suppression = nil
             NotificationCenter.default.removeObserver(self)
             NSWorkspace.shared.notificationCenter.removeObserver(self)
+            textView?.layoutManager?.delegate = nil
             // The storage observer went with the others; stop trusting its edit count.
             observedTextStorage = nil
             nativeTextCache = nil
@@ -4334,13 +4355,14 @@ struct MarkdownTextEditor: FillingViewRepresentable {
                 clearSearchHighlights(in: textView)
                 lastSearchQuery = ""
                 lastSearchOptions = options
-                lastSearchedText = textView.string
+                lastSearchedText = ""
                 currentMatchIndex = 0
                 lastNavigationSerial = request.navigationSerial
                 return .init()
             }
 
-            let text = textView.string
+            // The same text between edits, so comparing it with the last one searched costs nothing.
+            let text = nativeText(of: textView)
             let queryChanged = query != lastSearchQuery || options != lastSearchOptions
             let textChanged = text != lastSearchedText
             let navigationChanged = request.navigationSerial != lastNavigationSerial
@@ -4378,16 +4400,9 @@ struct MarkdownTextEditor: FillingViewRepresentable {
                 currentMatchIndex = 0
             }
 
-            if queryChanged || textChanged || !rangesEqual(highlightedRanges, matches) || lastHighlightTheme != highlightTheme {
-                applySearchHighlights(matches: matches, currentIndex: currentMatchIndex, theme: theme, in: textView)
-            } else if navigationChanged || previousMatchIndex != currentMatchIndex {
-                updateCurrentSearchHighlight(
-                    previousIndex: previousMatchIndex,
-                    currentIndex: currentMatchIndex,
-                    matches: matches,
-                    theme: theme,
-                    in: textView
-                )
+            if queryChanged || textChanged || lastHighlightTheme != highlightTheme || previousMatchIndex != currentMatchIndex {
+                lastHighlightTheme = highlightTheme
+                applySearchHighlights(in: textView)
             }
 
             if queryChanged || navigationChanged {
@@ -4419,114 +4434,81 @@ struct MarkdownTextEditor: FillingViewRepresentable {
             matches.firstIndex { $0.location >= location } ?? 0
         }
 
-        private func applySearchHighlights(
-            matches: [NSRange],
-            currentIndex: Int,
-            theme: AppTheme,
-            in textView: NSTextView
-        ) {
-            clearSearchHighlights(in: textView, resetMatches: false)
-
-            guard let layoutManager = textView.layoutManager else { return }
-            (textView as? MarkdownNSTextView)?.invalidateFlowSourceHighlightCache()
-            let highlightTheme = SearchHighlightTheme(theme: theme)
-            for (index, range) in matches.enumerated() {
-                Self.highlightMatch(range, isCurrent: index == currentIndex, theme: highlightTheme, in: layoutManager)
+        /// The layout manager asks this coordinator for the fill of each match it draws, so a note
+        /// with thousands of matches costs what it shows. Only the current match is marked in the text.
+        private func applySearchHighlights(in textView: NSTextView) {
+            guard let layoutManager = textView.layoutManager, let theme = lastHighlightTheme else { return }
+            removeCurrentMatchMark(in: textView)
+            layoutManager.delegate = self
+            if searchMatches.indices.contains(currentMatchIndex),
+               NSMaxRange(searchMatches[currentMatchIndex]) <= (textView.string as NSString).length {
+                // The current match is also selected, and while the find field has focus its inactive
+                // (grey) selection covers the stronger fill; the thick accent underline stays visible.
+                layoutManager.addTemporaryAttributes(
+                    [
+                        .backgroundColor: theme.fill(isCurrent: true),
+                        .underlineStyle: NSUnderlineStyle.thick.rawValue,
+                        .underlineColor: NSColor(hex: theme.accent),
+                    ],
+                    forCharacterRange: searchMatches[currentMatchIndex]
+                )
             }
-
-            highlightedRanges = matches
-            lastHighlightTheme = SearchHighlightTheme(theme: theme)
-            (textView as? MarkdownNSTextView)?.applyFlowSourceHighlightsIfNeeded()
+            textView.needsDisplay = true
         }
 
-        private func updateCurrentSearchHighlight(
-            previousIndex: Int,
-            currentIndex: Int,
-            matches: [NSRange],
-            theme: AppTheme,
-            in textView: NSTextView
-        ) {
-            guard let layoutManager = textView.layoutManager else { return }
-            guard previousIndex >= 0, previousIndex < matches.count else { return }
-            guard currentIndex >= 0, currentIndex < matches.count else { return }
-
-            (textView as? MarkdownNSTextView)?.invalidateFlowSourceHighlightCache()
-            let highlightTheme = SearchHighlightTheme(theme: theme)
-            Self.highlightMatch(matches[previousIndex], isCurrent: false, theme: highlightTheme, in: layoutManager)
-            Self.highlightMatch(matches[currentIndex], isCurrent: true, theme: highlightTheme, in: layoutManager)
-            lastHighlightTheme = highlightTheme
-            (textView as? MarkdownNSTextView)?.applyFlowSourceHighlightsIfNeeded()
+        func layoutManager(
+            _ layoutManager: NSLayoutManager,
+            shouldUseTemporaryAttributes attributes: [NSAttributedString.Key: Any] = [:],
+            forDrawingToScreen toScreen: Bool,
+            atCharacterIndex characterIndex: Int,
+            effectiveRange: NSRangePointer?
+        ) -> [NSAttributedString.Key: Any]? {
+            guard toScreen else { return nil }
+            guard let effectiveRange, let theme = lastHighlightTheme, attributes[.backgroundColor] == nil else {
+                return attributes
+            }
+            // The first match that ends after this character.
+            var low = 0
+            var high = searchMatches.count
+            while low < high {
+                let middle = (low + high) / 2
+                if NSMaxRange(searchMatches[middle]) > characterIndex {
+                    high = middle
+                } else {
+                    low = middle + 1
+                }
+            }
+            guard low < searchMatches.count else { return attributes }
+            let match = searchMatches[low]
+            guard match.location <= characterIndex else {
+                let gap = NSRange(location: characterIndex, length: match.location - characterIndex)
+                effectiveRange.pointee = NSIntersectionRange(effectiveRange.pointee, gap)
+                return attributes
+            }
+            effectiveRange.pointee = NSIntersectionRange(effectiveRange.pointee, match)
+            return attributes.merging([.backgroundColor: theme.fill(isCurrent: false)]) { current, _ in current }
         }
 
         fileprivate func reapplySearchHighlights(in textView: MarkdownNSTextView) {
-            guard let layoutManager = textView.layoutManager,
-                  let theme = lastHighlightTheme,
-                  !highlightedRanges.isEmpty
-            else { return }
-            for (index, range) in highlightedRanges.enumerated()
-            where range.location >= 0 && NSMaxRange(range) <= (textView.string as NSString).length {
-                Self.highlightMatch(range, isCurrent: index == currentMatchIndex, theme: theme, in: layoutManager)
-            }
+            applySearchHighlights(in: textView)
         }
 
-        /// The current match is also selected, and while the find field has focus its inactive
-        /// (grey) selection covers the stronger fill; the thick accent underline stays visible.
-        private static func highlightMatch(
-            _ range: NSRange,
-            isCurrent: Bool,
-            theme: SearchHighlightTheme,
-            in layoutManager: NSLayoutManager
-        ) {
-            let accent = NSColor(hex: theme.accent)
-            let alpha: CGFloat = isCurrent ? (theme.isDark ? 0.44 : 0.30) : (theme.isDark ? 0.24 : 0.18)
-            layoutManager.addTemporaryAttribute(
-                .backgroundColor,
-                value: accent.withAlphaComponent(alpha),
-                forCharacterRange: range
-            )
-            if isCurrent {
-                layoutManager.addTemporaryAttributes(
-                    [.underlineStyle: NSUnderlineStyle.thick.rawValue, .underlineColor: accent],
-                    forCharacterRange: range
-                )
-            } else {
-                layoutManager.removeTemporaryAttribute(.underlineStyle, forCharacterRange: range)
-                layoutManager.removeTemporaryAttribute(.underlineColor, forCharacterRange: range)
-            }
-        }
-
-        private func clearSearchHighlights(in textView: NSTextView, resetMatches: Bool = true) {
-            (textView as? MarkdownNSTextView)?.invalidateFlowSourceHighlightCache()
-            guard let layoutManager = textView.layoutManager else {
-                highlightedRanges = []
-                if resetMatches {
-                    searchMatches = []
-                }
-                return
-            }
-
-            let length = (textView.string as NSString).length
-            for range in highlightedRanges {
-                guard range.location >= 0, NSMaxRange(range) <= length else { continue }
-                layoutManager.removeTemporaryAttribute(.backgroundColor, forCharacterRange: range)
-            }
-            // Temporary attributes move with edits, so an underline from a match the user typed
-            // into is no longer at its recorded range; only search draws underlines here.
-            let wholeText = NSRange(location: 0, length: length)
-            layoutManager.removeTemporaryAttribute(.underlineStyle, forCharacterRange: wholeText)
-            layoutManager.removeTemporaryAttribute(.underlineColor, forCharacterRange: wholeText)
-            highlightedRanges = []
-            if resetMatches {
-                searchMatches = []
-            }
+        private func clearSearchHighlights(in textView: NSTextView) {
+            searchMatches = []
+            guard lastHighlightTheme != nil else { return }
             lastHighlightTheme = nil
+            removeCurrentMatchMark(in: textView)
+            textView.layoutManager?.delegate = nil
+            textView.needsDisplay = true
             (textView as? MarkdownNSTextView)?.applyFlowSourceHighlightsIfNeeded()
         }
 
-        private func rangesEqual(_ lhs: [NSRange], _ rhs: [NSRange]) -> Bool {
-            guard lhs.count == rhs.count else { return false }
-            return zip(lhs, rhs).allSatisfy { left, right in
-                left.location == right.location && left.length == right.length
+        /// The mark moves with edits, so it may no longer be where the match was. Only search draws
+        /// fills and underlines here.
+        private func removeCurrentMatchMark(in textView: NSTextView) {
+            let wholeText = NSRange(location: 0, length: (textView.string as NSString).length)
+            for attribute in [NSAttributedString.Key.backgroundColor, .underlineStyle, .underlineColor] {
+                textView.layoutManager?.removeTemporaryAttribute(attribute, forCharacterRange: wholeText)
             }
         }
 
@@ -4547,6 +4529,11 @@ struct MarkdownTextEditor: FillingViewRepresentable {
             init(theme: AppTheme) {
                 self.accent = theme.accent
                 self.isDark = theme.isDark
+            }
+
+            func fill(isCurrent: Bool) -> NSColor {
+                let alpha: CGFloat = isCurrent ? (isDark ? 0.44 : 0.30) : (isDark ? 0.24 : 0.18)
+                return NSColor(hex: accent).withAlphaComponent(alpha)
             }
         }
     }
@@ -6325,11 +6312,6 @@ class MarkdownNSTextView: NSTextView {
             layoutManager.invalidateDisplay(forCharacterRange: range)
         }
         highlightedFlowSuggestion = suggestion
-    }
-
-    fileprivate func invalidateFlowSourceHighlightCache() {
-        // Flow preview uses foreground color while search uses background
-        // color, so the two temporary-attribute layers do not conflict.
     }
 
     private func removeFlowSourceHighlights() {

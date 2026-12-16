@@ -201,8 +201,8 @@ struct WorkspaceSearchView: View {
             .font(MonknotTypography.rowTitle(theme: theme, zoomScale: zoomScale))
             .foregroundStyle(theme.foregroundColor)
             .onSubmit {
-                // Results from the previous query don't open while a new search runs.
-                guard !state.isSearching else { return }
+                // Results from the previous query don't open.
+                guard !state.showsPreviousResults else { return }
                 if let selected = state.selectedResult ?? state.results.first {
                     openResult(selected)
                 }
@@ -373,7 +373,7 @@ struct WorkspaceSearchView: View {
                 .frame(width: scaled(MonknotMetrics.rowIconColumnWidthBase))
                 .accessibilityHidden(!state.isSearching)
 
-                Text(searchStatusText)
+                Text(state.errorMessage ?? WorkspaceSearchStatus.text(for: state))
                     .font(MonknotTypography.rowDetail(theme: theme, zoomScale: zoomScale))
                     .monospacedDigit()
                     .foregroundStyle(
@@ -381,7 +381,9 @@ struct WorkspaceSearchView: View {
                             ? theme.tertiaryForegroundColor
                             : theme.dangerColor
                     )
-                    .lineLimit(2)
+                    // One line while results arrive, so the list below does not move.
+                    .lineLimit(state.isSearching ? 1 : 2)
+                    .fixedSize(horizontal: false, vertical: true)
 
                 Spacer(minLength: 0)
 
@@ -397,35 +399,13 @@ struct WorkspaceSearchView: View {
             }
             .padding(.leading, scaled(MonknotMetrics.rowPaddingBase))
             .padding(.trailing, scaled(2))
-            .frame(minHeight: scaled(MonknotMetrics.rowHeightBase))
+            // Two lines stand a little taller than the row. The list below must not move for them.
+            .frame(height: scaled(MonknotMetrics.rowHeightBase))
         }
     }
 
     private var hasQuery: Bool {
         !state.query.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
-    }
-
-    private var searchStatusText: String {
-        if let errorMessage = state.errorMessage {
-            return errorMessage
-        }
-        if state.isSearching {
-            return "Searching…"
-        }
-        if state.results.isEmpty {
-            return "No matches"
-        }
-
-        let matchCount = state.results.count
-        let fileCount = state.resultGroups.count
-        let matches = state.reachedMatchLimit
-            ? "\(matchCount)+ matches"
-            : "\(matchCount) match\(matchCount == 1 ? "" : "es")"
-        var text = "\(matches) in \(fileCount) file\(fileCount == 1 ? "" : "s")"
-        if state.skippedLargeFileCount > 0 {
-            text += " · \(state.skippedLargeFileCount) large file\(state.skippedLargeFileCount == 1 ? "" : "s") skipped"
-        }
-        return text
     }
 
     /// The status row carries every state in one quiet line; the body only ever holds results, a hint
@@ -471,14 +451,15 @@ struct WorkspaceSearchView: View {
                 MonknotScrollView(theme: theme) {
                     resultList
                 }
-                .onChange(of: state.selectedResultIndex) { _, index in
-                    proxy.scrollTo(WorkspaceSearchListItem.ID.match(index))
+                .onChange(of: state.selectionMoveSerial) { _, _ in
+                    guard let id = state.selectedResult?.id else { return }
+                    proxy.scrollTo(WorkspaceSearchListItem.ID.match(id))
                 }
             }
             .scrollContentBackground(.hidden)
             // Only the dimming fades; the new results replace the old ones at once.
-            .monknotStateOpacity(state.isSearching ? Self.staleResultsOpacity : 1)
-            .allowsHitTesting(!state.isSearching)
+            .monknotStateOpacity(state.showsPreviousResults ? Self.staleResultsOpacity : 1)
+            .allowsHitTesting(!state.showsPreviousResults)
         }
     }
 
@@ -516,6 +497,12 @@ struct WorkspaceSearchView: View {
         }
         .padding(.horizontal, scaled(MonknotMetrics.listGutterBase))
         .padding(.vertical, scaled(MonknotMetrics.listTopInsetBase))
+        .background(WorkspaceSearchScrollAnchor(
+            itemIDs: state.resultListItems.map(\.id),
+            resultsSerial: state.resultsSerial,
+            topInset: scaled(MonknotMetrics.listTopInsetBase),
+            rowPitch: scaled(MonknotMetrics.rowHeightBase) + scaled(MonknotMetrics.rowGapBase)
+        ))
     }
 
     private func groupCountText(_ group: WorkspaceSearchResultGroup) -> String {
@@ -540,6 +527,99 @@ struct WorkspaceSearchView: View {
             }
             didCopyResults = false
             copyFeedbackTask = nil
+        }
+    }
+}
+
+/// The one line under the search field: what was found, and what is still being read.
+enum WorkspaceSearchStatus {
+    @MainActor
+    static func text(for state: WorkspaceSearchState) -> String {
+        let matchCount = state.results.count
+        let hasNewResults = matchCount > 0 && !state.showsPreviousResults
+        let matches = state.reachedMatchLimit
+            ? "\(matchCount)+ matches"
+            : "\(matchCount) match\(matchCount == 1 ? "" : "es")"
+
+        if state.isSearching {
+            // What is being read comes first: a narrow sidebar cuts off the end.
+            let names = state.unreadPDFNames
+            guard let firstName = names.first else { return "Searching…" }
+            let reading = names.count == 1 ? "Reading \(firstName)" : "Reading \(names.count) PDFs"
+            return hasNewResults ? "\(reading) · \(matches)" : "\(reading)…"
+        }
+        guard matchCount > 0 else { return "No matches" }
+
+        let fileCount = state.resultGroups.count
+        var text = "\(matches) in \(fileCount) file\(fileCount == 1 ? "" : "s")"
+        if state.skippedLargeFileCount > 0 {
+            text += " · \(state.skippedLargeFileCount) large file\(state.skippedLargeFileCount == 1 ? "" : "s") skipped"
+        }
+        return text
+    }
+}
+
+/// Keeps the rows in view still while results arrive above them: the row under the pointer, or the
+/// first row in view once the list is scrolled. The results of another query start at the top.
+private struct WorkspaceSearchScrollAnchor: FillingViewRepresentable {
+    let itemIDs: [WorkspaceSearchListItem.ID]
+    let resultsSerial: Int
+    let topInset: CGFloat
+    /// Every row is this far from the next.
+    let rowPitch: CGFloat
+
+    func makeNSView(context: Context) -> AnchorView {
+        let view = AnchorView()
+        view.anchor = self
+        return view
+    }
+
+    func updateNSView(_ view: AnchorView, context: Context) {
+        view.update(to: self)
+    }
+
+    final class AnchorView: NSView {
+        fileprivate var anchor: WorkspaceSearchScrollAnchor?
+        /// Where the list goes once it has its new length.
+        private var pendingOffset: CGFloat?
+
+        fileprivate func update(to next: WorkspaceSearchScrollAnchor) {
+            defer { anchor = next }
+            guard let anchor, let clipView = enclosingScrollView?.contentView else { return }
+            if next.resultsSerial != anchor.resultsSerial {
+                pendingOffset = 0
+            } else if next.itemIDs != anchor.itemIDs, let rowsAdded = rowsAdded(above: clipView, from: anchor, to: next) {
+                pendingOffset = clipView.bounds.minY + CGFloat(rowsAdded) * next.rowPitch
+            }
+            if pendingOffset != nil {
+                needsLayout = true
+            }
+        }
+
+        private func rowsAdded(
+            above clipView: NSClipView,
+            from anchor: WorkspaceSearchScrollAnchor,
+            to next: WorkspaceSearchScrollAnchor
+        ) -> Int? {
+            let visible = clipView.bounds
+            var y = visible.minY
+            if let window {
+                let pointer = clipView.convert(window.mouseLocationOutsideOfEventStream, from: nil)
+                if visible.contains(pointer) { y = pointer.y }
+            }
+            guard y > anchor.topInset, !anchor.itemIDs.isEmpty else { return nil }
+            let row = min(Int((y - anchor.topInset) / anchor.rowPitch), anchor.itemIDs.count - 1)
+            guard let nextRow = next.itemIDs.firstIndex(of: anchor.itemIDs[row]), nextRow != row else { return nil }
+            return nextRow - row
+        }
+
+        override func layout() {
+            super.layout()
+            guard let offset = pendingOffset, let scrollView = enclosingScrollView else { return }
+            pendingOffset = nil
+            guard scrollView.contentView.bounds.minY != offset else { return }
+            scrollView.contentView.scroll(to: NSPoint(x: 0, y: offset))
+            scrollView.reflectScrolledClipView(scrollView.contentView)
         }
     }
 }
@@ -628,13 +708,11 @@ private struct WorkspaceReplaceConfirmationSheet: View {
     }
 }
 
-struct IndexedWorkspaceSearchResult: Identifiable {
+struct IndexedWorkspaceSearchResult {
     let index: Int
     let result: WorkspaceSearchResult
     /// Which match on its line this is (0 for the first), so a row can show its own occurrence.
     var occurrenceInLine = 0
-
-    var id: Int { index }
 }
 
 struct WorkspaceSearchResultGroup: Identifiable {
@@ -649,7 +727,8 @@ struct WorkspaceSearchResultGroup: Identifiable {
 enum WorkspaceSearchListItem: Identifiable {
     enum ID: Hashable {
         case file(String)
-        case match(Int)
+        /// By the result's own ID, so a row stays itself when results arrive above it.
+        case match(String)
     }
 
     case header(WorkspaceSearchResultGroup)
@@ -658,7 +737,7 @@ enum WorkspaceSearchListItem: Identifiable {
     var id: ID {
         switch self {
         case .header(let group): .file(group.documentID)
-        case .match(let match): .match(match.index)
+        case .match(let match): .match(match.result.id)
         }
     }
 }

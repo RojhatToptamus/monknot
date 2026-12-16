@@ -2735,6 +2735,11 @@ struct PDFKitPreviewRepresentable: FillingViewRepresentable {
         private var lastSearchRequest: DocumentSearchRequest?
         private var lastSearchHighlightTheme: SearchHighlightTheme?
         private var matches: [PDFSelection] = []
+        /// A search of a long document that has not reached its end.
+        private var runningFind: PDFIncrementalFind?
+        private var highlightedMatchCount = 0
+        /// The current match changed and is not in view yet.
+        private var needsReveal = false
         private var currentMatchIndex = 0
         private var pendingSearchTarget: WorkspaceSearchPDFTarget?
         private var lastMarkupCommandSerial = 0
@@ -2799,7 +2804,7 @@ struct PDFKitPreviewRepresentable: FillingViewRepresentable {
             onSelectionSnapshotChange = { _ in }
             onPageNavigationRequestConsumed = { _ in }
             viewportCaptureBridge = nil
-            matches = []
+            forgetMatches()
             pendingSearchTarget = nil
             awaitsOpeningImageFit = false
         }
@@ -2863,10 +2868,8 @@ struct PDFKitPreviewRepresentable: FillingViewRepresentable {
             guard documentLoadIdentity != nextIdentity else { return false }
 
             documentLoadIdentity = nextIdentity
-            matches = []
-            currentMatchIndex = 0
+            forgetMatches()
             lastSearchRequest = nil
-            lastSearchHighlightTheme = nil
             var loadedDocument: PDFDocument?
             var loadedSourceData: Data?
             var isMarkupSupported = true
@@ -2990,16 +2993,31 @@ struct PDFKitPreviewRepresentable: FillingViewRepresentable {
             let queryDidChange = request.query != lastSearchRequest?.query
                 || request.options != lastSearchRequest?.options
             let navigationDidChange = request.navigationSerial != lastSearchRequest?.navigationSerial
+            lastSearchRequest = request
+            if queryDidChange || navigationDidChange {
+                needsReveal = true
+            }
             if queryDidChange {
-                matches = document.findString(
-                    request.query,
-                    withOptions: request.options.comparisonOptions
-                )
-                if request.options.isWholeWord {
-                    matches = matches.filter(Self.isWholeWordSelection)
+                forgetMatches()
+                if document.pageCount > PDFIncrementalFind.minimumPageCount {
+                    runningFind = PDFIncrementalFind(request.query, options: request.options, in: document) { [weak self, weak pdfView] found, isFinished in
+                        guard let self, let pdfView else { return }
+                        let theme = self.lastAppliedTheme ?? theme
+                        if isFinished { self.runningFind = nil }
+                        self.addMatches(found, options: request.options, theme: theme)
+                        self.showMatches(theme: theme, in: pdfView)
+                    }
+                    // The match to open is marked once the search reaches its page.
+                    if let target = pendingSearchTarget, let page = document.page(at: target.page - 1) {
+                        pdfView.go(to: page)
+                    }
+                    return
                 }
-                currentMatchIndex = matches.isEmpty ? 0 : 0
-                lastSearchHighlightTheme = nil
+                addMatches(
+                    document.findString(request.query, withOptions: request.options.comparisonOptions),
+                    options: request.options,
+                    theme: theme
+                )
             } else if navigationDidChange, !matches.isEmpty {
                 switch request.navigationDirection {
                 case .next:
@@ -3008,22 +3026,52 @@ struct PDFKitPreviewRepresentable: FillingViewRepresentable {
                     currentMatchIndex = (currentMatchIndex - 1 + matches.count) % matches.count
                 }
             }
+            showMatches(theme: theme, in: pdfView)
+        }
 
-            var shouldRevealSelection = queryDidChange || navigationDidChange
-            if let targetIndex = pendingTargetIndex(in: pdfView), !matches.isEmpty {
+        private func addMatches(_ found: [PDFSelection], options: MonknotSearchOptions, theme: AppTheme) {
+            let found = options.isWholeWord ? found.filter(Self.isWholeWordSelection) : found
+            Self.color(found, theme: theme)
+            matches += found
+        }
+
+        private static func color(_ matches: [PDFSelection], theme: AppTheme) {
+            let color = NSColor(hex: theme.accent).withAlphaComponent(theme.isDark ? 0.38 : 0.28)
+            // PDFKit redraws the pages on screen for each selection, so they are sent as one change.
+            CATransaction.begin()
+            matches.forEach { $0.color = color }
+            CATransaction.commit()
+        }
+
+        private func forgetMatches() {
+            runningFind?.cancel()
+            runningFind = nil
+            matches = []
+            highlightedMatchCount = 0
+            currentMatchIndex = 0
+            lastSearchHighlightTheme = nil
+        }
+
+        private func showMatches(theme: AppTheme, in pdfView: AnnotatingPDFView) {
+            // Until a search finds something or ends, the document keeps the marks of the one before.
+            guard runningFind == nil || !matches.isEmpty else { return }
+            if let targetIndex = pendingTargetIndex(in: pdfView) {
                 currentMatchIndex = targetIndex
                 pendingSearchTarget = nil
-                shouldRevealSelection = true
+                needsReveal = true
                 onSearchTargetConsumed()
             }
 
             let highlightTheme = SearchHighlightTheme(theme: theme)
-            if lastSearchHighlightTheme != highlightTheme {
-                let highlightColor = NSColor(hex: theme.accent).withAlphaComponent(theme.isDark ? 0.38 : 0.28)
-                matches.forEach { selection in
-                    selection.color = highlightColor
-                }
+            if let lastSearchHighlightTheme, lastSearchHighlightTheme != highlightTheme {
+                Self.color(matches, theme: theme)
+            }
+            // Handing PDFKit thousands of matches takes a while, so a running search does it ever less often.
+            let hasNewMatches = matches.count > highlightedMatchCount
+                && (runningFind == nil || matches.count < 5_000 || matches.count > highlightedMatchCount * 2)
+            if hasNewMatches || lastSearchHighlightTheme != highlightTheme {
                 pdfView.highlightedSelections = matches
+                highlightedMatchCount = matches.count
                 lastSearchHighlightTheme = highlightTheme
             }
 
@@ -3032,15 +3080,15 @@ struct PDFKitPreviewRepresentable: FillingViewRepresentable {
                 onSearchResult(.init())
             } else {
                 let selection = matches[currentMatchIndex]
-                if shouldRevealSelection {
+                // A match to open may still be further on.
+                if needsReveal, runningFind == nil || pendingSearchTarget == nil {
+                    needsReveal = false
                     pdfView.setCurrentSelection(selection, animate: true)
                     pdfView.go(to: selection)
                     publishViewportState(from: pdfView)
                 }
                 onSearchResult(DocumentSearchResult(currentIndex: currentMatchIndex + 1, totalCount: matches.count))
             }
-
-            lastSearchRequest = request
         }
 
         private static func isWholeWordSelection(_ selection: PDFSelection) -> Bool {
@@ -3281,13 +3329,11 @@ struct PDFKitPreviewRepresentable: FillingViewRepresentable {
         }
 
         private func clearSearch(in pdfView: AnnotatingPDFView) {
-            matches = []
-            currentMatchIndex = 0
+            forgetMatches()
             if pendingSearchTarget != nil {
                 pendingSearchTarget = nil
                 onSearchTargetConsumed()
             }
-            lastSearchHighlightTheme = nil
             pdfView.highlightedSelections = nil
             pdfView.clearSelection()
             onSearchResult(.init())
@@ -3295,6 +3341,7 @@ struct PDFKitPreviewRepresentable: FillingViewRepresentable {
 
         private func shouldClearSearch(for request: DocumentSearchRequest) -> Bool {
             return !matches.isEmpty
+                || runningFind != nil
                 || lastSearchHighlightTheme != nil
                 || pendingSearchTarget != nil
                 || (lastSearchRequest?.isPresented == true && !request.isPresented)
@@ -3302,6 +3349,7 @@ struct PDFKitPreviewRepresentable: FillingViewRepresentable {
 
         private func pendingTargetIndex(in pdfView: AnnotatingPDFView) -> Int? {
             guard let target = pendingSearchTarget, !matches.isEmpty else { return nil }
+            guard runningFind == nil || matches.count > target.matchIndex else { return nil }
 
             if target.matchIndex >= 0,
                target.matchIndex < matches.count,

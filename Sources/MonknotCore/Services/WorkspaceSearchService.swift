@@ -78,17 +78,15 @@ public struct WorkspaceSearchService: Sendable {
     public let textCache: WorkspaceTextContentCache
     public let textIndex: WorkspaceSearchIndex
     public let pdfCache: WorkspacePDFTextCache
-    public let pdfIndex: WorkspacePDFSearchIndex
 
     public init(
         maxMatches: Int = 500,
         maxMatchesPerFile: Int = 50,
         maxTextFileBytes: Int64 = WorkspaceTextFileGuard.defaultMaxBytes,
-        maxAutoIndexedTextBytes: Int64 = 16 * 1_024 * 1_024,
+        maxAutoIndexedTextBytes: Int64 = 32 * 1_024 * 1_024,
         textCache: WorkspaceTextContentCache = .shared,
         textIndex: WorkspaceSearchIndex? = nil,
-        pdfCache: WorkspacePDFTextCache = .shared,
-        pdfIndex: WorkspacePDFSearchIndex? = nil
+        pdfCache: WorkspacePDFTextCache = .shared
     ) {
         self.maxMatches = maxMatches
         self.maxMatchesPerFile = maxMatchesPerFile
@@ -99,11 +97,9 @@ public struct WorkspaceSearchService: Sendable {
             ? .shared
             : WorkspaceSearchIndex(textCache: textCache))
         self.pdfCache = pdfCache
-        self.pdfIndex = pdfIndex ?? (pdfCache === WorkspacePDFTextCache.shared
-            ? .shared
-            : WorkspacePDFSearchIndex(pdfCache: pdfCache))
     }
 
+    /// Searches the documents one after the other, reading the PDFs whose text is not in the cache.
     public func search(
         query: String,
         options: MonknotSearchOptions = MonknotSearchOptions(),
@@ -111,184 +107,166 @@ public struct WorkspaceSearchService: Sendable {
         dirtyTextByDocumentID: [String: String] = [:],
         dirtyPDFDataByDocumentID: [String: Data] = [:]
     ) throws -> WorkspaceSearchBatch {
-        let needle = query.trimmingCharacters(in: .whitespacesAndNewlines)
-        guard !needle.isEmpty else { return WorkspaceSearchBatch(results: []) }
+        let query = query.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !query.isEmpty else { return WorkspaceSearchBatch(results: []) }
         let signpostID = MonknotSignposting.workspaceSearch.beginInterval("WorkspaceSearch")
         defer { MonknotSignposting.workspaceSearch.endInterval("WorkspaceSearch", signpostID) }
 
+        let needle = WorkspaceSearchNeedle(query: query, options: options)
+        var planner = WorkspaceSearchPlanner(
+            service: self,
+            dirtyTextByDocumentID: dirtyTextByDocumentID,
+            dirtyPDFDataByDocumentID: dirtyPDFDataByDocumentID
+        )
         var collector = WorkspaceSearchCollector(maxMatches: maxMatches, maxMatchesPerFile: maxMatchesPerFile)
         var skippedLargeFileCount = 0
-        var remainingAutoIndexedTextBytes = maxAutoIndexedTextBytes
-        var remainingAutoIndexedTextDocuments = textIndex.maxEntryCount
         for document in documents {
             try Task.checkCancellation()
-
-            let matches: [WorkspaceSearchResult]
-            switch document.kind {
-            case .markdown, .text:
-                if let dirtyText = dirtyTextByDocumentID[document.id] {
-                    matches = try textMatches(
-                        query: needle,
-                        options: options,
-                        document: document,
-                        text: dirtyText,
-                        limit: collector.perFileQueryLimit
-                    ).results
-                    break
-                }
-
-                // A file already found not to be text costs nothing, not even the index's budget.
-                if textCache.unreadableError(for: document.url) != nil {
-                    continue
-                }
-                let isIndexed = textIndex.hasIndexedDocument(document.id)
-                let fileSize = Self.fileSize(for: document.url)
-                let canAutoIndex = !isIndexed
-                    && remainingAutoIndexedTextDocuments > 0
-                    && fileSize.map { $0 <= remainingAutoIndexedTextBytes } == true
-                if isIndexed || canAutoIndex {
-                    remainingAutoIndexedTextDocuments -= 1
-                    remainingAutoIndexedTextBytes = max(0, remainingAutoIndexedTextBytes - (fileSize ?? 0))
-                }
-
-                let batch = try isIndexed || canAutoIndex
-                    ? textIndex.matches(
-                        query: needle,
-                        options: options,
-                        document: document,
-                        limit: collector.perFileQueryLimit,
-                        maxBytes: maxTextFileBytes
-                    )
-                    : uncachedTextMatches(
-                        query: needle,
-                        options: options,
-                        document: document,
-                        limit: collector.perFileQueryLimit
-                    )
-                skippedLargeFileCount += batch.skippedLargeFileCount
-                matches = batch.results
-            case .pdf:
-                matches = try pdfMatches(
-                    query: needle,
-                    options: options,
-                    document: document,
-                    limit: collector.perFileQueryLimit,
-                    pdfData: dirtyPDFDataByDocumentID[document.id]
-                )
-            case .image, .media, .unsupported:
+            let found: WorkspaceSearchIndex.DocumentMatchBatch
+            switch planner.source(of: document) {
+            case nil:
                 continue
+            case .pdf(let pdf):
+                let knownPages = pdfCache.pages(of: pdf)
+                let pages = try knownPages ?? pdf.readAllPages()
+                if knownPages == nil {
+                    pdfCache.store(pages, of: pdf)
+                }
+                found = matches(needle, in: pages, of: document)
+            case .text(let text):
+                found = try matches(needle, in: text, of: document)
             }
-
-            guard collector.add(matches, documentID: document.id) else { break }
+            skippedLargeFileCount += found.skippedLargeFileCount
+            guard collector.add(found.results, documentID: document.id) else { break }
         }
-
         return collector.batch(skippedLargeFileCount: skippedLargeFileCount)
     }
 
-    private func uncachedTextMatches(
-        query: String,
-        options: MonknotSearchOptions,
-        document: WorkspaceDocument,
-        limit: Int
+    // MARK: - One document
+
+    /// One more match than the limit for a file, which shows that there are more.
+    private var matchLimit: Int { maxMatchesPerFile + 1 }
+
+    func matches(
+        _ needle: WorkspaceSearchNeedle,
+        in source: WorkspaceSearchTextSource,
+        of document: WorkspaceDocument
     ) throws -> WorkspaceSearchIndex.DocumentMatchBatch {
-        guard limit > 0 else {
-            return WorkspaceSearchIndex.DocumentMatchBatch(results: [], skippedLargeFileCount: 0)
+        switch source {
+        case .unsaved(let text):
+            return textIndex.matches(needle, unsavedText: text, document: document, limit: matchLimit)
+        case .indexedFile:
+            return try textIndex.matches(needle, document: document, limit: matchLimit, maxBytes: maxTextFileBytes)
+        case .file:
+            do {
+                let text = try WorkspaceTextFileGuard.readUTF8Text(
+                    from: document.url,
+                    maxBytes: maxTextFileBytes,
+                    cache: textCache
+                )
+                return WorkspaceSearchIndex.matches(
+                    needle,
+                    text: WorkspaceSearchableText(text),
+                    document: document,
+                    limit: matchLimit
+                )
+            } catch WorkspaceTextFileGuard.Error.fileTooLarge {
+                return WorkspaceSearchIndex.DocumentMatchBatch(results: [], skippedLargeFileCount: 1)
+            } catch is WorkspaceTextFileGuard.Error {
+                return WorkspaceSearchIndex.DocumentMatchBatch(results: [], skippedLargeFileCount: 0)
+            }
         }
-
-        let text: String
-        do {
-            text = try WorkspaceTextFileGuard.readUTF8Text(
-                from: document.url,
-                maxBytes: maxTextFileBytes,
-                cache: textCache
-            )
-        } catch WorkspaceTextFileGuard.Error.fileTooLarge {
-            return WorkspaceSearchIndex.DocumentMatchBatch(results: [], skippedLargeFileCount: 1)
-        } catch is WorkspaceTextFileGuard.Error {
-            return WorkspaceSearchIndex.DocumentMatchBatch(results: [], skippedLargeFileCount: 0)
-        }
-
-        return try textMatches(
-            query: query,
-            options: options,
-            document: document,
-            text: text,
-            limit: limit
-        )
     }
 
-    private func textMatches(
-        query: String,
-        options: MonknotSearchOptions,
-        document: WorkspaceDocument,
-        text: String,
-        limit: Int
-    ) throws -> WorkspaceSearchIndex.DocumentMatchBatch {
-        guard limit > 0 else {
-            return WorkspaceSearchIndex.DocumentMatchBatch(results: [], skippedLargeFileCount: 0)
-        }
-
+    func matches(
+        _ needle: WorkspaceSearchNeedle,
+        in pages: [WorkspacePDFTextCache.PageText],
+        of document: WorkspaceDocument
+    ) -> WorkspaceSearchIndex.DocumentMatchBatch {
         var results: [WorkspaceSearchResult] = []
-        var lineNumber = 1
-        var cancelled = false
-
-        text.enumerateLines { line, stop in
-            if Task.isCancelled {
-                cancelled = true
-                stop = true
-                return
-            }
-
-            for found in MonknotTextSearch.matchingRanges(of: query, in: line, options: options) {
+        for page in pages where results.count < matchLimit {
+            page.text.forEachMatchingLine(of: needle) { _, line, ranges in
                 let preview = line.trimmingCharacters(in: .whitespacesAndNewlines)
-                results.append(WorkspaceSearchResult(
-                    id: "\(document.id):\(lineNumber):\(found.location)",
-                    documentID: document.id,
-                    relativePath: document.relativePath,
-                    displayName: document.displayName,
-                    kind: .text,
-                    line: lineNumber,
-                    column: found.location,
-                    preview: preview.isEmpty ? line : preview
-                ))
-
-                if results.count >= limit {
-                    stop = true
-                    return
+                for range in ranges.prefix(matchLimit - results.count) {
+                    let matchIndex = results.count
+                    results.append(WorkspaceSearchResult(
+                        id: "\(document.id):pdf:\(page.pageNumber):\(range.location):\(matchIndex)",
+                        documentID: document.id,
+                        relativePath: document.relativePath,
+                        displayName: document.displayName,
+                        kind: .pdf,
+                        line: page.pageNumber,
+                        column: range.location,
+                        preview: preview.isEmpty ? line : preview,
+                        pdfTarget: WorkspaceSearchPDFTarget(page: page.pageNumber, matchIndex: matchIndex)
+                    ))
                 }
+                return results.count < matchLimit
             }
-
-            lineNumber += 1
         }
-
-        if cancelled {
-            try Task.checkCancellation()
-        }
-
         return WorkspaceSearchIndex.DocumentMatchBatch(results: results, skippedLargeFileCount: 0)
     }
+}
 
-    private static func fileSize(for url: URL) -> Int64? {
-        try? url.resourceValues(forKeys: [.fileSizeKey]).fileSize.map(Int64.init)
+/// Where a search reads a document's text.
+enum WorkspaceSearchSource: Sendable {
+    case text(WorkspaceSearchTextSource)
+    case pdf(WorkspacePDFSource)
+}
+
+enum WorkspaceSearchTextSource: Sendable {
+    case unsaved(String)
+    case indexedFile
+    /// A file past what one search adds to the index.
+    case file
+}
+
+/// Decides where each document's text is read, in the workspace's order, so the same files are
+/// indexed on every search.
+struct WorkspaceSearchPlanner {
+    private let textCache: WorkspaceTextContentCache
+    private let textIndex: WorkspaceSearchIndex
+    private let dirtyTextByDocumentID: [String: String]
+    private let dirtyPDFDataByDocumentID: [String: Data]
+    private var remainingIndexedBytes: Int64
+    private var remainingIndexedDocuments: Int
+
+    init(
+        service: WorkspaceSearchService,
+        dirtyTextByDocumentID: [String: String],
+        dirtyPDFDataByDocumentID: [String: Data]
+    ) {
+        textCache = service.textCache
+        textIndex = service.textIndex
+        self.dirtyTextByDocumentID = dirtyTextByDocumentID
+        self.dirtyPDFDataByDocumentID = dirtyPDFDataByDocumentID
+        remainingIndexedBytes = service.maxAutoIndexedTextBytes
+        remainingIndexedDocuments = service.textIndex.maxEntryCount
     }
 
-    private func pdfMatches(
-        query: String,
-        options: MonknotSearchOptions,
-        document: WorkspaceDocument,
-        limit: Int,
-        pdfData: Data?
-    ) throws -> [WorkspaceSearchResult] {
-        let signpostID = MonknotSignposting.pdfSearch.beginInterval("PDFSearch")
-        defer { MonknotSignposting.pdfSearch.endInterval("PDFSearch", signpostID) }
-
-        try Task.checkCancellation()
-        return try pdfIndex.matches(
-            query: query,
-            options: options,
-            document: document,
-            limit: limit,
-            pdfData: pdfData
-        )
+    /// Nil for a document that has no text to search.
+    mutating func source(of document: WorkspaceDocument) -> WorkspaceSearchSource? {
+        switch document.kind {
+        case .markdown, .text:
+            if let text = dirtyTextByDocumentID[document.id] {
+                return .text(.unsaved(text))
+            }
+            // A file already found not to be text costs nothing, not even the index's budget.
+            if textCache.unreadableError(forPath: document.id) != nil {
+                return nil
+            }
+            let size = WorkspaceFileVersion(path: document.id).size
+            let isIndexed = textIndex.hasIndexedDocument(document.id)
+            guard isIndexed || remainingIndexedDocuments > 0 && size.map({ $0 <= remainingIndexedBytes }) == true else {
+                return .text(.file)
+            }
+            remainingIndexedDocuments -= 1
+            remainingIndexedBytes = max(0, remainingIndexedBytes - (size ?? 0))
+            return .text(.indexedFile)
+        case .pdf:
+            return .pdf(WorkspacePDFSource(document: document, unsavedData: dirtyPDFDataByDocumentID[document.id]))
+        case .image, .media, .unsupported:
+            return nil
+        }
     }
 }

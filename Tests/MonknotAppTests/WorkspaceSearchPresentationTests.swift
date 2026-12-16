@@ -66,7 +66,7 @@ final class WorkspaceSearchPresentationTests: XCTestCase {
         )
 
         // One lazy item per header and per match, so the stack never estimates a whole file at once.
-        XCTAssertEqual(items.map(\.id), [.file("/Notes.md"), .match(0), .match(2), .file("/Brief.pdf"), .match(1)])
+        XCTAssertEqual(items.map(\.id), [.file("/Notes.md"), .match("notes-1"), .match("notes-2"), .file("/Brief.pdf"), .match("brief-1")])
     }
 
     func testMatchesOnOneLineKnowWhichOccurrenceTheyAre() {

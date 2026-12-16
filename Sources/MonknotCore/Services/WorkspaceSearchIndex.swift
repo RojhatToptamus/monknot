@@ -1,10 +1,12 @@
 import Foundation
 
+/// The text of workspace files, split and folded for search, until a file changes or the limits are
+/// reached.
 public final class WorkspaceSearchIndex: @unchecked Sendable {
     public static let shared = WorkspaceSearchIndex()
 
     enum DocumentStatus {
-        case indexed([WorkspaceTextContentCache.SearchLine])
+        case indexed(WorkspaceSearchableText)
         case skippedLarge
         /// Not UTF-8 text, such as binary data in a `.txt` file: nothing in it can match.
         case unreadable
@@ -16,26 +18,33 @@ public final class WorkspaceSearchIndex: @unchecked Sendable {
     }
 
     private struct Entry {
-        let documentID: String
-        let path: String
-        let modificationDate: Date?
-        let fileSize: Int64?
+        let version: WorkspaceFileVersion
         let cacheRevision: WorkspaceTextContentCache.Revision
         let maxBytes: Int64
         let status: DocumentStatus
-        var lastAccess: UInt64
     }
 
-    private var entriesByDocumentID: [String: Entry] = [:]
+    /// What the index holds at most, in bytes: each character of text takes two or three.
+    public static let defaultMaxIndexBytes = 96 * 1_024 * 1_024
+
+    /// By document ID, which is the file's path.
+    private var entries: WorkspaceSearchStore<String, Entry>
+    /// Text with unsaved changes, kept so the next search does not split and fold it again.
+    private var unsavedTexts: WorkspaceSearchStore<String, (text: String, searchable: WorkspaceSearchableText)>
     private let textCache: WorkspaceTextContentCache
-    public let maxEntryCount: Int
-    private var accessClock: UInt64 = 0
     private let lock = NSLock()
 
-    public init(textCache: WorkspaceTextContentCache = .shared, maxEntryCount: Int = 4096) {
+    public init(
+        textCache: WorkspaceTextContentCache = .shared,
+        maxEntryCount: Int = 16_384,
+        maxIndexBytes: Int = defaultMaxIndexBytes
+    ) {
         self.textCache = textCache
-        self.maxEntryCount = max(1, maxEntryCount)
+        entries = WorkspaceSearchStore(maxCount: maxEntryCount, maxCost: maxIndexBytes)
+        unsavedTexts = WorkspaceSearchStore(maxCount: 8, maxCost: maxIndexBytes / 4)
     }
+
+    public var maxEntryCount: Int { entries.maxCount }
 
     @discardableResult
     public func update(document: WorkspaceDocument, maxBytes: Int64 = WorkspaceTextFileGuard.defaultMaxBytes) throws -> Bool {
@@ -57,32 +66,28 @@ public final class WorkspaceSearchIndex: @unchecked Sendable {
     }
 
     public func remove(documentID: String) {
-        lock.lock()
-        entriesByDocumentID.removeValue(forKey: documentID)
-        lock.unlock()
+        lock.withLock { entries.remove(documentID) }
     }
 
     public func invalidate(paths: some Sequence<String>) {
-        let normalizedPaths = Set(paths.map { URL(fileURLWithPath: $0).standardizedFileURL.path })
-        guard !normalizedPaths.isEmpty else { return }
-
-        lock.lock()
-        entriesByDocumentID = entriesByDocumentID.filter { _, entry in
-            !normalizedPaths.contains(entry.path)
+        let paths = paths.map { URL(fileURLWithPath: $0).standardizedFileURL.path }
+        lock.withLock {
+            for path in paths {
+                entries.remove(path)
+                unsavedTexts.remove(path)
+            }
         }
-        lock.unlock()
     }
 
     public func invalidateAll() {
-        lock.lock()
-        entriesByDocumentID.removeAll()
-        lock.unlock()
+        lock.withLock {
+            entries.removeAll()
+            unsavedTexts.removeAll()
+        }
     }
 
     public func hasIndexedDocument(_ documentID: String) -> Bool {
-        lock.lock()
-        defer { lock.unlock() }
-        return entriesByDocumentID[documentID] != nil
+        lock.withLock { entries.contains(documentID) }
     }
 
     public func search(
@@ -93,16 +98,16 @@ public final class WorkspaceSearchIndex: @unchecked Sendable {
         maxMatchesPerFile: Int = 50,
         maxTextFileBytes: Int64 = WorkspaceTextFileGuard.defaultMaxBytes
     ) throws -> WorkspaceSearchBatch {
-        let needle = query.trimmingCharacters(in: .whitespacesAndNewlines)
-        guard !needle.isEmpty else { return WorkspaceSearchBatch(results: []) }
+        let query = query.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !query.isEmpty else { return WorkspaceSearchBatch(results: []) }
+        let needle = WorkspaceSearchNeedle(query: query, options: options)
         var collector = WorkspaceSearchCollector(maxMatches: maxMatches, maxMatchesPerFile: maxMatchesPerFile)
         var skippedLargeFileCount = 0
 
         for document in documents where document.kind == .markdown || document.kind == .text {
             try Task.checkCancellation()
             let batch = try matches(
-                query: needle,
-                options: options,
+                needle,
                 document: document,
                 limit: collector.perFileQueryLimit,
                 maxBytes: maxTextFileBytes
@@ -115,152 +120,106 @@ public final class WorkspaceSearchIndex: @unchecked Sendable {
     }
 
     func matches(
-        query: String,
-        options: MonknotSearchOptions,
+        _ needle: WorkspaceSearchNeedle,
         document: WorkspaceDocument,
         limit: Int,
         maxBytes: Int64
     ) throws -> DocumentMatchBatch {
-        guard limit > 0 else {
-            return DocumentMatchBatch(results: [], skippedLargeFileCount: 0)
-        }
-
-        let entry = try entry(for: document, maxBytes: maxBytes)
-        switch entry.status {
+        switch try entry(for: document, maxBytes: maxBytes).status {
         case .skippedLarge:
             return DocumentMatchBatch(results: [], skippedLargeFileCount: 1)
         case .unreadable:
             return DocumentMatchBatch(results: [], skippedLargeFileCount: 0)
-        case .indexed(let searchLines):
-            return DocumentMatchBatch(
-                results: Self.matches(
-                    query: query,
-                    options: options,
-                    searchLines: searchLines,
-                    document: document,
-                    limit: limit
-                ),
-                skippedLargeFileCount: 0
-            )
+        case .indexed(let text):
+            return Self.matches(needle, text: text, document: document, limit: limit)
         }
+    }
+
+    /// Searches a document's unsaved text instead of its file.
+    func matches(
+        _ needle: WorkspaceSearchNeedle,
+        unsavedText: String,
+        document: WorkspaceDocument,
+        limit: Int
+    ) -> DocumentMatchBatch {
+        let known = lock.withLock { unsavedTexts.value(for: document.id) }
+        let searchable: WorkspaceSearchableText
+        if let known, known.text == unsavedText {
+            searchable = known.searchable
+        } else {
+            searchable = WorkspaceSearchableText(unsavedText)
+            lock.withLock {
+                let cost = searchable.byteCount + unsavedText.utf8.count
+                _ = unsavedTexts.insert((unsavedText, searchable), cost: cost, for: document.id)
+            }
+        }
+        return Self.matches(needle, text: searchable, document: document, limit: limit)
+    }
+
+    static func matches(
+        _ needle: WorkspaceSearchNeedle,
+        text: WorkspaceSearchableText,
+        document: WorkspaceDocument,
+        limit: Int
+    ) -> DocumentMatchBatch {
+        var results: [WorkspaceSearchResult] = []
+        if limit > 0 {
+            text.forEachMatchingLine(of: needle) { index, line, ranges in
+                let preview = line.trimmingCharacters(in: .whitespacesAndNewlines)
+                for range in ranges.prefix(limit - results.count) {
+                    results.append(WorkspaceSearchResult(
+                        id: "\(document.id):\(index + 1):\(range.location)",
+                        documentID: document.id,
+                        relativePath: document.relativePath,
+                        displayName: document.displayName,
+                        kind: .text,
+                        line: index + 1,
+                        column: range.location,
+                        preview: preview.isEmpty ? line : preview
+                    ))
+                }
+                return results.count < limit
+            }
+        }
+        return DocumentMatchBatch(results: results, skippedLargeFileCount: 0)
     }
 
     var indexedDocumentIDs: Set<String> {
-        lock.lock()
-        defer { lock.unlock() }
-        return Set(entriesByDocumentID.keys)
+        lock.withLock { entries.keys }
     }
 
     private func entry(for document: WorkspaceDocument, maxBytes: Int64) throws -> Entry {
-        let path = document.url.standardizedFileURL.path
-        let signature = Self.signature(for: document.url)
-        let cacheRevision = textCache.revision(for: document.url)
-
-        lock.lock()
-        if var cached = entriesByDocumentID[document.id],
-           cached.path == path,
-           cached.modificationDate == signature.modificationDate,
-           cached.fileSize == signature.fileSize,
-           cached.cacheRevision == cacheRevision,
-           cached.maxBytes == maxBytes {
-            cached.lastAccess = nextAccess()
-            entriesByDocumentID[document.id] = cached
-            lock.unlock()
-            return cached
+        let version = WorkspaceFileVersion(path: document.id)
+        let cacheRevision = textCache.revision(forPath: document.id)
+        if let known = lock.withLock({ entries.value(for: document.id) }),
+           known.version == version,
+           known.cacheRevision == cacheRevision,
+           known.maxBytes == maxBytes {
+            return known
         }
-        lock.unlock()
 
         let status: DocumentStatus
         do {
-            let text = try WorkspaceTextFileGuard.readUTF8Text(
+            status = .indexed(WorkspaceSearchableText(try WorkspaceTextFileGuard.readUTF8Text(
                 from: document.url,
                 maxBytes: maxBytes,
                 cache: textCache
-            )
-            status = .indexed(textCache.searchLines(for: document.url, buildingFrom: text))
+            )))
         } catch WorkspaceTextFileGuard.Error.fileTooLarge {
             status = .skippedLarge
         } catch is WorkspaceTextFileGuard.Error {
             status = .unreadable
         }
-        let updatedCacheRevision = textCache.revision(for: document.url)
 
         let entry = Entry(
-            documentID: document.id,
-            path: path,
-            modificationDate: signature.modificationDate,
-            fileSize: signature.fileSize,
-            cacheRevision: updatedCacheRevision,
+            version: version,
+            cacheRevision: textCache.revision(forPath: document.id),
             maxBytes: maxBytes,
-            status: status,
-            lastAccess: 0
+            status: status
         )
-
-        lock.lock()
-        var accessedEntry = entry
-        accessedEntry.lastAccess = nextAccess()
-        entriesByDocumentID[document.id] = accessedEntry
-        evictIfNeeded()
-        lock.unlock()
-
-        return accessedEntry
-    }
-
-    private static func matches(
-        query: String,
-        options: MonknotSearchOptions,
-        searchLines: [WorkspaceTextContentCache.SearchLine],
-        document: WorkspaceDocument,
-        limit: Int
-    ) -> [WorkspaceSearchResult] {
-        guard limit > 0 else { return [] }
-
-        var results: [WorkspaceSearchResult] = []
-        for line in searchLines {
-            for found in MonknotTextSearch.matchingRanges(of: query, in: line.text, options: options) {
-                let preview = line.text.trimmingCharacters(in: .whitespacesAndNewlines)
-                results.append(WorkspaceSearchResult(
-                    id: "\(document.id):\(line.number):\(found.location)",
-                    documentID: document.id,
-                    relativePath: document.relativePath,
-                    displayName: document.displayName,
-                    kind: .text,
-                    line: line.number,
-                    column: found.location,
-                    preview: preview.isEmpty ? line.text : preview
-                ))
-
-                if results.count >= limit {
-                    return results
-                }
-            }
-        }
-
-        return results
-    }
-
-    private static func signature(for url: URL) -> (modificationDate: Date?, fileSize: Int64?) {
-        guard let values = try? url.resourceValues(forKeys: [.contentModificationDateKey, .fileSizeKey]) else {
-            return (nil, nil)
-        }
-        return (values.contentModificationDate, values.fileSize.map(Int64.init))
-    }
-
-    private func nextAccess() -> UInt64 {
-        accessClock &+= 1
-        return accessClock
-    }
-
-    private func evictIfNeeded() {
-        guard entriesByDocumentID.count > maxEntryCount else { return }
-        let overflowCount = entriesByDocumentID.count - maxEntryCount
-        let evictedDocumentIDs = entriesByDocumentID
-            .sorted { $0.value.lastAccess < $1.value.lastAccess }
-            .prefix(overflowCount)
-            .map(\.key)
-
-        for documentID in evictedDocumentIDs {
-            entriesByDocumentID.removeValue(forKey: documentID)
-        }
+        var cost = 0
+        if case .indexed(let text) = status { cost = text.byteCount }
+        lock.withLock { _ = entries.insert(entry, cost: cost, for: document.id) }
+        return entry
     }
 }

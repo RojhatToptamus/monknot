@@ -4733,15 +4733,14 @@ final class WorkspaceStore: ObservableObject {
         WorkspaceTextContentCache.shared.invalidate(paths: paths)
         WorkspaceSearchIndex.shared.invalidate(paths: paths)
         WorkspacePDFTextCache.shared.invalidate(paths: paths)
-        WorkspacePDFSearchIndex.shared.invalidate(paths: paths)
         publishWorkspaceSearchContentChange()
     }
 
+    /// Keeps the text of PDFs, which is slow to read: a search checks it against the file's date and
+    /// size before it uses it.
     private func invalidateAllWorkspaceSearchCaches() {
         WorkspaceTextContentCache.shared.invalidateAll()
         WorkspaceSearchIndex.shared.invalidateAll()
-        WorkspacePDFTextCache.shared.invalidateAll()
-        WorkspacePDFSearchIndex.shared.invalidateAll()
         publishWorkspaceSearchContentChange()
     }
 

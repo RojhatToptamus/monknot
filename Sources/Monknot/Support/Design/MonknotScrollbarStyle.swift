@@ -348,7 +348,8 @@ final class MonknotChromeScrollerBehavior: NSResponder {
         ) { [weak self] _ in
             DispatchQueue.main.async { self?.apply() }
         }
-        // AppKit also sets the style as a scroll view joins a window, after this.
+        // AppKit sets the style as a scroll view joins a window, after this, and SwiftUI does in some
+        // updates of the content.
         styleObservation = scrollView.observe(\.scrollerStyle) { [weak self] scrollView, _ in
             guard !(scrollView is MonknotChromeScrollView), scrollView.scrollerStyle != .overlay else { return }
             MainActor.assumeIsolated { self?.apply() }

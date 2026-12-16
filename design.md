@@ -1146,6 +1146,14 @@ least the glyph column, so short numbers put the match on the file's text edge).
 its spinner in the glyph column and its text on the text edge. A hairline inside the inset separates
 the controls from the results.
 
+Text results show at once and each PDF's when its text is read, in the order the files have in the
+whole result. While PDFs are read the status line says so first ("Reading 3 PDFs · 42 matches", or the
+name of the last one), because a narrow sidebar cuts off the end; it never shows a percentage. Rows
+hold still while others arrive above them: the row under the pointer, or the first in view once the
+list is scrolled. The selection stays on its result, the status line keeps one height so the list below
+never moves, and another query's results start at the top. The results of the query before stay, dimmed,
+until the new ones have something to show.
+
 **The workspace switcher** is a list popover (§5.9), 340 wide, 4 below the header row and 6 outside it,
 so its folders sit on the monogram's column: a group header, then menu rows — each
 workspace with its path in 12 `ink3` and its ⌃⌘ number (Remove, a small button, replaces the number

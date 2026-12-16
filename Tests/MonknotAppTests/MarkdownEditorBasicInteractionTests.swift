@@ -1310,6 +1310,51 @@ final class MarkdownEditorBasicInteractionTests: FlowEditorTestCase {
         withExtendedLifetime(window) {}
     }
 
+    /// Matches are filled as they are drawn, not marked in the text, so this reads what is drawn.
+    func testEveryFindMatchIsFilledAndTheFillFollowsAnEdit() throws {
+        let source = "cat one, cat two, cat"
+        let box = EditorTextBox(source)
+        let coordinator = makeCoordinator(box)
+        let (window, scrollView, textView) = makeHostedTextView(coordinator: coordinator, text: source)
+        defer { dismantleHostedTextView(window, scrollView: scrollView, coordinator: coordinator) }
+        let layoutManager = try XCTUnwrap(textView.layoutManager)
+        let container = try XCTUnwrap(textView.textContainer)
+        func filledWords() throws -> [String] {
+            let image = try XCTUnwrap(textView.bitmapImageRepForCachingDisplay(in: textView.bounds))
+            textView.cacheDisplay(in: textView.bounds, to: image)
+            let scale = CGFloat(image.pixelsWide) / textView.bounds.width
+            func corner(of range: NSRange) -> NSColor? {
+                let glyphs = layoutManager.glyphRange(forCharacterRange: range, actualCharacterRange: nil)
+                let rect = layoutManager.boundingRect(forGlyphRange: glyphs, in: container)
+                    .offsetBy(dx: textView.textContainerOrigin.x, dy: textView.textContainerOrigin.y)
+                return image.colorAt(x: Int((rect.minX + 1) * scale), y: Int((rect.minY + 2) * scale))
+            }
+            let text = textView.string as NSString
+            let plain = corner(of: text.range(of: "two"))
+            var words: [String] = []
+            text.enumerateSubstrings(in: NSRange(location: 0, length: text.length), options: .byWords) { word, range, _, _ in
+                if let word, corner(of: range) != plain { words.append(word) }
+            }
+            return words
+        }
+        XCTAssertEqual(try filledWords(), [])
+
+        var search = DocumentSearchState()
+        search.present()
+        search.setQuery("cat")
+        _ = coordinator.applySearch(search, theme: .defaultDark, in: textView)
+        XCTAssertEqual(try filledWords(), ["cat", "cat", "cat"])
+
+        textView.insertText("a ", replacementRange: NSRange(location: 4, length: 0))
+        XCTAssertEqual(try filledWords(), ["cat", "cat", "cat"])
+
+        search.dismiss()
+        _ = coordinator.applySearch(search, theme: .defaultDark, in: textView)
+        textView.setSelectedRange(NSRange(location: 0, length: 0))
+        XCTAssertEqual(try filledWords(), [])
+        withExtendedLifetime(window) {}
+    }
+
     func testFindHighlightApplyAndClearPreserveAuthoritativeFlowSourceTint() async throws {
         let source = "The lanterns is ready."
         let box = EditorTextBox(source)

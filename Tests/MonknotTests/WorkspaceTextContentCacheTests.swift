@@ -67,29 +67,6 @@ final class WorkspaceTextContentCacheTests: XCTestCase {
         XCTAssertEqual(text, "updated")
     }
 
-    func testSearchLinesAreCachedAndInvalidatedWithTextCache() throws {
-        let root = try makeTemporaryDirectory()
-        defer { try? FileManager.default.removeItem(at: root) }
-
-        let file = root.appendingPathComponent("note.md")
-        try "Résumé\nSecond".write(to: file, atomically: true, encoding: .utf8)
-
-        let cache = WorkspaceTextContentCache()
-        let text = try WorkspaceTextFileGuard.readUTF8Text(from: file, cache: cache)
-        let firstLines = cache.searchLines(for: file, buildingFrom: text)
-
-        XCTAssertEqual(firstLines.map(\.number), [1, 2])
-        XCTAssertEqual(firstLines[0].text, "Résumé")
-
-        try "Changed".write(to: file, atomically: true, encoding: .utf8)
-        cache.invalidate(paths: [file.path])
-        let updatedText = try WorkspaceTextFileGuard.readUTF8Text(from: file, cache: cache)
-        let updatedLines = cache.searchLines(for: file, buildingFrom: updatedText)
-
-        XCTAssertEqual(updatedLines.count, 1)
-        XCTAssertEqual(updatedLines[0].text, "Changed")
-    }
-
     func testCacheEvictsLeastRecentlyUsedEntryWhenLimitIsExceeded() throws {
         let root = try makeTemporaryDirectory()
         defer { try? FileManager.default.removeItem(at: root) }

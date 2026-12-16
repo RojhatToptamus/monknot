@@ -3,8 +3,18 @@ import MonknotCore
 
 @MainActor
 final class WorkspaceSearchState: ObservableObject {
+    /// Absorbs fast typing. A search of files in memory takes a few milliseconds, so this is most of
+    /// the time between the last key and the results.
+    static let typingDelay = Duration.milliseconds(30)
+    /// The least time between two updates of the results while PDFs are read.
+    static let updateInterval = Duration.milliseconds(100)
+
     @Published var isPresented = false
     @Published private(set) var isSearching = false
+    /// `results` still are those of the search before this one.
+    @Published private(set) var showsPreviousResults = false
+    /// The PDFs this search waits for, whose text is being read.
+    @Published private(set) var unreadPDFNames: [String] = []
     @Published private(set) var results: [WorkspaceSearchResult] = [] {
         didSet {
             resultGroups = WorkspaceSearchResultGrouping.groups(from: results)
@@ -18,7 +28,11 @@ final class WorkspaceSearchState: ObservableObject {
     private(set) var resultLocationWidthTemplates: [String] = []
     /// The query that produced `results`, which can trail `query` while a new search runs.
     @Published private(set) var resultsQuery = ""
+    /// Grows when the results become those of another query, and not when more of the same arrive.
+    private(set) var resultsSerial = 0
     @Published private(set) var selectedResultIndex = 0
+    /// Grows when the user moves the selection, and not when results arrive around it.
+    @Published private(set) var selectionMoveSerial = 0
     @Published private(set) var errorMessage: String?
     @Published private(set) var skippedLargeFileCount = 0
     /// The results stop at a match limit; counts are shown as "500+".
@@ -62,9 +76,19 @@ final class WorkspaceSearchState: ObservableObject {
         }
     }
 
-    private let service = WorkspaceSearchService()
+    private let service: WorkspaceSearchService
+    private let pdfReader: WorkspacePDFTextReader
+    private var resultsOptions = MonknotSearchOptions()
     private var searchTask: Task<Void, Never>?
     private var searchGeneration = 0
+
+    init(
+        service: WorkspaceSearchService = WorkspaceSearchService(),
+        pdfReader: WorkspacePDFTextReader = WorkspacePDFTextReader()
+    ) {
+        self.service = service
+        self.pdfReader = pdfReader
+    }
 
     func present(
         options: MonknotSearchOptions = MonknotSearchOptions(),
@@ -104,17 +128,18 @@ final class WorkspaceSearchState: ObservableObject {
 
     func selectNextResult() {
         guard !results.isEmpty else { return }
-        selectedResultIndex = (selectedResultIndex + 1) % results.count
+        selectResult(at: (selectedResultIndex + 1) % results.count)
     }
 
     func selectPreviousResult() {
         guard !results.isEmpty else { return }
-        selectedResultIndex = (selectedResultIndex - 1 + results.count) % results.count
+        selectResult(at: (selectedResultIndex - 1 + results.count) % results.count)
     }
 
     func selectResult(at index: Int) {
         guard results.indices.contains(index) else { return }
         selectedResultIndex = index
+        selectionMoveSerial += 1
     }
 
     var selectedResult: WorkspaceSearchResult? {
@@ -164,86 +189,110 @@ final class WorkspaceSearchState: ObservableObject {
         searchGeneration += 1
         let generation = searchGeneration
         let query = query
-        let snapshot = documents
-        let optionsSnapshot = options
-        let dirtyTextSnapshot = dirtyTextByDocumentID
-        let dirtyPDFDataSnapshot = dirtyPDFDataByDocumentID
-
         searchTask?.cancel()
         errorMessage = nil
 
-        // A new search keeps the previous results, and the counts that describe them, until it
-        // replaces them.
         guard !query.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else {
-            clearResultDetails()
-            if isSearching {
-                isSearching = false
-            }
-            if !results.isEmpty {
-                results = []
-            }
-            if selectedResultIndex != 0 {
-                selectedResultIndex = 0
+            clearResults()
+            // Reading starts as the panel opens, so the first query finds most PDFs read.
+            searchTask = Task.detached(priority: .userInitiated) { [pdfReader] in
+                pdfReader.read(documents, unsavedDataByDocumentID: dirtyPDFDataByDocumentID)
             }
             return
         }
 
+        // A new search keeps the previous results, and the counts that describe them, until it
+        // has some of its own.
         isSearching = true
-        searchTask = Task { [service] in
+        showsPreviousResults = true
+        unreadPDFNames = []
+        searchTask = Task.detached(priority: .userInitiated) { [weak self, service, pdfReader] in
             do {
-                try await Task.sleep(nanoseconds: 220_000_000)
-                let worker = Task.detached(priority: .utility) {
-                    try service.search(
-                        query: query,
-                        options: optionsSnapshot,
-                        documents: snapshot,
-                        dirtyTextByDocumentID: dirtyTextSnapshot,
-                        dirtyPDFDataByDocumentID: dirtyPDFDataSnapshot
-                    )
-                }
-                let batch = try await withTaskCancellationHandler {
-                    try await worker.value
-                } onCancel: {
-                    worker.cancel()
-                }
-
-                guard !Task.isCancelled else { return }
-                await MainActor.run {
-                    guard generation == self.searchGeneration else { return }
-                    self.results = batch.results
-                    self.resultsQuery = query
-                    self.skippedLargeFileCount = batch.skippedLargeFileCount
-                    self.reachedMatchLimit = batch.reachedMatchLimit
-                    self.truncatedDocumentIDs = batch.truncatedDocumentIDs
-                    self.selectedResultIndex = 0
-                    self.isSearching = false
+                try await Task.sleep(for: Self.typingDelay)
+                pdfReader.read(documents, unsavedDataByDocumentID: dirtyPDFDataByDocumentID)
+                let updates = service.updates(
+                    query: query,
+                    options: options,
+                    documents: documents,
+                    dirtyTextByDocumentID: dirtyTextByDocumentID,
+                    dirtyPDFDataByDocumentID: dirtyPDFDataByDocumentID,
+                    pdfReader: pdfReader
+                )
+                for try await update in updates {
+                    await self?.show(update, query: query, options: options, generation: generation)
+                    if !update.isComplete {
+                        try await Task.sleep(for: Self.updateInterval)
+                    }
                 }
             } catch is CancellationError {
             } catch {
-                await MainActor.run {
-                    guard generation == self.searchGeneration else { return }
-                    self.results = []
-                    self.clearResultDetails()
-                    self.errorMessage = error.localizedDescription
-                    self.isSearching = false
-                }
+                await self?.fail(error, generation: generation)
             }
         }
     }
 
-    private func clearResultDetails() {
+    private func show(
+        _ update: WorkspaceSearchUpdate,
+        query: String,
+        options: MonknotSearchOptions,
+        generation: Int
+    ) {
+        guard generation == searchGeneration else { return }
+        unreadPDFNames = update.unreadPDFNames
+        if update.isComplete {
+            isSearching = false
+        }
+        guard update.isComplete || !update.batch.results.isEmpty else { return }
+
+        // The selection stays on its result while other results arrive around it.
+        let continuesResults = query == resultsQuery && options == resultsOptions
+        let selectedID = continuesResults ? selectedResult?.id : nil
+        if !continuesResults {
+            resultsSerial += 1
+        }
+        if results != update.batch.results {
+            results = update.batch.results
+        }
+        resultsQuery = query
+        resultsOptions = options
+        skippedLargeFileCount = update.batch.skippedLargeFileCount
+        reachedMatchLimit = update.batch.reachedMatchLimit
+        truncatedDocumentIDs = update.batch.truncatedDocumentIDs
+        selectedResultIndex = selectedID.flatMap { id in results.firstIndex { $0.id == id } } ?? 0
+        showsPreviousResults = false
+    }
+
+    private func fail(_ error: Error, generation: Int) {
+        guard generation == searchGeneration else { return }
+        clearResults()
+        errorMessage = error.localizedDescription
+    }
+
+    private func clearResults() {
+        isSearching = false
+        showsPreviousResults = false
+        unreadPDFNames = []
+        if !results.isEmpty {
+            results = []
+        }
         skippedLargeFileCount = 0
         reachedMatchLimit = false
         truncatedDocumentIDs = []
+        selectedResultIndex = 0
     }
 
     private func cancelSearch() {
         searchTask?.cancel()
         searchTask = nil
         isSearching = false
+        showsPreviousResults = false
+        unreadPDFNames = []
+        // After the cancellation, so the search cannot start the reader again.
+        pdfReader.stop()
     }
 
     deinit {
         searchTask?.cancel()
+        pdfReader.stop()
     }
 }
