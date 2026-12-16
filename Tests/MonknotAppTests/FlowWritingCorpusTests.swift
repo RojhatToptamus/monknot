@@ -131,11 +131,11 @@ final class FlowWritingCorpusTests: XCTestCase {
         let generated = FlowWritingCorpus.repairCases.first { $0.id == "repair-ai-001" }
         XCTAssertEqual(
             generated?.input,
-            "My ankle did nt improve overnight after the new exercises the swelling look worse and the clinic have not replyed yet."
+            "The boiler did nt restart overnight after the new settings the pressure look worse and the supplier have not replyed yet."
         )
         XCTAssertEqual(
             generated?.conservativeCandidateFixture,
-            "My ankle did not improve overnight after the new exercises; the swelling looks worse, and the clinic has not replied yet."
+            "The boiler did not restart overnight after the new settings; the pressure looks worse, and the supplier has not replied yet."
         )
     }
 

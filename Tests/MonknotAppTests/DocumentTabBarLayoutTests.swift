@@ -112,7 +112,7 @@ final class DocumentTabBarLayoutTests: XCTestCase {
     func testLongTabTitlesUseAStableCappedWidth() {
         let metrics = DocumentTabMetrics(theme: .defaultDark, zoomScale: 1)
         let shortWidth = width(of: "README.md", metrics: metrics)
-        let longWidth = width(of: String(repeating: "Remote_Objects_", count: 40) + ".pdf", metrics: metrics)
+        let longWidth = width(of: String(repeating: "Quarterly_Plan_", count: 40) + ".pdf", metrics: metrics)
 
         XCTAssertGreaterThan(longWidth, shortWidth)
         XCTAssertLessThanOrEqual(longWidth, metrics.maximumWidth)
@@ -121,7 +121,7 @@ final class DocumentTabBarLayoutTests: XCTestCase {
     func testDocumentTabsSizeToTheirMeasuredTitles() {
         let metrics = DocumentTabMetrics(theme: .defaultDark, zoomScale: 1)
         let short = width(of: "a.json", metrics: metrics)
-        let long = width(of: "02-sockets-claude.md", metrics: metrics)
+        let long = width(of: "02-garden-plan-may.md", metrics: metrics)
 
         XCTAssertGreaterThan(long, short + 40)
         XCTAssertLessThanOrEqual(long, MonknotMetrics.tabMaxWidthBase)
@@ -140,11 +140,11 @@ final class DocumentTabBarLayoutTests: XCTestCase {
 
     func testOverlongLabelsAreMiddleElidedKeepingTheExtension() {
         let metrics = DocumentTabMetrics(theme: .defaultDark, zoomScale: 1)
-        let name = String(repeating: "improving-onboarding-", count: 6) + "conversion-rate.md"
+        let name = String(repeating: "planting-vegetables-", count: 6) + "month-by-month.md"
 
         let fitted = metrics.fittedLabel(name, isPinned: false, isMissing: false)
 
-        XCTAssertTrue(fitted.hasPrefix("improving-onb"), fitted)
+        XCTAssertTrue(fitted.hasPrefix("planting-veg"), fitted)
         XCTAssertTrue(fitted.hasSuffix(".md"))
         XCTAssertEqual(fitted.filter { $0 == "\u{2026}" }.count, 1)
         XCTAssertLessThanOrEqual(

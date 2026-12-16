@@ -266,14 +266,11 @@ private struct MarkdownLinkRowLabel: View {
                     opacity: isHighlighted ? 1 : theme.glyphInkOpacity
                 ))
             VStack(alignment: .leading, spacing: scaled(2)) {
-                Text(title)
-                    .font(MonknotTypography.rowTitle(theme: theme, zoomScale: zoomScale))
+                MonknotRowName(name: title, theme: theme, zoomScale: zoomScale)
                     .monknotStateStyle(theme.sidebarColor(
                         theme.foregroundColor,
                         opacity: isHighlighted ? 1 : theme.labelInkOpacity
                     ))
-                    .lineLimit(1)
-                    .truncationMode(.middle)
                 Text(detail)
                     .font(MonknotTypography.rowDetail(theme: theme, zoomScale: zoomScale))
                     .foregroundStyle(theme.tertiaryForegroundColor)

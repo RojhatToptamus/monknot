@@ -15,7 +15,7 @@ final class PDFPageAppearanceViewTests: PDFNavigatorTestCase {
     /// The lens filters what the screen shows behind it, so the pages keep the screen's resolution.
     /// A filter on PDFKit's own views would render the pages at the 1× their layers draw at first.
     func testTheLensShowsThePagesAndTheCanvasKeepsTheThemesColour() throws {
-        let (window, pdfView) = makeWindow(showing: try makeLectureDocument())
+        let (window, pdfView) = makeWindow(showing: try makeReportDocument())
         defer { window.orderOut(nil) }
         let coordinator = PDFKitPreviewRepresentable.Coordinator()
 
@@ -71,7 +71,7 @@ final class PDFPageAppearanceViewTests: PDFNavigatorTestCase {
                 let pdfView = AnnotatingPDFView(frame: NSRect(origin: .zero, size: size))
                 window.contentView = pdfView
                 pdfView.document = try makeTextPDFDocument(linesByPage: [[
-                    "Chapter 4: Sorting and searching",
+                    "Chapter 4: Rainfall by the month",
                     "Table of contents 0123456789",
                     "The quick brown fox jumps over",
                 ]])
@@ -133,7 +133,7 @@ final class PDFPageAppearanceViewTests: PDFNavigatorTestCase {
             apply(appearance)
             pdfView.displayMode = .singlePageContinuous
             pdfView.autoScales = false
-            pdfView.document = try makeLectureDocument()
+            pdfView.document = try makeReportDocument()
             let window = KeyTestWindow(
                 contentRect: NSRect(x: 120, y: 120, width: 420, height: 320),
                 styleMask: [.titled, .resizable],
@@ -209,8 +209,8 @@ final class PDFPageAppearanceViewTests: PDFNavigatorTestCase {
             .appendingPathComponent("MonknotPDFPageAppearanceSplit-\(UUID().uuidString)", isDirectory: true)
         try FileManager.default.createDirectory(at: root, withIntermediateDirectories: true)
         defer { try? FileManager.default.removeItem(at: root) }
-        let url = root.appendingPathComponent("Lecture.pdf")
-        XCTAssertTrue(try makeLectureDocument().write(to: url))
+        let url = root.appendingPathComponent("Report.pdf")
+        XCTAssertTrue(try makeReportDocument().write(to: url))
         let defaultsName = "PDFPageAppearanceViewTests.\(UUID().uuidString)"
         let defaults = try XCTUnwrap(UserDefaults(suiteName: defaultsName))
         defer { defaults.removePersistentDomain(forName: defaultsName) }
@@ -356,7 +356,7 @@ final class PDFPageAppearanceViewTests: PDFNavigatorTestCase {
     /// The viewer keeps its PDF view when the file changes on disk or another PDF takes its tab;
     /// PDFKit then shows the new document in a new document view, in the same scroll view.
     func testAnotherDocumentInTheSameViewKeepsTheAppearance() throws {
-        let (window, pdfView) = makeWindow(showing: try makeLectureDocument())
+        let (window, pdfView) = makeWindow(showing: try makeReportDocument())
         defer { window.orderOut(nil) }
         PDFKitPreviewRepresentable.Coordinator()
             .applyAppearance(theme: .defaultDark, pageAppearance: .dark, workspaceZoomScale: 1, in: pdfView)
@@ -397,7 +397,7 @@ final class PDFPageAppearanceViewTests: PDFNavigatorTestCase {
     }
 
     func testATextBoxBeingEditedLooksLikeThePageAroundIt() throws {
-        let (window, pdfView) = makeWindow(showing: try makeLectureDocument())
+        let (window, pdfView) = makeWindow(showing: try makeReportDocument())
         defer {
             pdfView.cancelFreeTextEditingBeforeDocumentReplacement()
             window.orderOut(nil)
@@ -421,8 +421,8 @@ final class PDFPageAppearanceViewTests: PDFNavigatorTestCase {
             .appendingPathComponent("MonknotPDFPageAppearance-\(UUID().uuidString)", isDirectory: true)
         try FileManager.default.createDirectory(at: root, withIntermediateDirectories: true)
         defer { try? FileManager.default.removeItem(at: root) }
-        let pdfURL = root.appendingPathComponent("Lecture.pdf")
-        XCTAssertTrue(try makeLectureDocument().write(to: pdfURL))
+        let pdfURL = root.appendingPathComponent("Report.pdf")
+        XCTAssertTrue(try makeReportDocument().write(to: pdfURL))
         let imageURL = root.appendingPathComponent("Photo.png")
         try makePhotoPNG().write(to: imageURL)
         let defaultsName = "PDFPageAppearanceViewTests.\(UUID().uuidString)"
@@ -464,8 +464,8 @@ final class PDFPageAppearanceViewTests: PDFNavigatorTestCase {
             .appendingPathComponent("MonknotPDFPageAppearanceBar-\(UUID().uuidString)", isDirectory: true)
         try FileManager.default.createDirectory(at: root, withIntermediateDirectories: true)
         defer { try? FileManager.default.removeItem(at: root) }
-        let url = root.appendingPathComponent("Lecture.pdf")
-        XCTAssertTrue(try makeLectureDocument().write(to: url))
+        let url = root.appendingPathComponent("Report.pdf")
+        XCTAssertTrue(try makeReportDocument().write(to: url))
         let defaultsName = "PDFPageAppearanceViewTests.\(UUID().uuidString)"
         let defaults = try XCTUnwrap(UserDefaults(suiteName: defaultsName))
         defer { defaults.removePersistentDomain(forName: defaultsName) }
@@ -507,7 +507,7 @@ final class PDFPageAppearanceViewTests: PDFNavigatorTestCase {
     }
 
     func testSavingWhileDarkKeepsThePagesAndTheirMarkupAsTheFileHasThem() throws {
-        let document = try makeLectureDocument()
+        let document = try makeReportDocument()
         let page = try XCTUnwrap(document.page(at: 0))
         let highlight = PDFAnnotation(bounds: CGRect(x: 44, y: 266, width: 330, height: 24), forType: .highlight, withProperties: nil)
         highlight.color = NSColor(srgbRed: 1, green: 0.9, blue: 0.2, alpha: 1)
@@ -532,7 +532,7 @@ final class PDFPageAppearanceViewTests: PDFNavigatorTestCase {
         XCTAssertEqual(color.blueComponent, 0.2, accuracy: 0.01)
     }
 
-    /// With `MONKNOT_PDF_PAGE_APPEARANCE_SNAPSHOT_DIR` set, captures a lecture with a chart, a photo
+    /// With `MONKNOT_PDF_PAGE_APPEARANCE_SNAPSHOT_DIR` set, captures a report with a chart, a photo
     /// and markup in each appearance, in Harbor light and dark, and Dark at zoom 0.8 and 2, with the
     /// navigator open, with a text box being edited and with the bar's menu previewing a row, as the
     /// window server composites them (the filters are not in a view's own drawing).
@@ -546,8 +546,8 @@ final class PDFPageAppearanceViewTests: PDFNavigatorTestCase {
             .appendingPathComponent("MonknotPDFPageAppearanceShots-\(UUID().uuidString)", isDirectory: true)
         try FileManager.default.createDirectory(at: root, withIntermediateDirectories: true)
         defer { try? FileManager.default.removeItem(at: root) }
-        let url = root.appendingPathComponent("Lecture.pdf")
-        let document = try makeLectureDocument()
+        let url = root.appendingPathComponent("Report.pdf")
+        let document = try makeReportDocument()
         try addMarkup(to: try XCTUnwrap(document.page(at: 0)))
         XCTAssertTrue(document.write(to: url))
 
@@ -636,13 +636,13 @@ final class PDFPageAppearanceViewTests: PDFNavigatorTestCase {
 
     // MARK: - Fixtures
 
-    /// Where the lecture's paper and its ink square are, in page points.
+    /// Where the report's paper and its ink square are, in page points.
     private static let paperPoint = CGPoint(x: 300, y: 120)
     private static let inkPoint = CGPoint(x: 60, y: 50)
 
-    /// Two slides like a lecture's: white paper, a black title, grey bullets, a black square of
+    /// Two pages of a report: white paper, a black title, grey bullets, a black square of
     /// ink, coloured bars and a photo.
-    private func makeLectureDocument() throws -> PDFDocument {
+    private func makeReportDocument() throws -> PDFDocument {
         let data = NSMutableData()
         var mediaBox = CGRect(x: 0, y: 0, width: 720, height: 405)
         guard let consumer = CGDataConsumer(data: data as CFMutableData),
@@ -657,11 +657,11 @@ final class PDFPageAppearanceViewTests: PDFNavigatorTestCase {
             context.fill(mediaBox)
             NSGraphicsContext.saveGraphicsState()
             NSGraphicsContext.current = NSGraphicsContext(cgContext: context, flipped: false)
-            ("Lecture \(number): Sorting" as NSString).draw(
+            ("Report \(number): Rainfall" as NSString).draw(
                 at: CGPoint(x: 40, y: 330),
                 withAttributes: [.font: NSFont.boldSystemFont(ofSize: 30), .foregroundColor: NSColor.black]
             )
-            let bullets = ["Merge sort splits the list in half", "Each half is sorted, then merged", "O(n log n) comparisons"]
+            let bullets = ["Rain fell on 142 days of the year", "May was the driest month", "The river stayed below its banks"]
             for (line, text) in bullets.enumerated() {
                 ("•  \(text)" as NSString).draw(
                     at: CGPoint(x: 48, y: 268 - CGFloat(line) * 32),

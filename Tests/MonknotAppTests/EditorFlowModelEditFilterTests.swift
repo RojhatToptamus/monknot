@@ -18,35 +18,35 @@ final class EditorFlowModelEditFilterTests: XCTestCase {
     }
 
     func testTheModelPicksAmongAppleSuggestionsByContext() throws {
-        let sentence = "When asing a new question, start a new thread."
+        let sentence = "When asing a new guest, start a new table."
         let offered = try offered(
             sentence,
-            "When asking a new question, start a new thread.",
+            "When asking a new guest, start a new table.",
             flags: [flag(sentence, "asing", ["using", "asking", "sing"])]
         )
-        XCTAssertEqual(apply(offered, to: sentence), "When asking a new question, start a new thread.")
+        XCTAssertEqual(apply(offered, to: sentence), "When asking a new guest, start a new table.")
     }
 
     func testAFlaggedWordIsNotReplacedWithAnUnrelatedWord() throws {
-        let sentence = "Mithril promises run synchronously."
+        let sentence = "Larkspur timers run synchronously."
         let offered = try offered(
             sentence,
-            "Mirror promises run synchronously.",
-            flags: [flag(sentence, "Mithril", [])]
+            "Larks timers run synchronously.",
+            flags: [flag(sentence, "Larkspur", [])]
         )
         XCTAssertEqual(offered, [], "A name the checker does not know is not renamed")
     }
 
     func testNamesAreNotRenamed() throws {
-        let sentence = "In Shiftr, the output path is flattend."
+        let sentence = "In Foldr, the export path is flattend."
         let offered = try offered(
             sentence,
-            "In Shift, the output path is flattened.",
-            flags: [flag(sentence, "Shiftr", []), flag(sentence, "flattend", ["flattened"])]
+            "In Folder, the export path is flattened.",
+            flags: [flag(sentence, "Foldr", []), flag(sentence, "flattend", ["flattened"])]
         )
-        XCTAssertEqual(apply(offered, to: sentence), "In Shiftr, the output path is flattened.")
+        XCTAssertEqual(apply(offered, to: sentence), "In Foldr, the export path is flattened.")
         XCTAssertEqual(
-            try self.offered("Their music mirrors Jazzy and Blues.", "Their music mirrors jazz and Blues.", flags: []),
+            try self.offered("Their menu mixes Tapas and Soups.", "Their menu mixes tapas and Soups.", flags: []),
             [],
             "A capitalized word past the start of the sentence keeps its spelling"
         )
@@ -59,14 +59,14 @@ final class EditorFlowModelEditFilterTests: XCTestCase {
     }
 
     func testAFlaggedWordTakesAppleSuggestionRatherThanAnotherWord() throws {
-        let sentence = "Britain would lose her sovereignty, as owudl the others."
+        let sentence = "The north gate would close, as owudl the others."
         XCTAssertEqual(
-            try offered(sentence, "Britain would lose her sovereignty, as owl the others.", flags: [flag(sentence, "owudl", ["would"])]),
+            try offered(sentence, "The north gate would close, as owl the others.", flags: [flag(sentence, "owudl", ["would"])]),
             []
         )
         XCTAssertEqual(
-            apply(try offered(sentence, "Britain would lose her sovereignty, as would the others.", flags: [flag(sentence, "owudl", ["would"])]), to: sentence),
-            "Britain would lose her sovereignty, as would the others."
+            apply(try offered(sentence, "The north gate would close, as would the others.", flags: [flag(sentence, "owudl", ["would"])]), to: sentence),
+            "The north gate would close, as would the others."
         )
     }
 
@@ -74,7 +74,7 @@ final class EditorFlowModelEditFilterTests: XCTestCase {
         for (sentence, corrected) in [
             ("We was late because of the traffic.", "We were late because of the traffic."),
             ("He go to school every day.", "He goes to school every day."),
-            ("The plugin committers approves your plugins.", "The plugin committers approve your plugins."),
+            ("The gallery owners approves your drawings.", "The gallery owners approve your drawings."),
             ("Its a beautiful day.", "It's a beautiful day."),
             ("It is bigger then the last one.", "It is bigger than the last one."),
             ("She ate a apple.", "She ate an apple."),
@@ -85,35 +85,35 @@ final class EditorFlowModelEditFilterTests: XCTestCase {
     }
 
     func testStyleChangesAreLeftOutAndTheRestIsOffered() throws {
-        let sentence = "For some apps its desirable to have a rich, customised UI, and we agree."
+        let sentence = "For some rooms its pleasant to have a warm, coloured wall, and we agree."
         let offered = try offered(
             sentence,
-            "For some apps, it's desirable to have a rich, customized UI and we agree.",
+            "For some rooms, it's pleasant to have a warm, colored wall and we agree.",
             flags: []
         )
         XCTAssertEqual(
             apply(offered, to: sentence),
-            "For some apps it's desirable to have a rich, customised UI, and we agree.",
+            "For some rooms it's pleasant to have a warm, coloured wall, and we agree.",
             "The commas and the American spelling are left out; the apostrophe is kept"
         )
     }
 
     func testCapitalsChangeOnlyAtTheStartOfASentence() throws {
         XCTAssertEqual(
-            try offered("you can use the helm upgrade command.", "You can use the Helm upgrade command.", flags: [])
+            try offered("you can use the lantern reset command.", "You can use the Lantern reset command.", flags: [])
                 .map(\.replacementText),
             ["You"]
         )
         XCTAssertEqual(try offered("Then i left.", "Then I left.", flags: []).map(\.replacementText), ["I"])
         XCTAssertEqual(
-            try offered("People are not taking to the Rail system.", "People are not taking to the rail system.", flags: []),
+            try offered("Visitors are not taking to the Tram line.", "Visitors are not taking to the tram line.", flags: []),
             []
         )
     }
 
     func testAddedWordsAreLeftOutAndRepeatedWordsRemoved() throws {
         XCTAssertEqual(
-            try offered("Request target that responds by sending its string.", "Request the target that responds by sending its string.", flags: []),
+            try offered("Choose lamp that answers by changing its colour.", "Choose the lamp that answers by changing its colour.", flags: []),
             [],
             "An article the writer left out is theirs to leave out"
         )
@@ -164,23 +164,23 @@ final class EditorFlowModelEditFilterTests: XCTestCase {
     }
 
     func testARewrittenPhraseIsNotOfferedAtAll() throws {
-        let sentence = "Util service that wraps cesium camera, exposes the scene's camera."
+        let sentence = "Helpr box that holds sunroom lamp, shows the room's lamp."
         let edits = try XCTUnwrap(EditorFlowAIRepairValidator.edits(
             originalSentence: sentence,
-            candidateSentence: "Utilizes a service that wraps the Cesium camera, exposing the scene's camera."
+            candidateSentence: "Helps a box that holds the Sunroom lamp, showing the room's lamp."
         ))
-        XCTAssertNil(EditorFlowModelEditFilter.acceptedEdits(edits, in: sentence, flags: [flag(sentence, "Util", [])]))
+        XCTAssertNil(EditorFlowModelEditFilter.acceptedEdits(edits, in: sentence, flags: [flag(sentence, "Helpr", [])]))
 
-        let restated = "GetAndroidNotification use for define Android notification."
+        let restated = "GetHarborForecast use for define Harbor forecast."
         let restatedEdits = try XCTUnwrap(EditorFlowAIRepairValidator.edits(
             originalSentence: restated,
-            candidateSentence: "GetAndroidNotification is used to define an Android notification."
+            candidateSentence: "GetHarborForecast is used to define a Harbor forecast."
         ))
         XCTAssertNil(EditorFlowModelEditFilter.acceptedEdits(restatedEdits, in: restated, flags: []))
     }
 
     func testAWordSwappedForAnotherWordIsLeftOut() throws {
-        XCTAssertEqual(try offered("We currently break spec, ok?", "We currently break spec, okay?", flags: []), [])
+        XCTAssertEqual(try offered("We currently skip lunch, ok?", "We currently skip lunch, okay?", flags: []), [])
         XCTAssertEqual(try offered("I agree with that concept.", "I agree with that idea.", flags: []), [])
         XCTAssertEqual(try offered("I agree with that concept.", "I agree with the concept.", flags: []), [])
     }

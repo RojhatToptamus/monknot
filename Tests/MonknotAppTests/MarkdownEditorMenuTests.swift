@@ -160,17 +160,17 @@ final class MarkdownEditorMenuTests: WorkspaceStoreTestCase {
     // MARK: - Link card
 
     func testTheLinkCardOpensEditsAndRemovesTheLink() async throws {
-        let source = "See [Monki](https://monki.work) now.\n"
+        let source = "See [Example](https://example.org) now.\n"
         let fixture = try await makeFixture(markdown: source)
-        let inside = (source as NSString).range(of: "Monki").location + 2
+        let inside = (source as NSString).range(of: "Example").location + 2
         try await fixture.setSelection(inside)
         let card = await waitUntil { await fixture.isVisible(".mk-link-card.mk-visible") }
         XCTAssertTrue(card, "The caret in a link shows its card")
         let address = try await fixture.evaluate("document.querySelector('.mk-link-card .mk-link-url').textContent") as? String
-        XCTAssertEqual(address, "https://monki.work")
+        XCTAssertEqual(address, "https://example.org")
 
         _ = try await fixture.evaluate("document.querySelector('.mk-link-card button[aria-label=\"Open link\"]').click(); true")
-        let opened = await waitUntil { fixture.harness.linkRequests.last?.destination == "https://monki.work" }
+        let opened = await waitUntil { fixture.harness.linkRequests.last?.destination == "https://example.org" }
         XCTAssertTrue(opened, "Open asks the app to open the address")
 
         // Edit, from the pointer: the editor grows in with the address in its field.
@@ -182,10 +182,10 @@ final class MarkdownEditorMenuTests: WorkspaceStoreTestCase {
         let grown = try await fixture.evaluate("document.querySelector('.mk-link-editor').classList.contains('mk-animate')") as? Bool
         XCTAssertEqual(grown, true, "A link editor the pointer opens grows in")
         let value = try await fixture.evaluate("document.querySelector('.mk-link-editor .mk-field').value") as? String
-        XCTAssertEqual(value, "https://monki.work")
+        XCTAssertEqual(value, "https://example.org")
         _ = try await fixture.evaluate("document.querySelector('.mk-link-editor .mk-field').value = 'https://example.com'; true")
         fixture.press(.return)
-        let edited = await waitUntil { fixture.store.documentText == "See [Monki](https://example.com) now.\n" }
+        let edited = await waitUntil { fixture.store.documentText == "See [Example](https://example.com) now.\n" }
         XCTAssertTrue(edited, "↩ applies the address: \(fixture.store.documentText.debugDescription)")
 
         // ⌘K opens the same editor at once.
@@ -202,7 +202,7 @@ final class MarkdownEditorMenuTests: WorkspaceStoreTestCase {
         try await fixture.setSelection(inside)
         _ = await waitUntil { await fixture.isVisible(".mk-link-card.mk-visible") }
         _ = try await fixture.evaluate("document.querySelector('.mk-link-card button[aria-label=\"Remove link\"]').click(); true")
-        let removed = await waitUntil { fixture.store.documentText == "See Monki now.\n" }
+        let removed = await waitUntil { fixture.store.documentText == "See Example now.\n" }
         XCTAssertTrue(removed, fixture.store.documentText)
     }
 

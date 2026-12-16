@@ -383,7 +383,7 @@ final class ChromeAlignmentModel: ObservableObject {
     @Published var documentLeadingEdge: CGFloat = 0
 }
 
-/// Starts the tab strip on the document card's leading edge, as in Linear: the first tab's chip sits
+/// Starts the tab strip on the document card's leading edge: the first tab's chip sits
 /// on the card's edge while the sidebar is open, and right after the navigation buttons when it is
 /// closed. Padding rather than a spacer, so the titlebar's own spacing is not added twice.
 private struct TitlebarCardAlignment: ViewModifier {

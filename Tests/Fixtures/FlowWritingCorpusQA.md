@@ -314,13 +314,13 @@ After the first rehearsal, the release managers checked every backup, the suppor
 - Input:
 
 ~~~text
-My ankle did nt improve overnight after the new exercises the swelling look worse and the clinic have not replyed yet.
+The boiler did nt restart overnight after the new settings the pressure look worse and the supplier have not replyed yet.
 ~~~
 
 - Human reference (not a required exact AI wording):
 
 ~~~text
-My ankle did not improve overnight after the new exercises; the swelling looks worse, and the clinic has not replied yet.
+The boiler did not restart overnight after the new settings; the pressure looks worse, and the supplier has not replied yet.
 ~~~
 
 - Runtime record: NSSpellChecker issues ___; owner ___; visible proposal ___; direct/review-only ___; terminal reason ___; latency ___ ms; final text ___; undo ___; result ___

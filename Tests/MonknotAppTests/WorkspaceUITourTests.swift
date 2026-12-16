@@ -1120,7 +1120,7 @@ final class WorkspaceUITourTests: WorkspaceStoreTestCase {
     private static let brief = """
     # Product brief
 
-    Monknot keeps **notes** as plain *Markdown* files with `inline code`, [links](https://monki.work)
+    Monknot keeps **notes** as plain *Markdown* files with `inline code`, [links](https://example.com)
     and a [[Roadmap]] link.
 
     ## Goals

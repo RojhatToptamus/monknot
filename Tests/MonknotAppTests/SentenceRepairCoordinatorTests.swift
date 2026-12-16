@@ -1420,11 +1420,11 @@ final class SentenceRepairCoordinatorTests: FlowEditorTestCase {
     }
 
     func testGeneratedMultiErrorAIRepairPresentsInlineReviewAndTabApplies() async throws {
-        let incomplete = "My ankle did nt improve overnight after the new exercises the swelling look worse and the clinic have not replyed yet"
+        let incomplete = "The boiler did nt restart overnight after the new settings the pressure look worse and the supplier have not replyed yet"
         let original = incomplete + "."
-        let candidate = "My ankle did not improve overnight after the new exercises; the swelling looks worse, and the clinic has not replied yet."
+        let candidate = "The boiler did not restart overnight after the new settings; the pressure looks worse, and the supplier has not replied yet."
         // The writer's punctuation stays theirs: the review fixes the words.
-        let fixed = "My ankle did not improve overnight after the new exercises the swelling looks worse and the clinic has not replied yet."
+        let fixed = "The boiler did not restart overnight after the new settings the pressure looks worse and the supplier has not replied yet."
         let box = EditorTextBox(incomplete)
         let sentenceRepair = FlowSentenceRepairService(
             isAvailable: { _ in true },
@@ -1452,7 +1452,7 @@ final class SentenceRepairCoordinatorTests: FlowEditorTestCase {
                             ],
                             [
                                 NSGrammarRange: NSValue(range: source.range(
-                                    of: "swelling look worse and the clinic have"
+                                    of: "pressure look worse and the supplier have"
                                 )),
                                 NSGrammarCorrections: [],
                             ],

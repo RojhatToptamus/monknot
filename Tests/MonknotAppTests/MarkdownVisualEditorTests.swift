@@ -306,12 +306,12 @@ final class MarkdownVisualEditorTests: WorkspaceStoreTestCase {
         _ = try await fixture.evaluate("""
         (() => {
           const field = document.querySelector('.mk-field');
-          field.value = 'https://monki.work/docs';
+          field.value = 'https://example.com/docs';
           field.form.requestSubmit();
           return true;
         })()
         """)
-        let linked = await waitUntil { fixture.store.documentText == "Read the [docs](https://monki.work/docs) today\n" }
+        let linked = await waitUntil { fixture.store.documentText == "Read the [docs](https://example.com/docs) today\n" }
         XCTAssertTrue(linked, fixture.store.documentText)
         let focusBack = try await fixture.evaluate("document.activeElement === document.getElementById('content')") as? Bool
         XCTAssertEqual(focusBack, true, "Applying the link returns focus to the text")
@@ -323,7 +323,7 @@ final class MarkdownVisualEditorTests: WorkspaceStoreTestCase {
         _ = try await fixture.evaluate("""
         (() => {
           const data = new DataTransfer();
-          data.setData('text/html', '<h2>Plan</h2><p>Ship <b>this</b> and <a href="https://monki.work">that</a>.</p><ul><li>One</li><li>Two</li></ul>');
+          data.setData('text/html', '<h2>Plan</h2><p>Ship <b>this</b> and <a href="https://example.com">that</a>.</p><ul><li>One</li><li>Two</li></ul>');
           data.setData('text/plain', 'Plan Ship this and that. One Two');
           document.getElementById('content').dispatchEvent(new ClipboardEvent('paste', { clipboardData: data, bubbles: true, cancelable: true }));
           return true;
@@ -333,7 +333,7 @@ final class MarkdownVisualEditorTests: WorkspaceStoreTestCase {
         XCTAssertTrue(pasted, fixture.store.documentText)
         XCTAssertEqual(
             fixture.store.documentText,
-            "Start## Plan\n\nShip **this** and [that](https://monki.work).\n\n- One\n- Two\n"
+            "Start## Plan\n\nShip **this** and [that](https://example.com).\n\n- One\n- Two\n"
         )
         XCTAssertEqual(fixture.webView.undoManager?.undoActionName, "Paste")
     }
@@ -1807,7 +1807,7 @@ final class MarkdownVisualEditorTests: WorkspaceStoreTestCase {
 
         [TOC]
 
-        A paragraph with **bold**, a [link](https://monki.work) and `code`.
+        A paragraph with **bold**, a [link](https://example.com) and `code`.
 
         > [!WARNING]
         > Back up before migrating.
@@ -1956,7 +1956,7 @@ final class MarkdownVisualEditorTests: WorkspaceStoreTestCase {
 
         [TOC]
 
-        Monknot keeps **notes** as plain *Markdown* files, with `inline code`, [links](https://monki.work) and
+        Monknot keeps **notes** as plain *Markdown* files, with `inline code`, [links](https://example.com) and
         a [[Wiki Page|wiki link]].
 
         ## Tasks

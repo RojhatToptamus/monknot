@@ -801,11 +801,8 @@ private struct WorkspaceSearchFileRow: View {
     }
 
     private var name: some View {
-        Text(fileName)
-            .font(MonknotTypography.rowTitle(theme: theme, zoomScale: zoomScale))
+        MonknotRowName(name: fileName, theme: theme, zoomScale: zoomScale)
             .foregroundStyle(theme.foregroundColor)
-            .lineLimit(1)
-            .truncationMode(.middle)
     }
 
     var body: some View {

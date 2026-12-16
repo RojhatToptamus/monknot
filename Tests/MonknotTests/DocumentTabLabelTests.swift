@@ -7,8 +7,8 @@ final class DocumentTabLabelTests: XCTestCase {
         // Characters as the unit; design.md's own example keeps 13 head and 4 end characters. The end
         // before the extension survives, so `Untitled 4` and `Untitled 5` stay distinct.
         XCTAssertEqual(
-            DocumentTabLabel.middleElided("improving-onboarding-conversion-rate.md", toFit: 21) { CGFloat($0.count) },
-            "improving-onb\u{2026}rate.md"
+            DocumentTabLabel.middleElided("planting-vegetables-month-by-month.md", toFit: 21) { CGFloat($0.count) },
+            "planting-vege\u{2026}onth.md"
         )
         XCTAssertEqual(
             DocumentTabLabel.middleElided("Untitled draft number 4.md", toFit: 14) { CGFloat($0.count) },

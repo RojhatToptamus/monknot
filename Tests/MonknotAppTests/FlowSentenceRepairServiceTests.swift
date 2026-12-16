@@ -420,8 +420,8 @@ final class FlowSentenceRepairServiceTests: XCTestCase {
     }
 
     func testGeneratedLongMultiErrorSentenceCanReachTypedSuccess() async throws {
-        let original = "My ankle did nt improve overnight after the new exercises the swelling look worse and the clinic have not replyed yet."
-        let corrected = "My ankle did not improve overnight after the new exercises; the swelling looks worse, and the clinic has not replied yet."
+        let original = "The boiler did nt restart overnight after the new settings the pressure look worse and the supplier have not replyed yet."
+        let corrected = "The boiler did not restart overnight after the new settings; the pressure looks worse, and the supplier has not replied yet."
         let request = try XCTUnwrap(FlowSentenceRepairRequest(
             sentence: original,
             locale: Locale(identifier: "en_US")

@@ -71,10 +71,9 @@ Polish here is not taste. It is a set of properties anyone can check:
 
 1. **Read** the sections for what you are touching, and find the shared component that already does
    it. Change the component, and so every place that uses it, rather than one screen.
-2. **Design before building** anything new or visibly different: lay it out in the design canvas (the
-   Monknot design-system boards: the window in a light and a dark theme, PDF, overlays, the switcher,
-   Settings and the components) with the real tokens and metrics, settle it there, then build the app
-   to match, and keep the canvas in step with what shipped.
+2. **Design before building** anything new or visibly different: lay it out with the real tokens and
+   metrics beside what it stands next to, in a light and a dark theme, and settle it there. Then build
+   the app to match.
 3. **Build from components and tokens.** No local copy of a control, no literal colour, no literal
    size outside the scale tables. A web page (Preview and its menus) takes its values from Swift
    (`MarkdownRenderService` sends the tokens), never from its own copy in CSS.
@@ -1089,7 +1088,7 @@ a 10 badge for a pinned tab (`pin.fill`, `ink3`) or a file missing on disk (`dan
   way, cross-fading over 120ms, non-interactive so the tab beneath stays clickable. **This is the
   only overflow affordance** — no count pill, no chevron, no menu.
 - **Truncation:** only when one name alone exceeds 220. Then middle-elide the basename and keep the
-  extension whole — `improving-onb…rate.md`. Head says what it is, tail says which one; tail
+  extension whole — `planting-vege…onth.md`. Head says what it is, tail says which one; tail
   truncation makes `Untitled 4` and `Untitled 5` identical. Two tabs that would still render the
   same label get the minimal distinguishing parent folder, applied only to those two. Ellipsis is
   U+2026, never three periods.
@@ -1724,7 +1723,7 @@ not interrupted between keys. The sentence at the caret is checked once a pause 
 usual gap (0.1–0.3 s; the checker answers in about 2 ms). The on-device model is asked for a completion
 or a repair at 1.5 times (0.14–0.4 s). A fix is applied or shown at 2.5 times (0.3–0.6 s), so an
 automatic edit never lands between two keys of one burst. A completion shows the moment it arrives,
-about 0.35 s after it is asked for on an M4 Pro. At the end of a sentence it is asked for alongside the
+about 0.35 s after it is asked for. At the end of a sentence it is asked for alongside the
 model's repair and shows as soon as the repair leaves the sentence as it is. While a completion shows,
 the one that would follow it is asked for, so taking it whole shows the next at once; text the model
 already answered (after ⌫, the caret coming back, or typing the start of an earlier completion) gets

@@ -25,7 +25,7 @@ public enum DocumentTabLabel {
         return labels
     }
 
-    /// Middle-elides `label` to fit `width`, keeping the extension whole: `improving-onb…rate.md`.
+    /// Middle-elides `label` to fit `width`, keeping the extension whole: `planting-vege…onth.md`.
     /// The head says what the file is and the end says which one, so both are kept.
     public static func middleElided(
         _ label: String,

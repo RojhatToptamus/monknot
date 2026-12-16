@@ -597,10 +597,10 @@ private extension FlowWritingCorpus {
     static let aiRepairDrafts: [FlowWritingRepairCase] = [
         repair(
             "repair-ai-001", .healthMessage,
-            input: "My ankle did nt improve overnight after the new exercises the swelling look worse and the clinic have not replyed yet.",
-            reference: "My ankle did not improve overnight after the new exercises; the swelling looks worse, and the clinic has not replied yet.",
+            input: "The boiler did nt restart overnight after the new settings the pressure look worse and the supplier have not replyed yet.",
+            reference: "The boiler did not restart overnight after the new settings; the pressure looks worse, and the supplier has not replied yet.",
             expectation: .aiInvariant,
-            conservativeCandidateFixture: "My ankle did not improve overnight after the new exercises; the swelling looks worse, and the clinic has not replied yet.",
+            conservativeCandidateFixture: "The boiler did not restart overnight after the new settings; the pressure looks worse, and the supplier has not replied yet.",
             mutations: [.spelling, .subjectVerbAgreement, .runOnClause, .subjectVerbAgreement, .spelling],
             long: true
         ),
@@ -665,13 +665,13 @@ private extension FlowWritingCorpus {
         ),
         repair(
             "repair-ai-010", .healthMessage,
-            input: "I started feeling dizzy last night I slept badly and this morning I cant safely drive to the clinic for my appointment.",
-            reference: "I started feeling dizzy last night, slept badly, and cannot safely drive to the clinic for my appointment this morning.",
+            input: "The road started flooding last night the pumps failed and this morning I cant safely drive to the office for my meeting.",
+            reference: "The road started flooding last night, the pumps failed, and I cannot safely drive to the office for my meeting this morning.",
             expectation: .aiInvariant,
-            conservativeCandidateFixture: "I started feeling dizzy last night, I slept badly, and this morning I cannot safely drive to the clinic for my appointment.",
+            conservativeCandidateFixture: "The road started flooding last night, the pumps failed, and this morning I cannot safely drive to the office for my meeting.",
             mutations: [.runOnClause, .incorrectPunctuation, .spelling],
             long: true,
-            anchors: ["clinic", "appointment"]
+            anchors: ["office", "meeting"]
         ),
         repair(
             "repair-ai-011", .meetingNote,
