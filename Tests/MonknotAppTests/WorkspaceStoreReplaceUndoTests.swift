@@ -5,7 +5,6 @@ import XCTest
 final class WorkspaceStoreReplaceUndoTests: WorkspaceStoreTestCase {
     func testTextMutationUndoAndRedoApplyExactTextSynchronously() async throws {
         let root = try makeTemporaryDirectory()
-        defer { try? FileManager.default.removeItem(at: root) }
         let file = root.appendingPathComponent("note.md")
         try "alpha beta".write(to: file, atomically: true, encoding: .utf8)
 
@@ -47,7 +46,6 @@ final class WorkspaceStoreReplaceUndoTests: WorkspaceStoreTestCase {
 
     func testLaterUserTextMutationInvalidatesWorkspaceReplaceUndo() async throws {
         let root = try makeTemporaryDirectory()
-        defer { try? FileManager.default.removeItem(at: root) }
         let file = root.appendingPathComponent("note.md")
         try "alpha beta".write(to: file, atomically: true, encoding: .utf8)
 
@@ -74,7 +72,6 @@ final class WorkspaceStoreReplaceUndoTests: WorkspaceStoreTestCase {
 
     func testReplaceThenUndoRestoresContent() async throws {
         let root = try makeTemporaryDirectory()
-        defer { try? FileManager.default.removeItem(at: root) }
 
         let first = root.appendingPathComponent("first.md")
         let second = root.appendingPathComponent("second.md")
@@ -131,7 +128,6 @@ final class WorkspaceStoreReplaceUndoTests: WorkspaceStoreTestCase {
 
     func testSearchResultsScopeSkipsFilesOutsideResults() async throws {
         let root = try makeTemporaryDirectory()
-        defer { try? FileManager.default.removeItem(at: root) }
 
         let first = root.appendingPathComponent("first.md")
         let second = root.appendingPathComponent("second.md")
@@ -160,7 +156,6 @@ final class WorkspaceStoreReplaceUndoTests: WorkspaceStoreTestCase {
 
     func testSelectedSearchResultScopeReplacesOnlySelectedFile() async throws {
         let root = try makeTemporaryDirectory()
-        defer { try? FileManager.default.removeItem(at: root) }
 
         let first = root.appendingPathComponent("first.md")
         let second = root.appendingPathComponent("second.md")
@@ -185,24 +180,5 @@ final class WorkspaceStoreReplaceUndoTests: WorkspaceStoreTestCase {
         XCTAssertTrue(didReplace)
         XCTAssertEqual(try String(contentsOf: first, encoding: .utf8), "alpha beta")
         XCTAssertEqual(try String(contentsOf: second, encoding: .utf8), "gamma only")
-    }
-
-    private func makeTemporaryDirectory() throws -> URL {
-        try makeWorkspaceStoreTemporaryDirectory(prefix: "MonknotStoreReplace")
-    }
-
-    private func waitUntil(
-        timeout: TimeInterval = 5,
-        pollIntervalNanoseconds: UInt64 = 50_000_000,
-        condition: @escaping () -> Bool
-    ) async -> Bool {
-        let deadline = Date().addingTimeInterval(timeout)
-        while Date() < deadline {
-            if condition() {
-                return true
-            }
-            try? await Task.sleep(nanoseconds: pollIntervalNanoseconds)
-        }
-        return condition()
     }
 }

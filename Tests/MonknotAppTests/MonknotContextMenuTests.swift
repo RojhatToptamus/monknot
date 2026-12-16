@@ -103,7 +103,7 @@ final class MonknotContextMenuTests: FileOperationsTestCase {
 
         XCTAssertTrue(controller.chooseForTesting("Copy Path"))
         XCTAssertFalse(controller.isOpen, "Choosing closes the menu")
-        let copied = await wait(timeout: 2) { h.copiedPaths.last == root.appendingPathComponent("docs/b.md").standardizedFileURL }
+        let copied = await waitUntil(timeout: 2) { h.copiedPaths.last == root.appendingPathComponent("docs/b.md").standardizedFileURL }
         XCTAssertTrue(copied, "Copy Path acted on \(String(describing: h.copiedPaths.last)), not the right-clicked row")
     }
 
@@ -157,7 +157,7 @@ final class MonknotContextMenuTests: FileOperationsTestCase {
         try await Task.sleep(nanoseconds: 300_000_000)
         try release(h, over: "Copy Path")
         XCTAssertFalse(controller.isOpen, "A held release chooses a row that destroys nothing")
-        let copied = await wait(timeout: 2) { h.copiedPaths.last == root.appendingPathComponent("top.md").standardizedFileURL }
+        let copied = await waitUntil(timeout: 2) { h.copiedPaths.last == root.appendingPathComponent("top.md").standardizedFileURL }
         XCTAssertTrue(copied)
     }
 
@@ -210,7 +210,7 @@ final class MonknotContextMenuTests: FileOperationsTestCase {
 
         press(36, "\r", in: h)
         XCTAssertFalse(controller.isOpen)
-        let duplicated = await wait(timeout: 3) { self.names("docs", in: root).contains("b copy.md") }
+        let duplicated = await waitUntil(timeout: 3) { self.names("docs", in: root).contains("b copy.md") }
         XCTAssertTrue(duplicated, "↩ chose Duplicate for the right-clicked row: \(names("docs", in: root))")
     }
 

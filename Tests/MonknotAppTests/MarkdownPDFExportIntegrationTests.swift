@@ -6,10 +6,7 @@ import XCTest
 @MainActor
 final class MarkdownPDFExportIntegrationTests: XCTestCase {
     func testRealMultipageExportIsSearchableAndUsesLetterPageSize() async throws {
-        let root = FileManager.default.temporaryDirectory
-            .appendingPathComponent("MarkdownPDFExportIntegrationTests-\(UUID().uuidString)", isDirectory: true)
-        try FileManager.default.createDirectory(at: root, withIntermediateDirectories: true)
-        defer { try? FileManager.default.removeItem(at: root) }
+        let root = try makeTemporaryDirectory()
         let destination = root.appendingPathComponent("Export.pdf")
         let body = (1...80)
             .map { "Paragraph \($0) verifies that multi-page exported Markdown remains searchable." }
@@ -55,7 +52,6 @@ final class MarkdownPDFExportIntegrationTests: XCTestCase {
             at: root.appendingPathComponent("assets", isDirectory: true),
             withIntermediateDirectories: true
         )
-        defer { try? FileManager.default.removeItem(at: root) }
         let image = NSImage(size: NSSize(width: 120, height: 80), flipped: false) { rect in
             NSColor.systemBlue.setFill()
             rect.fill()
@@ -95,7 +91,6 @@ final class MarkdownPDFExportIntegrationTests: XCTestCase {
             .appendingPathComponent("MarkdownPDFExportIntegrationTests-\(UUID().uuidString)", isDirectory: true)
         let notes = root.appendingPathComponent("Notes", isDirectory: true)
         try FileManager.default.createDirectory(at: notes, withIntermediateDirectories: true)
-        defer { try? FileManager.default.removeItem(at: root) }
         let destination = root.appendingPathComponent("Links.pdf")
 
         try await MarkdownPDFExportService.makeDefault().exportPDF(

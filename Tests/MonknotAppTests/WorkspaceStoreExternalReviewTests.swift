@@ -51,7 +51,6 @@ final class WorkspaceStoreExternalReviewTests: WorkspaceStoreConflictTestCase {
 
     func testSavingAnUnchangedDocumentIsANoOpNotADiskConflict() async throws {
         let root = try makeTemporaryDirectory()
-        defer { try? FileManager.default.removeItem(at: root) }
 
         let fileURL = root.appendingPathComponent("Untouched.md")
         try "# Untouched\n".write(to: fileURL, atomically: true, encoding: .utf8)
@@ -73,7 +72,6 @@ final class WorkspaceStoreExternalReviewTests: WorkspaceStoreConflictTestCase {
 
     func testEditedTextIsStoredNativelySoComparisonsStayCheap() async throws {
         let root = try makeTemporaryDirectory()
-        defer { try? FileManager.default.removeItem(at: root) }
 
         let fileURL = root.appendingPathComponent("Native.md")
         try "# Native\n".write(to: fileURL, atomically: true, encoding: .utf8)
@@ -94,7 +92,6 @@ final class WorkspaceStoreExternalReviewTests: WorkspaceStoreConflictTestCase {
 
     func testKeepLocalExternalReviewKeepsDirtyBuffer() async throws {
         let root = try makeTemporaryDirectory()
-        defer { try? FileManager.default.removeItem(at: root) }
 
         let fileURL = root.appendingPathComponent("Keep.md")
         try "# Keep\n".write(to: fileURL, atomically: true, encoding: .utf8)
@@ -131,7 +128,6 @@ final class WorkspaceStoreExternalReviewTests: WorkspaceStoreConflictTestCase {
 
     func testExternalReviewShowsExactVersionsAndAppliesSafeMergeWithoutWriting() async throws {
         let root = try makeTemporaryDirectory()
-        defer { try? FileManager.default.removeItem(at: root) }
 
         let fileURL = root.appendingPathComponent("Merge.md")
         let baseline = "head\nbody\ntail\n"
@@ -169,7 +165,6 @@ final class WorkspaceStoreExternalReviewTests: WorkspaceStoreConflictTestCase {
 
     func testExternalReviewRevalidatesDiskBeforeResolution() async throws {
         let root = try makeTemporaryDirectory()
-        defer { try? FileManager.default.removeItem(at: root) }
 
         let fileURL = root.appendingPathComponent("Stale.md")
         try "baseline\n".write(to: fileURL, atomically: true, encoding: .utf8)
@@ -199,7 +194,6 @@ final class WorkspaceStoreExternalReviewTests: WorkspaceStoreConflictTestCase {
 
     func testSaveRejectsUnreviewedExternalChange() async throws {
         let root = try makeTemporaryDirectory()
-        defer { try? FileManager.default.removeItem(at: root) }
 
         let fileURL = root.appendingPathComponent("Protected Save.md")
         try "baseline\n".write(to: fileURL, atomically: true, encoding: .utf8)
@@ -220,7 +214,6 @@ final class WorkspaceStoreExternalReviewTests: WorkspaceStoreConflictTestCase {
 
     func testExternalReviewSaveCopyWritesLocalTextRefreshesWorkspaceAndKeepsConflictOpen() async throws {
         let root = try makeTemporaryDirectory()
-        defer { try? FileManager.default.removeItem(at: root) }
         let (store, sourceURL) = try await makeConflictedStore(in: root)
         store.prepareExternalDocumentReview()
         let didPrepareReview = await waitUntil { store.externalDocumentReview != nil }
@@ -242,7 +235,6 @@ final class WorkspaceStoreExternalReviewTests: WorkspaceStoreConflictTestCase {
 
     func testExternalReviewSaveCopyRefreshesStaleDiskBeforeWritingDestination() async throws {
         let root = try makeTemporaryDirectory()
-        defer { try? FileManager.default.removeItem(at: root) }
         let (store, sourceURL) = try await makeConflictedStore(in: root)
         store.prepareExternalDocumentReview()
         let didPrepareReview = await waitUntil {
@@ -266,7 +258,6 @@ final class WorkspaceStoreExternalReviewTests: WorkspaceStoreConflictTestCase {
 
     func testExternalReviewSaveCopyRejectsCanonicalSourcePath() async throws {
         let root = try makeTemporaryDirectory()
-        defer { try? FileManager.default.removeItem(at: root) }
         let (store, sourceURL) = try await makeConflictedStore(in: root)
         let canonicalAlias = root
             .appendingPathComponent("Nested", isDirectory: true)
@@ -282,7 +273,6 @@ final class WorkspaceStoreExternalReviewTests: WorkspaceStoreConflictTestCase {
 
     func testExternalReviewSaveCopyRejectsSymlinkAliasToSource() async throws {
         let root = try makeTemporaryDirectory()
-        defer { try? FileManager.default.removeItem(at: root) }
         let (store, sourceURL) = try await makeConflictedStore(in: root)
         let aliasURL = root.appendingPathComponent("Source Alias.md")
         try FileManager.default.createSymbolicLink(at: aliasURL, withDestinationURL: sourceURL)
@@ -297,7 +287,6 @@ final class WorkspaceStoreExternalReviewTests: WorkspaceStoreConflictTestCase {
 
     func testExternalReviewSaveCopyRejectsHardLinkAliasToSource() async throws {
         let root = try makeTemporaryDirectory()
-        defer { try? FileManager.default.removeItem(at: root) }
         let (store, sourceURL) = try await makeConflictedStore(in: root)
         let aliasURL = root.appendingPathComponent("Source Hard Link.md")
         try FileManager.default.linkItem(at: sourceURL, to: aliasURL)
@@ -312,7 +301,6 @@ final class WorkspaceStoreExternalReviewTests: WorkspaceStoreConflictTestCase {
 
     func testMinimalExternalReviewKeepMineRebasesExpectationWithoutOpeningReview() async throws {
         let root = try makeTemporaryDirectory()
-        defer { try? FileManager.default.removeItem(at: root) }
         let (store, sourceURL) = try await makeConflictedStore(in: root)
 
         store.resolveSelectedExternalDocumentWithoutReview(.keepLocal)
@@ -334,7 +322,6 @@ final class WorkspaceStoreExternalReviewTests: WorkspaceStoreConflictTestCase {
 
     func testMinimalExternalReviewUseDiskReadsLatestVersionWithoutOpeningReview() async throws {
         let root = try makeTemporaryDirectory()
-        defer { try? FileManager.default.removeItem(at: root) }
         let (store, sourceURL) = try await makeConflictedStore(in: root)
         try "newest disk\n".write(to: sourceURL, atomically: true, encoding: .utf8)
 
@@ -354,7 +341,6 @@ final class WorkspaceStoreExternalReviewTests: WorkspaceStoreConflictTestCase {
 
     func testExternalRefreshStartedBeforeUseDiskDoesNotReloadResolvedText() async throws {
         let root = try makeTemporaryDirectory()
-        defer { try? FileManager.default.removeItem(at: root) }
 
         let sourceURL = root.appendingPathComponent("Note.md")
         try "baseline\n".write(to: sourceURL, atomically: true, encoding: .utf8)
@@ -407,7 +393,6 @@ final class WorkspaceStoreExternalReviewTests: WorkspaceStoreConflictTestCase {
 
     func testCancellingExternalReviewLeavesLocalAndDiskVersionsUnchanged() async throws {
         let root = try makeTemporaryDirectory()
-        defer { try? FileManager.default.removeItem(at: root) }
 
         let fileURL = root.appendingPathComponent("Cancel Review.md")
         try "baseline\n".write(to: fileURL, atomically: true, encoding: .utf8)
@@ -432,10 +417,6 @@ final class WorkspaceStoreExternalReviewTests: WorkspaceStoreConflictTestCase {
     func testExternalReviewClearsAcrossDocumentAndWorkspaceChanges() async throws {
         let firstRoot = try makeTemporaryDirectory()
         let secondRoot = try makeTemporaryDirectory()
-        defer {
-            try? FileManager.default.removeItem(at: firstRoot)
-            try? FileManager.default.removeItem(at: secondRoot)
-        }
 
         let alphaURL = firstRoot.appendingPathComponent("Alpha.md")
         let betaURL = firstRoot.appendingPathComponent("Beta.md")

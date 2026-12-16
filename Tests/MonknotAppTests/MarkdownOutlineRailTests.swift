@@ -531,15 +531,6 @@ final class MarkdownOutlineRailTests: XCTestCase {
         return nil
     }
 
-    private func waitUntil(timeout: TimeInterval = 3, _ condition: @MainActor () -> Bool) async -> Bool {
-        let deadline = Date().addingTimeInterval(timeout)
-        while Date() < deadline {
-            if condition() { return true }
-            try? await Task.sleep(nanoseconds: 20_000_000)
-        }
-        return condition()
-    }
-
     /// The window server's image of the window, or, where it has none (a locked screen), the
     /// window's layers drawn off screen.
     private func capture(_ window: NSWindow, host: NSView, to url: URL) throws {

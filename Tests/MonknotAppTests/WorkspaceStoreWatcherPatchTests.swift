@@ -7,7 +7,6 @@ import MonknotCore
 final class WorkspaceStoreWatcherPatchTests: WorkspaceStoreConflictTestCase {
     func testModificationOnlyExternalEventReloadsCleanDocument() async throws {
         let root = try makeTemporaryDirectory()
-        defer { try? FileManager.default.removeItem(at: root) }
 
         let fileURL = root.appendingPathComponent("Incremental.md")
         try "# Incremental\n".write(to: fileURL, atomically: true, encoding: .utf8)
@@ -42,7 +41,6 @@ final class WorkspaceStoreWatcherPatchTests: WorkspaceStoreConflictTestCase {
 
     func testExternalFileCreateEventPatchesWorkspaceWithoutFullRefresh() async throws {
         let root = try makeTemporaryDirectory()
-        defer { try? FileManager.default.removeItem(at: root) }
 
         let fileURL = root.appendingPathComponent("Existing.md")
         try "# Existing\n".write(to: fileURL, atomically: true, encoding: .utf8)
@@ -71,7 +69,6 @@ final class WorkspaceStoreWatcherPatchTests: WorkspaceStoreConflictTestCase {
 
     func testExternalFileDeleteEventPatchesWorkspaceWithoutFullRefresh() async throws {
         let root = try makeTemporaryDirectory()
-        defer { try? FileManager.default.removeItem(at: root) }
 
         let keepURL = root.appendingPathComponent("Keep.md")
         let deleteURL = root.appendingPathComponent("Delete.md")
@@ -100,7 +97,6 @@ final class WorkspaceStoreWatcherPatchTests: WorkspaceStoreConflictTestCase {
 
     func testExternalDirectoryChangePatchesSubtreeWithoutFullRefresh() async throws {
         let root = try makeTemporaryDirectory()
-        defer { try? FileManager.default.removeItem(at: root) }
 
         let folderURL = root.appendingPathComponent("Folder", isDirectory: true)
         try FileManager.default.createDirectory(at: folderURL, withIntermediateDirectories: true)
@@ -129,7 +125,6 @@ final class WorkspaceStoreWatcherPatchTests: WorkspaceStoreConflictTestCase {
 
     func testExternalDirectoryDeletePatchesSubtreeWithoutFullRefresh() async throws {
         let root = try makeTemporaryDirectory()
-        defer { try? FileManager.default.removeItem(at: root) }
 
         let folderURL = root.appendingPathComponent("Folder", isDirectory: true)
         try FileManager.default.createDirectory(at: folderURL, withIntermediateDirectories: true)

@@ -239,13 +239,4 @@ final class WorkspacePanesTests: XCTestCase {
         controller.container.documentCard.postsFrameChangedNotifications = true
         return (window, panes, controller.container)
     }
-
-    private func waitUntil(timeout: TimeInterval = 3, _ condition: @escaping @MainActor () -> Bool) async -> Bool {
-        let deadline = Date().addingTimeInterval(timeout)
-        while Date() < deadline {
-            if condition() { return true }
-            try? await Task.sleep(nanoseconds: 10_000_000)
-        }
-        return condition()
-    }
 }

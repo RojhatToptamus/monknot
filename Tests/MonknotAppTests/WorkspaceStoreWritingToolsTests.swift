@@ -7,7 +7,6 @@ import MonknotCore
 final class WorkspaceStoreWritingToolsTests: WorkspaceStoreConflictTestCase {
     func testWritingToolsCommitsOnceBeforeSaveCanPersistFinalText() async throws {
         let root = try makeTemporaryDirectory()
-        defer { try? FileManager.default.removeItem(at: root) }
         let fileURL = root.appendingPathComponent("Flow.md")
         try "Original\n".write(to: fileURL, atomically: true, encoding: .utf8)
 
@@ -44,7 +43,6 @@ final class WorkspaceStoreWritingToolsTests: WorkspaceStoreConflictTestCase {
 
     func testWritingToolsDefersExternalModificationAndPreservesLocalFinalText() async throws {
         let root = try makeTemporaryDirectory()
-        defer { try? FileManager.default.removeItem(at: root) }
         let fileURL = root.appendingPathComponent("Flow.md")
         try "Original\n".write(to: fileURL, atomically: true, encoding: .utf8)
 
@@ -82,7 +80,6 @@ final class WorkspaceStoreWritingToolsTests: WorkspaceStoreConflictTestCase {
 
     func testWritingToolsReturningToSavedBaselinePreservesExternalConflict() async throws {
         let root = try makeTemporaryDirectory()
-        defer { try? FileManager.default.removeItem(at: root) }
         let fileURL = root.appendingPathComponent("Flow.md")
         let baseline = "Original\n"
         let diskText = "X\n"
@@ -120,7 +117,6 @@ final class WorkspaceStoreWritingToolsTests: WorkspaceStoreConflictTestCase {
 
     func testWritingToolsBlocksDocumentSwitchUntilFinalTextIsCommitted() async throws {
         let root = try makeTemporaryDirectory()
-        defer { try? FileManager.default.removeItem(at: root) }
         let firstURL = root.appendingPathComponent("A.md")
         let secondURL = root.appendingPathComponent("B.md")
         try "A original\n".write(to: firstURL, atomically: true, encoding: .utf8)
@@ -166,10 +162,6 @@ final class WorkspaceStoreWritingToolsTests: WorkspaceStoreConflictTestCase {
     func testWritingToolsBlocksDiscardAndIdentityChangingOperationsUntilItEnds() async throws {
         let root = try makeTemporaryDirectory()
         let otherRoot = try makeTemporaryDirectory()
-        defer {
-            try? FileManager.default.removeItem(at: root)
-            try? FileManager.default.removeItem(at: otherRoot)
-        }
         let fileURL = root.appendingPathComponent("Flow.md")
         try "Original\n".write(to: fileURL, atomically: true, encoding: .utf8)
 
@@ -208,7 +200,6 @@ final class WorkspaceStoreWritingToolsTests: WorkspaceStoreConflictTestCase {
 
     func testCleanWritingToolsSessionBlocksWorkspaceCreation() async throws {
         let root = try makeTemporaryDirectory()
-        defer { try? FileManager.default.removeItem(at: root) }
         let fileURL = root.appendingPathComponent("Flow.md")
         let createdFileURL = root.appendingPathComponent("Created.txt")
         let createdFolderURL = root.appendingPathComponent("Created Folder", isDirectory: true)
@@ -237,7 +228,6 @@ final class WorkspaceStoreWritingToolsTests: WorkspaceStoreConflictTestCase {
 
     func testCleanWritingToolsSessionBlocksWorkspacePDFAnnotationExport() async throws {
         let root = try makeTemporaryDirectory()
-        defer { try? FileManager.default.removeItem(at: root) }
         let flowURL = root.appendingPathComponent("Flow.md")
         let pdfURL = root.appendingPathComponent("Sample.pdf")
         try "Original\n".write(to: flowURL, atomically: true, encoding: .utf8)
@@ -277,7 +267,6 @@ final class WorkspaceStoreWritingToolsTests: WorkspaceStoreConflictTestCase {
 
     func testCleanWritingToolsSessionBlocksWorkspaceReplaceAndDirectMutation() async throws {
         let root = try makeTemporaryDirectory()
-        defer { try? FileManager.default.removeItem(at: root) }
         let fileURL = root.appendingPathComponent("Flow.md")
         try "Original\n".write(to: fileURL, atomically: true, encoding: .utf8)
 
@@ -310,7 +299,6 @@ final class WorkspaceStoreWritingToolsTests: WorkspaceStoreConflictTestCase {
 
     func testWritingToolsStartIsRejectedForAStaleEditorDocument() async throws {
         let root = try makeTemporaryDirectory()
-        defer { try? FileManager.default.removeItem(at: root) }
         let firstURL = root.appendingPathComponent("A.md")
         let secondURL = root.appendingPathComponent("B.md")
         try "A\n".write(to: firstURL, atomically: true, encoding: .utf8)
@@ -334,7 +322,6 @@ final class WorkspaceStoreWritingToolsTests: WorkspaceStoreConflictTestCase {
 
     func testWritingToolsStartIsRejectedWhileWorkspaceMutationIsBusy() async throws {
         let root = try makeTemporaryDirectory()
-        defer { try? FileManager.default.removeItem(at: root) }
         try "Text\n".write(
             to: root.appendingPathComponent("Flow.md"),
             atomically: true,
@@ -358,7 +345,6 @@ final class WorkspaceStoreWritingToolsTests: WorkspaceStoreConflictTestCase {
 
     func testWritingToolsInvalidatesCanceledExternalRefreshCompletion() async throws {
         let root = try makeTemporaryDirectory()
-        defer { try? FileManager.default.removeItem(at: root) }
         try "Text\n".write(
             to: root.appendingPathComponent("Flow.md"),
             atomically: true,
@@ -392,7 +378,6 @@ final class WorkspaceStoreWritingToolsTests: WorkspaceStoreConflictTestCase {
 
     func testWritingToolsDeferredFullRefreshSupersedesIncrementalEventBeforeDebounce() async throws {
         let root = try makeTemporaryDirectory()
-        defer { try? FileManager.default.removeItem(at: root) }
         let fileURL = root.appendingPathComponent("Flow.md")
         let deferredURL = root.appendingPathComponent("Deferred.md")
         let incrementalURL = root.appendingPathComponent("Incremental.md")
@@ -436,7 +421,6 @@ final class WorkspaceStoreWritingToolsTests: WorkspaceStoreConflictTestCase {
 
     func testWritingToolsDefersWatcherEventDuringInternalMutationSuppression() async throws {
         let root = try makeTemporaryDirectory()
-        defer { try? FileManager.default.removeItem(at: root) }
         let fileURL = root.appendingPathComponent("Flow.md")
         let externalURL = root.appendingPathComponent("Suppressed.md")
         try "Original\n".write(to: fileURL, atomically: true, encoding: .utf8)
@@ -472,7 +456,6 @@ final class WorkspaceStoreWritingToolsTests: WorkspaceStoreConflictTestCase {
 
     func testWritingToolsDeferredFullRefreshSurvivesBusyMutationSuppression() async throws {
         let root = try makeTemporaryDirectory()
-        defer { try? FileManager.default.removeItem(at: root) }
         let fileURL = root.appendingPathComponent("Flow.md")
         let deferredURL = root.appendingPathComponent("Deferred.md")
         try "Original\n".write(to: fileURL, atomically: true, encoding: .utf8)
@@ -520,7 +503,6 @@ final class WorkspaceStoreWritingToolsTests: WorkspaceStoreConflictTestCase {
 
     func testWritingToolsBlocksConfirmationOfAPreviouslyPlannedMove() async throws {
         let root = try makeTemporaryDirectory()
-        defer { try? FileManager.default.removeItem(at: root) }
         let archive = root.appendingPathComponent("Archive", isDirectory: true)
         try FileManager.default.createDirectory(at: archive, withIntermediateDirectories: true)
         let noteURL = root.appendingPathComponent("Note.md")

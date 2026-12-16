@@ -184,11 +184,11 @@ final class MonknotPopoverTests: FileOperationsTestCase {
     /// Clicks the probe's control and waits for its popover.
     private func open(_ probe: ProbeWindow) async throws {
         await click(at: probe.controlCenter, in: probe.window)
-        let opened = await wait(timeout: 2) { self.controller.isOpen }
+        let opened = await waitUntil(timeout: 2) { self.controller.isOpen }
         XCTAssertTrue(opened, "Clicking the control did not open its popover")
         // Shown and laid out at its content's size: the surface reads the same frame twice running.
         var last: NSRect?
-        _ = await wait(timeout: 1) {
+        _ = await waitUntil(timeout: 1) {
             let frame = self.controller.openSurfaceFrame
             defer { last = frame }
             return self.controller.openModel?.isShown == true && frame != nil && frame == last
@@ -313,7 +313,7 @@ final class MonknotPopoverTests: FileOperationsTestCase {
         let anchor = try XCTUnwrap(probe.window.contentView)
         controller.present(AnyView(Text("Probe").padding(12)), label: "Probe", from: anchor, contentKind: .form, theme: .defaultLight, zoomScale: 1)
         XCTAssertEqual(controller.openModel?.isShown, false, "Opened by the pointer, it starts small and clear, then grows in")
-        let shown = await wait(timeout: 1) { self.controller.openModel?.isShown == true }
+        let shown = await waitUntil(timeout: 1) { self.controller.openModel?.isShown == true }
         XCTAssertTrue(shown)
 
         controller.present(AnyView(Text("Probe").padding(12)), label: "Probe", from: anchor, contentKind: .form, theme: .defaultLight, zoomScale: 1, opensFromKeyboard: true)
@@ -344,7 +344,7 @@ final class MonknotPopoverTests: FileOperationsTestCase {
         let button = surfacePoint(x: 12 + 12, y: 12 + 8, in: panel)
         XCTAssertFalse(controller.handleForTesting(try XCTUnwrap(mouse(.leftMouseDown, at: button, in: panel))), "A click inside belongs to the popover's controls")
         await click(at: button, in: panel)
-        let pressed = await wait(timeout: 1) { probe.state.actions == 1 }
+        let pressed = await waitUntil(timeout: 1) { probe.state.actions == 1 }
         XCTAssertTrue(pressed, "A click on the popover's button did nothing")
         XCTAssertTrue(controller.isOpen, "Using a control inside keeps the popover open")
 
@@ -354,7 +354,7 @@ final class MonknotPopoverTests: FileOperationsTestCase {
         // The surface follows what it shows, its top staying 4 below the control.
         let before = try XCTUnwrap(controller.openSurfaceFrame)
         probe.state.extraRows = 3
-        let grew = await wait(timeout: 1) { (self.controller.openSurfaceFrame?.height ?? 0) >= before.height + 3 * 30 - 1 }
+        let grew = await waitUntil(timeout: 1) { (self.controller.openSurfaceFrame?.height ?? 0) >= before.height + 3 * 30 - 1 }
         XCTAssertTrue(grew, "The surface did not follow its content: \(String(describing: controller.openSurfaceFrame)) from \(before)")
         let after = try XCTUnwrap(controller.openSurfaceFrame)
         XCTAssertEqual(after.maxY, before.maxY, accuracy: 0.5, "It grows down from its control")
@@ -373,7 +373,7 @@ final class MonknotPopoverTests: FileOperationsTestCase {
 
         XCTAssertTrue(controller.handleForTesting(try XCTUnwrap(key(53, "\u{1b}", in: panel))))
         XCTAssertFalse(controller.isOpen, "Esc closes it")
-        let closed = await wait(timeout: 1) { !probe.state.isPresented }
+        let closed = await waitUntil(timeout: 1) { !probe.state.isPresented }
         XCTAssertTrue(closed, "Its control still shows it open")
         XCTAssertEqual(probe.window.makeKeyCount, makeKeyCount + 1, "The window gets keyboard focus back")
         XCTAssertTrue(probe.window.firstResponder === responder, "The control that had focus gets it back")
@@ -424,7 +424,7 @@ final class MonknotPopoverTests: FileOperationsTestCase {
         let click = try XCTUnwrap(mouse(.leftMouseDown, at: other, in: probe.window))
         XCTAssertTrue(controller.handleForTesting(click), "The click that closes a popover does nothing else")
         XCTAssertFalse(controller.isOpen)
-        let closed = await wait(timeout: 1) { !probe.state.isPresented }
+        let closed = await waitUntil(timeout: 1) { !probe.state.isPresented }
         XCTAssertTrue(closed)
     }
 
@@ -472,7 +472,7 @@ final class MonknotPopoverTests: FileOperationsTestCase {
             try await open(probe)
             change(probe.window)
             XCTAssertFalse(controller.isOpen, "The window \(name) leaves the popover open")
-            let closed = await wait(timeout: 1) { !probe.state.isPresented }
+            let closed = await waitUntil(timeout: 1) { !probe.state.isPresented }
             XCTAssertTrue(closed, "The window \(name): its control still shows it open")
             probe.close()
         }
@@ -494,7 +494,7 @@ final class MonknotPopoverTests: FileOperationsTestCase {
         defer { MonknotKeyFocus.window = keyWindow }
         let makeKeyCount = probe.window.makeKeyCount
         NotificationCenter.default.post(name: NSWindow.didResignKeyNotification, object: controller.openPanel)
-        let closed = await wait(timeout: 1) { !self.controller.isOpen }
+        let closed = await waitUntil(timeout: 1) { !self.controller.isOpen }
         XCTAssertTrue(closed, "Another window taking focus closes it")
         XCTAssertEqual(probe.window.makeKeyCount, makeKeyCount, "The other window keeps the focus it took")
     }
@@ -518,7 +518,7 @@ final class MonknotPopoverTests: FileOperationsTestCase {
         let probe = await makeProbe()
         try await open(probe)
         probe.state.showsControl = false
-        let closed = await wait(timeout: 1) { !self.controller.isOpen }
+        let closed = await waitUntil(timeout: 1) { !self.controller.isOpen }
         XCTAssertTrue(closed, "A popover outlived its control")
     }
 
@@ -536,7 +536,7 @@ final class MonknotPopoverTests: FileOperationsTestCase {
         let probe = await makeProbe()
         try await open(probe)
         probe.state.isPresented = false
-        let closed = await wait(timeout: 1) { !self.controller.isOpen }
+        let closed = await waitUntil(timeout: 1) { !self.controller.isOpen }
         XCTAssertTrue(closed)
     }
 
@@ -545,7 +545,7 @@ final class MonknotPopoverTests: FileOperationsTestCase {
         let second = await makeProbe(origin: NSPoint(x: (NSScreen.main?.visibleFrame.minX ?? 0) + 760, y: (NSScreen.main?.visibleFrame.maxY ?? 900) - 520))
         try await open(first)
         try await open(second)
-        let firstClosed = await wait(timeout: 1) { !first.state.isPresented }
+        let firstClosed = await waitUntil(timeout: 1) { !first.state.isPresented }
         XCTAssertTrue(firstClosed, "Opening a second popover closes the first")
         XCTAssertTrue(second.state.isPresented)
         XCTAssertTrue(controller.openPanel?.parent === second.window)
@@ -566,7 +566,7 @@ final class MonknotPopoverTests: FileOperationsTestCase {
         // The header row: the sidebar's first bar, 40 tall, its row 28 tall in the 10 list inset.
         let height = try XCTUnwrap(h.window.contentView).bounds.height
         await click(at: NSPoint(x: 60, y: height - 20), in: h.window)
-        let opened = await wait(timeout: 2) { self.controller.isOpen }
+        let opened = await waitUntil(timeout: 2) { self.controller.isOpen }
         XCTAssertTrue(opened, "Clicking the sidebar header did not open the switcher")
         XCTAssertEqual(controller.openLabel, "Workspaces")
 
@@ -586,7 +586,7 @@ final class MonknotPopoverTests: FileOperationsTestCase {
         // Add Workspace…: the second of the two last rows, 30 tall, 1 apart, in the 6 inset.
         let add = surfacePoint(x: 60, y: surface.height - 6 - 30 - 1 - 15, in: panel)
         await click(at: add, in: panel)
-        let closed = await wait(timeout: 1) { !self.controller.isOpen }
+        let closed = await waitUntil(timeout: 1) { !self.controller.isOpen }
         XCTAssertTrue(closed, "Choosing a row closes the switcher")
         XCTAssertEqual(h.addWorkspaceCount, 1, "The click chose Add Workspace…")
     }
@@ -600,7 +600,7 @@ final class MonknotPopoverTests: FileOperationsTestCase {
         let height = try XCTUnwrap(h.window.contentView).bounds.height
         let header = NSPoint(x: 60, y: height - 20)
         await click(at: header, in: h.window)
-        _ = await wait(timeout: 2) { self.controller.isOpen }
+        _ = await waitUntil(timeout: 2) { self.controller.isOpen }
 
         let down = try XCTUnwrap(mouse(.leftMouseDown, at: header, in: h.window))
         XCTAssertTrue(controller.handleForTesting(down))
@@ -635,7 +635,7 @@ final class MonknotPopoverTests: FileOperationsTestCase {
     private func reopenSwitcher(_ h: SidebarMenuHarness) async throws {
         let height = try XCTUnwrap(h.window.contentView).bounds.height
         await click(at: NSPoint(x: 60, y: height - 20), in: h.window)
-        let opened = await wait(timeout: 2) { self.controller.isOpen && !(self.controller.openModel?.list.rows.isEmpty ?? true) }
+        let opened = await waitUntil(timeout: 2) { self.controller.isOpen && !(self.controller.openModel?.list.rows.isEmpty ?? true) }
         XCTAssertTrue(opened, "Clicking the sidebar header did not open the switcher with its rows")
         try await Task.sleep(nanoseconds: 150_000_000)
     }
@@ -746,7 +746,7 @@ final class MonknotPopoverTests: FileOperationsTestCase {
         try await Task.sleep(nanoseconds: 1_150_000_000)
         XCTAssertTrue(try press(49, " "))
         XCTAssertFalse(controller.isOpen, "After a pause, Space chooses the highlighted row")
-        let added = await wait(timeout: 1) { h.addWorkspaceCount == 1 }
+        let added = await waitUntil(timeout: 1) { h.addWorkspaceCount == 1 }
         XCTAssertTrue(added, "Space chose Add Workspace…")
     }
 
@@ -757,7 +757,7 @@ final class MonknotPopoverTests: FileOperationsTestCase {
         XCTAssertEqual(highlightedTitle, "Beta")
         XCTAssertTrue(try press(36, "\r"))
         XCTAssertFalse(controller.isOpen, "↩ closes the switcher")
-        let switched = await wait(timeout: 1) { h.switchedWorkspaces.map(\.displayName) == ["Beta"] }
+        let switched = await waitUntil(timeout: 1) { h.switchedWorkspaces.map(\.displayName) == ["Beta"] }
         XCTAssertTrue(switched, "↩ did not open the highlighted workspace: \(h.switchedWorkspaces.map(\.displayName))")
 
         try await Task.sleep(nanoseconds: 200_000_000)
@@ -766,7 +766,7 @@ final class MonknotPopoverTests: FileOperationsTestCase {
         try up()
         XCTAssertEqual(highlightedTitle, "Manage Workspaces…", "↑ from no highlight starts on the last row")
         XCTAssertTrue(try press(49, " "))
-        let managed = await wait(timeout: 1) { h.manageWorkspacesCount == 1 }
+        let managed = await waitUntil(timeout: 1) { h.manageWorkspacesCount == 1 }
         XCTAssertTrue(managed, "Space did not choose Manage Workspaces…")
         XCTAssertFalse(controller.isOpen)
 
@@ -774,7 +774,7 @@ final class MonknotPopoverTests: FileOperationsTestCase {
         try await reopenSwitcher(h)
         try type("add")
         XCTAssertTrue(try press(76, "\u{3}", modifiers: .numericPad), "Enter on the keypad chooses too")
-        let added = await wait(timeout: 1) { h.addWorkspaceCount == 1 }
+        let added = await waitUntil(timeout: 1) { h.addWorkspaceCount == 1 }
         XCTAssertTrue(added, "Enter did not choose Add Workspace…")
 
         try await Task.sleep(nanoseconds: 200_000_000)
@@ -797,10 +797,10 @@ final class MonknotPopoverTests: FileOperationsTestCase {
         XCTAssertEqual(h.removedWorkspaces.map(\.displayName), ["Beta"], "⌫ removes the highlighted workspace")
         XCTAssertTrue(controller.isOpen, "Removing a workspace keeps the switcher open, as Remove does")
         XCTAssertEqual(highlightedTitle, "Gamma", "The highlight moves to the row that takes its place")
-        let updated = await wait(timeout: 1) { !(self.switcherList?.rows.contains { $0.title == "Beta" } ?? true) }
+        let updated = await waitUntil(timeout: 1) { !(self.switcherList?.rows.contains { $0.title == "Beta" } ?? true) }
         XCTAssertTrue(updated, "The switcher still lists the removed workspace")
         XCTAssertEqual(highlightedTitle, "Gamma")
-        let shrank = await wait(timeout: 1) { (self.controller.openSurfaceFrame?.height ?? 0) < before.height - 20 }
+        let shrank = await waitUntil(timeout: 1) { (self.controller.openSurfaceFrame?.height ?? 0) < before.height - 20 }
         XCTAssertTrue(shrank, "The surface did not follow its rows: \(String(describing: controller.openSurfaceFrame)) from \(before)")
 
         XCTAssertTrue(try press(51, "\u{7f}", isARepeat: true))
@@ -809,7 +809,7 @@ final class MonknotPopoverTests: FileOperationsTestCase {
         XCTAssertTrue(try press(51, "\u{7f}"))
         XCTAssertEqual(h.removedWorkspaces.map(\.displayName), ["Beta", "Gamma"])
         XCTAssertEqual(highlightedTitle, "Add Workspace…", "After the last workspace the highlight moves on to Add Workspace…")
-        _ = await wait(timeout: 1) { !(self.switcherList?.rows.contains { $0.title == "Gamma" } ?? true) }
+        _ = await waitUntil(timeout: 1) { !(self.switcherList?.rows.contains { $0.title == "Gamma" } ?? true) }
         XCTAssertTrue(try press(51, "\u{7f}"))
         XCTAssertEqual(h.removedWorkspaces.count, 2, "⌫ on Add Workspace… removes nothing")
         XCTAssertTrue(try press(115, "\u{F729}", modifiers: .function))
@@ -882,7 +882,7 @@ final class MonknotPopoverTests: FileOperationsTestCase {
         XCTAssertTrue(controller.isOpen)
         XCTAssertTrue(try press(51, "\u{7f}"), "⌫ still removes the highlighted row")
         XCTAssertEqual(h.removedWorkspaces.map(\.displayName), ["Alpha"])
-        _ = await wait(timeout: 1) { !(self.switcherList?.rows.contains { $0.title == "Alpha" } ?? true) }
+        _ = await waitUntil(timeout: 1) { !(self.switcherList?.rows.contains { $0.title == "Alpha" } ?? true) }
 
         // Tab onto another row: it takes the highlight, and the list scrolls to it.
         let moves = list.keyboardMoves
@@ -890,7 +890,7 @@ final class MonknotPopoverTests: FileOperationsTestCase {
         XCTAssertEqual(list.highlighted, beta, "The focused row takes the highlight")
         XCTAssertGreaterThan(list.keyboardMoves, moves, "A focus move scrolls its row into view")
         XCTAssertTrue(try press(49, " "), "Space on a focused row chooses the highlighted row")
-        let switched = await wait(timeout: 1) { h.switchedWorkspaces.map(\.displayName) == ["Beta"] }
+        let switched = await waitUntil(timeout: 1) { h.switchedWorkspaces.map(\.displayName) == ["Beta"] }
         XCTAssertTrue(switched)
     }
 
@@ -910,23 +910,23 @@ final class MonknotPopoverTests: FileOperationsTestCase {
             return rowTop >= top - 0.5 && rowTop + 30 <= top + visible.height + 0.5
         }
 
-        let atTop = await wait(timeout: 1) { isVisible(0) && !isVisible(12) }
+        let atTop = await waitUntil(timeout: 1) { isVisible(0) && !isVisible(12) }
         XCTAssertTrue(atTop, "Seven rows show, the list starting at its top")
         try up()
         try up()
         try up()
         XCTAssertEqual(highlightedTitle, "Folder 12")
-        let scrolledDown = await wait(timeout: 1) { isVisible(12) }
+        let scrolledDown = await waitUntil(timeout: 1) { isVisible(12) }
         XCTAssertTrue(scrolledDown, "The keys' row was left out of view: \(scroll.documentVisibleRect)")
 
         XCTAssertTrue(try press(115, "\u{F729}", modifiers: .function))
         XCTAssertEqual(highlightedTitle, "Folder 01")
-        let scrolledUp = await wait(timeout: 1) { isVisible(1) }
+        let scrolledUp = await waitUntil(timeout: 1) { isVisible(1) }
         XCTAssertTrue(scrolledUp, "Home did not bring its row back into view: \(scroll.documentVisibleRect)")
 
         try type("folder 09")
         XCTAssertEqual(highlightedTitle, "Folder 09")
-        let typedInView = await wait(timeout: 1) { isVisible(9) }
+        let typedInView = await waitUntil(timeout: 1) { isVisible(9) }
         XCTAssertTrue(typedInView, "The typed row was left out of view: \(scroll.documentVisibleRect)")
     }
 
@@ -1015,7 +1015,7 @@ final class MonknotPopoverTests: FileOperationsTestCase {
             try await Task.sleep(nanoseconds: 500_000_000)
             let height = try XCTUnwrap(h.window.contentView).bounds.height
             await click(at: NSPoint(x: 60, y: height - 20), in: h.window)
-            _ = await wait(timeout: 2) { self.controller.isOpen }
+            _ = await waitUntil(timeout: 2) { self.controller.isOpen }
             try await Task.sleep(nanoseconds: 600_000_000)
             try capture(h.window, controller.openPanel, name: "switcher-\(themeName)", into: directory)
             try down()
@@ -1130,7 +1130,7 @@ final class MonknotPopoverTests: FileOperationsTestCase {
                 try await Task.sleep(nanoseconds: 300_000_000)
                 for (name, open) in [("stroke-width", { state.showsStrokeWidth = true }), ("text-style", { state.showsTextStyle = true })] {
                     open()
-                    _ = await wait(timeout: 2) { self.controller.isOpen }
+                    _ = await waitUntil(timeout: 2) { self.controller.isOpen }
                     try await Task.sleep(nanoseconds: 600_000_000)
                     try capture(window, controller.openPanel, name: "pdf-\(name)-\(themeName)-\(zoom)x", into: directory)
                     controller.close(animated: false, restoresFocus: false)

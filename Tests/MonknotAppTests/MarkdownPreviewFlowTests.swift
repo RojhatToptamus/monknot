@@ -1215,18 +1215,6 @@ final class MarkdownPreviewFlowTests: WorkspaceStoreTestCase {
         _ = try await fixture.waitForEditor()
         return fixture
     }
-
-    fileprivate func waitUntil(
-        timeout: TimeInterval = 5,
-        _ condition: @escaping @MainActor () async -> Bool
-    ) async -> Bool {
-        let deadline = Date().addingTimeInterval(timeout)
-        while Date() < deadline {
-            if await condition() { return true }
-            try? await Task.sleep(nanoseconds: 20_000_000)
-        }
-        return await condition()
-    }
 }
 
 /// What the page reports it shows (`MonknotEditor.flowState()`).

@@ -7,7 +7,6 @@ final class WorkspaceSearchUpdatesTests: WorkspaceSearchServiceTestCase {
     /// not text: the last update holds what a search that takes the files in order returns.
     func testTheLastUpdateEqualsAnOrderedSearch() async throws {
         let root = try makeTemporaryDirectory()
-        defer { try? FileManager.default.removeItem(at: root) }
         func write(_ text: String, to name: String) throws -> WorkspaceDocument {
             let url = root.appendingPathComponent(name)
             try text.write(to: url, atomically: true, encoding: .utf8)
@@ -120,7 +119,6 @@ final class WorkspaceSearchUpdatesTests: WorkspaceSearchServiceTestCase {
     /// PDFs past the cache's limit are searched too, and are not read into a cache that has no room.
     func testPDFsPastTheMemoryLimitAreSearchedWithoutBeingKept() async throws {
         let root = try makeTemporaryDirectory()
-        defer { try? FileManager.default.removeItem(at: root) }
         let documents = try (0..<6).map { index in
             let url = root.appendingPathComponent("\(index).pdf")
             try writeSearchablePDF("harbor \(index)", to: url)

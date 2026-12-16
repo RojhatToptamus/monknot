@@ -37,7 +37,6 @@ final class WorkspaceReplaceServiceTests: XCTestCase {
 
     func testReplaceAndWriteUpdatesFilesOnDisk() throws {
         let root = try makeTemporaryDirectory()
-        defer { try? FileManager.default.removeItem(at: root) }
 
         let first = root.appendingPathComponent("first.md")
         let second = root.appendingPathComponent("second.md")
@@ -60,7 +59,6 @@ final class WorkspaceReplaceServiceTests: XCTestCase {
 
     func testReplaceLimitsToSearchResultDocumentIDs() throws {
         let root = try makeTemporaryDirectory()
-        defer { try? FileManager.default.removeItem(at: root) }
 
         let first = root.appendingPathComponent("first.md")
         let second = root.appendingPathComponent("second.md")
@@ -85,7 +83,6 @@ final class WorkspaceReplaceServiceTests: XCTestCase {
 
     func testReplaceCapturesPreviousTextsForUndo() throws {
         let root = try makeTemporaryDirectory()
-        defer { try? FileManager.default.removeItem(at: root) }
 
         let note = root.appendingPathComponent("note.md")
         try "before replace".write(to: note, atomically: true, encoding: .utf8)
@@ -103,7 +100,6 @@ final class WorkspaceReplaceServiceTests: XCTestCase {
 
     func testRestoreAndWriteRevertsDiskContents() throws {
         let root = try makeTemporaryDirectory()
-        defer { try? FileManager.default.removeItem(at: root) }
 
         let note = root.appendingPathComponent("note.md")
         try "changed".write(to: note, atomically: true, encoding: .utf8)
@@ -126,7 +122,6 @@ final class WorkspaceReplaceServiceTests: XCTestCase {
     /// the terminal, by git, by a sync client) keeps its edit.
     func testRestoreLeavesAFileChangedSinceTheReplaceAlone() throws {
         let root = try makeTemporaryDirectory()
-        defer { try? FileManager.default.removeItem(at: root) }
 
         let edited = root.appendingPathComponent("edited.md")
         let untouched = root.appendingPathComponent("untouched.md")
@@ -150,7 +145,6 @@ final class WorkspaceReplaceServiceTests: XCTestCase {
 
     func testPreviewMatchesReplaceWithoutWriting() throws {
         let root = try makeTemporaryDirectory()
-        defer { try? FileManager.default.removeItem(at: root) }
 
         let first = root.appendingPathComponent("first.md")
         let second = root.appendingPathComponent("second.md")
@@ -199,7 +193,6 @@ final class WorkspaceReplaceServiceTests: XCTestCase {
 
     func testReplaceSkipsDirtyDocuments() throws {
         let root = try makeTemporaryDirectory()
-        defer { try? FileManager.default.removeItem(at: root) }
 
         let note = root.appendingPathComponent("note.md")
         try "keep me".write(to: note, atomically: true, encoding: .utf8)
@@ -221,7 +214,6 @@ final class WorkspaceReplaceServiceTests: XCTestCase {
     /// batch holds exactly the files written, so undoing it puts each of them back.
     func testAFileThatCannotBeWrittenIsSkippedAndTheBatchHoldsWhatWasWritten() throws {
         let root = try makeTemporaryDirectory()
-        defer { try? FileManager.default.removeItem(at: root) }
 
         let first = root.appendingPathComponent("first.md")
         let second = root.appendingPathComponent("second.md")
@@ -269,13 +261,5 @@ final class WorkspaceReplaceServiceTests: XCTestCase {
         XCTAssertEqual(batch.skippedChangedCount, 1)
         XCTAssertNil(batch.previousTextsByDocumentID[documents[2].id], "Undo never writes the file it did not change")
         XCTAssertEqual(batch.previousTextsByDocumentID[documents[3].id], "replace fourth")
-    }
-
-    private func makeTemporaryDirectory() throws -> URL {
-        let url = FileManager.default.temporaryDirectory
-            .appendingPathComponent("monknot-replace-tests")
-            .appendingPathComponent(UUID().uuidString, isDirectory: true)
-        try FileManager.default.createDirectory(at: url, withIntermediateDirectories: true)
-        return url
     }
 }

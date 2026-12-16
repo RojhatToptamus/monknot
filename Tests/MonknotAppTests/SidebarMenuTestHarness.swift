@@ -425,15 +425,6 @@ final class GatedWorkspaceScanner: WorkspaceDocumentScanning, @unchecked Sendabl
 class FileOperationsTestCase: WorkspaceStoreTestCase {
     // MARK: - Helpers
 
-    func wait(timeout: TimeInterval = 6, _ condition: @escaping @MainActor () -> Bool) async -> Bool {
-        let deadline = Date().addingTimeInterval(timeout)
-        while Date() < deadline {
-            if condition() { return true }
-            try? await Task.sleep(nanoseconds: 20_000_000)
-        }
-        return condition()
-    }
-
     func makeRoot() throws -> URL {
         try makeWorkspaceStoreTemporaryDirectory(prefix: "MonknotFileOperations").standardizedFileURL
     }
@@ -461,7 +452,7 @@ class FileOperationsTestCase: WorkspaceStoreTestCase {
     ) async throws -> WorkspaceStore {
         let store = scanner.map { makeWorkspaceStore(scanner: $0) } ?? makeWorkspaceStore()
         store.openWorkspace(root, selecting: selecting.map { root.appendingPathComponent($0) })
-        let loaded = await wait { !store.isBusy && store.rootNode != nil && store.workspaceURL != nil }
+        let loaded = await waitUntil { !store.isBusy && store.rootNode != nil && store.workspaceURL != nil }
         XCTAssertTrue(loaded, "Workspace did not load")
         if !keepWatcher {
             store.testing_stopFileWatcher()
@@ -470,14 +461,14 @@ class FileOperationsTestCase: WorkspaceStoreTestCase {
     }
 
     func idle(_ store: WorkspaceStore) async {
-        _ = await wait { !store.isBusy }
+        _ = await waitUntil { !store.isBusy }
     }
 
     func settle(_ store: WorkspaceStore) async {
-        _ = await wait { !store.isBusy }
+        _ = await waitUntil { !store.isBusy }
         if let review = store.pendingMarkdownLinkMoveReview {
             store.confirmMarkdownLinkMoveReview(id: review.id)
-            _ = await wait { !store.isBusy }
+            _ = await waitUntil { !store.isBusy }
         }
     }
 

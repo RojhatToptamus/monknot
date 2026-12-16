@@ -15,7 +15,6 @@ final class WorkspaceStoreExternalChangeTests: WorkspaceStoreConflictTestCase {
 
     func testSaveDocumentsInOrderStopsAtFirstConflictAndKeepsRemainingDocumentsDirty() async throws {
         let root = try makeTemporaryDirectory()
-        defer { try? FileManager.default.removeItem(at: root) }
         let firstURL = root.appendingPathComponent("A.md")
         let secondURL = root.appendingPathComponent("B.md")
         let thirdURL = root.appendingPathComponent("C.md")
@@ -60,7 +59,6 @@ final class WorkspaceStoreExternalChangeTests: WorkspaceStoreConflictTestCase {
 
     func testDirtyDocumentReportsExternalDiskChange() async throws {
         let root = try makeTemporaryDirectory()
-        defer { try? FileManager.default.removeItem(at: root) }
 
         let fileURL = root.appendingPathComponent("Draft.md")
         try "# Draft\n".write(to: fileURL, atomically: true, encoding: .utf8)
@@ -93,7 +91,6 @@ final class WorkspaceStoreExternalChangeTests: WorkspaceStoreConflictTestCase {
 
     func testRevertingLocalEditsAfterExternalChangeAdoptsDiskAndClearsConflict() async throws {
         let root = try makeTemporaryDirectory()
-        defer { try? FileManager.default.removeItem(at: root) }
 
         let fileURL = root.appendingPathComponent("Revert.md")
         let baseline = "# Revert\n"

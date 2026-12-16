@@ -1108,15 +1108,6 @@ final class WorkspaceUITourTests: WorkspaceStoreTestCase {
         return result
     }
 
-    private func waitUntil(timeout: TimeInterval, _ condition: @escaping @MainActor () -> Bool) async -> Bool {
-        let deadline = Date().addingTimeInterval(timeout)
-        while Date() < deadline {
-            if condition() { return true }
-            try? await Task.sleep(nanoseconds: 50_000_000)
-        }
-        return condition()
-    }
-
     private static let brief = """
     # Product brief
 

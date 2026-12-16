@@ -18,7 +18,7 @@ final class EditorFlowPipelineTests: XCTestCase {
 
         pipeline.scheduleProtectedRangesRefresh(delayNanoseconds: 0)
         XCTAssertNil(pipeline.currentProtectedRanges, "No ranges until the scan is in")
-        try await waitUntil { pipeline.currentProtectedRanges != nil }
+        try await waitOrFail { pipeline.currentProtectedRanges != nil }
         XCTAssertEqual(pipeline.currentProtectedRanges, [codeSpan])
         XCTAssertEqual(editor.scannedRanges, [[codeSpan]])
 
@@ -75,10 +75,10 @@ final class EditorFlowPipelineTests: XCTestCase {
         let checker = CheckerStandIn()
         let pipeline = makePipeline(for: editor, checker: checker)
         pipeline.scheduleProtectedRangesRefresh(delayNanoseconds: 0)
-        try await waitUntil { pipeline.currentProtectedRanges != nil }
+        try await waitOrFail { pipeline.currentProtectedRanges != nil }
 
         pipeline.scheduleCheck()
-        try await waitUntil { pipeline.gate == .clear }
+        try await waitOrFail { pipeline.gate == .clear }
 
         XCTAssertEqual(checker.checkedTexts, [Self.sentence])
         XCTAssertEqual(editor.started, [StartedAttempt(owner: .sentenceRepair, token: 0)])
@@ -93,7 +93,7 @@ final class EditorFlowPipelineTests: XCTestCase {
 
         pipeline.scheduleCheck()
         editor.type("We read the plans.")
-        try await waitUntil { editor.ended.contains { $0.reason == .stale && $0.token != nil } }
+        try await waitOrFail { editor.ended.contains { $0.reason == .stale && $0.token != nil } }
 
         XCTAssertEqual(
             editor.ended.last,
@@ -150,7 +150,7 @@ final class EditorFlowPipelineTests: XCTestCase {
         let checker = CheckerStandIn()
         let pipeline = makePipeline(for: editor, checker: checker, checkDelayNanoseconds: nil)
         pipeline.scheduleProtectedRangesRefresh(delayNanoseconds: 0)
-        try await waitUntil { pipeline.currentProtectedRanges != nil }
+        try await waitOrFail { pipeline.currentProtectedRanges != nil }
 
         // Twelve keys 40 ms apart: no check runs between them.
         var typed = ""
@@ -162,7 +162,7 @@ final class EditorFlowPipelineTests: XCTestCase {
         }
         XCTAssertEqual(checker.checkedTexts, [], "A gap between keys is not a pause")
 
-        try await waitUntil { checker.checkedTexts == ["We read the"] }
+        try await waitOrFail { checker.checkedTexts == ["We read the"] }
     }
 
     // MARK: - Completions
@@ -177,13 +177,13 @@ final class EditorFlowPipelineTests: XCTestCase {
         try await scanRanges(pipeline)
 
         pipeline.scheduleCheck(requestsAutocompleteAfterClear: true)
-        try await waitUntil { repair.requests == [Self.sentence] && model.answered == 1 }
+        try await waitOrFail { repair.requests == [Self.sentence] && model.answered == 1 }
         XCTAssertEqual(model.requests, [Self.sentence], "The completion did not wait for the repair")
         XCTAssertTrue(pipeline.isRequestingProseCompletion)
         XCTAssertEqual(editor.shownCompletions, [], "Nothing shows while the repair may still change the sentence")
 
         repair.release()
-        try await waitUntil { editor.shownCompletions == [" Then we shipped it."] }
+        try await waitOrFail { editor.shownCompletions == [" Then we shipped it."] }
         XCTAssertEqual(pipeline.gate, .clear)
     }
 
@@ -197,10 +197,10 @@ final class EditorFlowPipelineTests: XCTestCase {
         try await scanRanges(pipeline)
 
         pipeline.scheduleCheck(requestsAutocompleteAfterClear: true)
-        try await waitUntil { model.answered == 1 && repair.requests.count == 1 }
+        try await waitOrFail { model.answered == 1 && repair.requests.count == 1 }
         repair.release()
 
-        try await waitUntil { editor.shownRepairs.count == 1 }
+        try await waitOrFail { editor.shownRepairs.count == 1 }
         XCTAssertEqual(editor.shownRepairs.first?.correctedSentence, "We read the plan.")
         XCTAssertEqual(editor.shownCompletions, [], "A fix wins over the completion after it")
         XCTAssertFalse(pipeline.isRequestingProseCompletion)
@@ -218,21 +218,21 @@ final class EditorFlowPipelineTests: XCTestCase {
 
         edit(editor, context, in: pipeline)
         pipeline.scheduleCheck(requestsAutocompleteAfterClear: true)
-        try await waitUntil { editor.shownCompletions == [" agreed on a date."] }
+        try await waitOrFail { editor.shownCompletions == [" agreed on a date."] }
 
         // Backspace and the same letter again: the text is what it was.
         edit(editor, "We read the plan an", in: pipeline)
         pipeline.scheduleCheck()
         edit(editor, context, in: pipeline)
         pipeline.scheduleCheck(requestsAutocompleteAfterClear: true)
-        try await waitUntil { editor.shownCompletions.count == 2 }
+        try await waitOrFail { editor.shownCompletions.count == 2 }
         XCTAssertEqual(editor.shownCompletions.last, " agreed on a date.")
         XCTAssertEqual(model.requests.filter { $0 == context }.count, 1, "The model was asked once")
 
         // Typing the start of the completion shows the rest of it, from the same answer.
         edit(editor, context + " agreed o", in: pipeline)
         pipeline.scheduleCheck(requestsAutocompleteAfterClear: true)
-        try await waitUntil { editor.shownCompletions.count == 3 }
+        try await waitOrFail { editor.shownCompletions.count == 3 }
         XCTAssertEqual(editor.shownCompletions.last, "n a date.")
         XCTAssertEqual(editor.shownCompletionsContinueTypedText.last, true)
         XCTAssertFalse(model.requests.contains(context + " agreed o"))
@@ -249,13 +249,13 @@ final class EditorFlowPipelineTests: XCTestCase {
 
         edit(editor, "This is the first", in: pipeline)
         pipeline.scheduleCheck(requestsAutocompleteAfterClear: true)
-        try await waitUntil { model.answered == 1 }
-        try await waitUntil { editor.ended.contains { $0.owner == .autocomplete && $0.reason == .validationRejected } }
+        try await waitOrFail { model.answered == 1 }
+        try await waitOrFail { editor.ended.contains { $0.owner == .autocomplete && $0.reason == .validationRejected } }
         XCTAssertEqual(editor.shownCompletions, [])
 
         edit(editor, "This is the first, then the next", in: pipeline)
         pipeline.scheduleCheck(requestsAutocompleteAfterClear: true)
-        try await waitUntil { editor.shownCompletions == [" and the second one."] }
+        try await waitOrFail { editor.shownCompletions == [" and the second one."] }
 
         // The context the model could not answer is not asked again.
         edit(editor, "This is the first", in: pipeline)
@@ -305,7 +305,7 @@ final class EditorFlowPipelineTests: XCTestCase {
         pipeline.noteCompletionTaken()
         pipeline.scheduleCheck()
 
-        try await waitUntil { editor.shownCompletions == [" before the launch."] }
+        try await waitOrFail { editor.shownCompletions == [" before the launch."] }
     }
 
     func testTheCompletionAfterTheOneShownIsAskedForWhileItShows() async throws {
@@ -319,14 +319,14 @@ final class EditorFlowPipelineTests: XCTestCase {
 
         edit(editor, "We read the plan and", in: pipeline)
         pipeline.scheduleCheck(requestsAutocompleteAfterClear: true)
-        try await waitUntil { editor.shownCompletions == [" agreed on a date"] }
-        try await waitUntil { model.requests.contains("We read the plan and agreed on a date") }
+        try await waitOrFail { editor.shownCompletions == [" agreed on a date"] }
+        try await waitOrFail { model.requests.contains("We read the plan and agreed on a date") }
 
         // The user takes it all: the next completion comes from the answer already in.
         edit(editor, "We read the plan and agreed on a date", in: pipeline)
         pipeline.noteCompletionTaken()
         pipeline.scheduleCheck()
-        try await waitUntil { editor.shownCompletions.count == 2 }
+        try await waitOrFail { editor.shownCompletions.count == 2 }
         XCTAssertEqual(editor.shownCompletions.last, " before the launch.")
         XCTAssertEqual(
             model.requests.filter { $0 == "We read the plan and agreed on a date" }.count,
@@ -350,15 +350,15 @@ final class EditorFlowPipelineTests: XCTestCase {
         try await scanRanges(pipeline)
 
         pipeline.scheduleCheck()
-        try await waitUntil { repair.answered == 1 }
+        try await waitOrFail { repair.answered == 1 }
         try await Task.sleep(nanoseconds: 60_000_000)
         XCTAssertEqual(editor.shownRepairs.count, 0, "The fix waits until the writer has paused")
-        try await waitUntil { editor.shownRepairs.count == 1 }
+        try await waitOrFail { editor.shownRepairs.count == 1 }
 
         // Again, but a key arrives during the pause.
         edit(editor, "We reads the plan!", in: pipeline)
         pipeline.scheduleCheck()
-        try await waitUntil { repair.answered == 2 }
+        try await waitOrFail { repair.answered == 2 }
         edit(editor, "We reads the plan! ", in: pipeline)
         pipeline.cancel()
         try await Task.sleep(nanoseconds: 350_000_000)
@@ -409,7 +409,7 @@ final class EditorFlowPipelineTests: XCTestCase {
         try await scanRanges(pipeline)
 
         pipeline.scheduleCheck()
-        try await waitUntil { editor.shownRepairs.count == 1 }
+        try await waitOrFail { editor.shownRepairs.count == 1 }
         let fix = try XCTUnwrap(editor.shownRepairs.first)
         XCTAssertEqual(
             fix.correctedSentence,
@@ -439,7 +439,7 @@ final class EditorFlowPipelineTests: XCTestCase {
         try await scanRanges(pipeline)
 
         pipeline.scheduleCheck()
-        try await waitUntil { editor.shownRepairs.count == 1 }
+        try await waitOrFail { editor.shownRepairs.count == 1 }
         let fix = try XCTUnwrap(editor.shownRepairs.first)
         XCTAssertEqual(fix.correctedSentence, "I received the package from the bus.", "\"bus\", not autocorrection's \"boy\"")
         XCTAssertEqual(fix.acceptance, .reviewOnly, "The model's repairs are reviewed")
@@ -466,7 +466,7 @@ final class EditorFlowPipelineTests: XCTestCase {
         try await scanRanges(pipeline)
 
         pipeline.scheduleCheck()
-        try await waitUntil { editor.shownRepairs.count == 1 }
+        try await waitOrFail { editor.shownRepairs.count == 1 }
         let fix = try XCTUnwrap(editor.shownRepairs.first)
         XCTAssertEqual(
             fix.correctedSentence,
@@ -521,29 +521,13 @@ final class EditorFlowPipelineTests: XCTestCase {
 
     private func scanRanges(_ pipeline: EditorFlowPipeline) async throws {
         pipeline.scheduleProtectedRangesRefresh(delayNanoseconds: 0)
-        try await waitUntil { pipeline.currentProtectedRanges != nil }
+        try await waitOrFail { pipeline.currentProtectedRanges != nil }
     }
 
     /// Replaces the text as one edit and rescans the protected Markdown, as an editor does.
     private func edit(_ editor: StandInEditor, _ text: String, in pipeline: EditorFlowPipeline) {
         editor.type(text)
         pipeline.scheduleProtectedRangesRefresh(delayNanoseconds: 0)
-    }
-
-    private func waitUntil(
-        timeout: TimeInterval = 2,
-        _ condition: () -> Bool,
-        file: StaticString = #filePath,
-        line: UInt = #line
-    ) async throws {
-        let deadline = Date().addingTimeInterval(timeout)
-        while !condition() {
-            guard Date() < deadline else {
-                XCTFail("The condition did not hold in time", file: file, line: line)
-                return
-            }
-            try await Task.sleep(nanoseconds: 5_000_000)
-        }
     }
 }
 

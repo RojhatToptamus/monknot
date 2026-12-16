@@ -63,7 +63,7 @@ final class FileOperationsScenarioTests: FileOperationsTestCase {
         try write("saved\n", "a.txt", in: root)
         let store = try await openStore(root, selecting: "a.txt")
         let a = try XCTUnwrap(doc(store, "a.txt"))
-        _ = await wait { !store.isDocumentLoading && store.documentText == "saved\n" }
+        _ = await waitUntil { !store.isDocumentLoading && store.documentText == "saved\n" }
         store.setOpenDocumentIDs([a.id])
         store.setDocumentText("unsaved edit\n")
         let pasteboard = makePasteboard()
@@ -215,7 +215,7 @@ final class FileOperationsScenarioTests: FileOperationsTestCase {
         try mkdir("Archive", in: root)
         let store = try await openStore(root, selecting: "Folder/n.md")
         let n = try XCTUnwrap(doc(store, "Folder/n.md"))
-        _ = await wait { !store.isDocumentLoading }
+        _ = await waitUntil { !store.isDocumentLoading }
         store.setOpenDocumentIDs([n.id])
         store.setDocumentText("# N edited\n")
         let pasteboard = makePasteboard()
@@ -239,7 +239,7 @@ final class FileOperationsScenarioTests: FileOperationsTestCase {
         let store = try await openStore(root, selecting: "n.md")
         let n = try XCTUnwrap(doc(store, "n.md"))
         let a = try XCTUnwrap(doc(store, "a.md"))
-        _ = await wait { !store.isDocumentLoading }
+        _ = await waitUntil { !store.isDocumentLoading }
         store.setOpenDocumentIDs([n.id])
         store.setDocumentText("# N\n[a](a.md)\n")
 
@@ -259,7 +259,7 @@ final class FileOperationsScenarioTests: FileOperationsTestCase {
         try mkdir("Archive/Deep", in: root)
         let store = try await openStore(root, selecting: "Notes/n.md")
         let n = try XCTUnwrap(doc(store, "Notes/n.md"))
-        _ = await wait { !store.isDocumentLoading }
+        _ = await waitUntil { !store.isDocumentLoading }
         store.setOpenDocumentIDs([n.id])
         store.setDocumentText("# N\n[top](../top.md)\n")
 
@@ -283,7 +283,7 @@ final class FileOperationsScenarioTests: FileOperationsTestCase {
         try mkdir("Archive", in: root)
         let store = try await openStore(root, selecting: "Folder/n.md")
         let n = try XCTUnwrap(doc(store, "Folder/n.md"))
-        _ = await wait { !store.isDocumentLoading }
+        _ = await waitUntil { !store.isDocumentLoading }
         store.setOpenDocumentIDs([n.id])
         store.setDocumentText("# N edited\n")
         let pasteboard = makePasteboard()
@@ -304,7 +304,7 @@ final class FileOperationsScenarioTests: FileOperationsTestCase {
         try mkdir("Archive", in: root)
         let store = try await openStore(root, selecting: "Folder/n.txt")
         let n = try XCTUnwrap(doc(store, "Folder/n.txt"))
-        _ = await wait { !store.isDocumentLoading }
+        _ = await waitUntil { !store.isDocumentLoading }
         store.setOpenDocumentIDs([n.id])
         store.setDocumentText("edited\n")
         let pasteboard = makePasteboard()
@@ -349,7 +349,7 @@ final class FileOperationsScenarioTests: FileOperationsTestCase {
         let windowA = try await openStore(rootA, selecting: "a.txt")
         let windowB = try await openStore(rootB)
         let a = try XCTUnwrap(doc(windowA, "a.txt"))
-        _ = await wait { !windowA.isDocumentLoading }
+        _ = await waitUntil { !windowA.isDocumentLoading }
         windowA.setOpenDocumentIDs([a.id])
         windowA.setDocumentText("unsaved\n")
         let pasteboard = makePasteboard()
@@ -473,7 +473,7 @@ final class FileOperationsScenarioTests: FileOperationsTestCase {
         try write("disk\n", "Folder/a.txt", in: root)
         let store = try await openStore(root, selecting: "Folder/a.txt")
         let a = try XCTUnwrap(doc(store, "Folder/a.txt"))
-        _ = await wait { !store.isDocumentLoading }
+        _ = await waitUntil { !store.isDocumentLoading }
         store.setOpenDocumentIDs([a.id])
         store.setDocumentText("unsaved\n")
 
@@ -482,7 +482,7 @@ final class FileOperationsScenarioTests: FileOperationsTestCase {
         XCTAssertEqual(try String(contentsOf: root.appendingPathComponent("Folder/a copy.txt"), encoding: .utf8), "unsaved\n")
 
         store.selectDocument(id: a.id)
-        _ = await wait { !store.isDocumentLoading }
+        _ = await waitUntil { !store.isDocumentLoading }
         store.duplicateItem(at: root.appendingPathComponent("Folder"))
         await idle(store)
         let inFolderCopy = try String(contentsOf: root.appendingPathComponent("Folder copy/a.txt"), encoding: .utf8)
@@ -602,7 +602,7 @@ final class FileOperationsScenarioTests: FileOperationsTestCase {
         await idle(store)
         let first = try XCTUnwrap(store.selectedDocument)
         XCTAssertTrue(first.relativePath.hasPrefix("inbox/") && first.relativePath.hasSuffix(" Shopping list.md"), first.relativePath)
-        _ = await wait { !store.isDocumentLoading }
+        _ = await waitUntil { !store.isDocumentLoading }
         XCTAssertTrue(store.documentText.contains("milk\neggs"))
 
         pasteboard.clearContents()
@@ -611,7 +611,7 @@ final class FileOperationsScenarioTests: FileOperationsTestCase {
         await idle(store)
         let second = try XCTUnwrap(store.selectedDocument)
         XCTAssertTrue(second.relativePath.hasSuffix(" Meeting - Q3 plan.md"), second.relativePath)
-        _ = await wait { !store.isDocumentLoading }
+        _ = await waitUntil { !store.isDocumentLoading }
         XCTAssertTrue(store.documentText.hasPrefix("# Meeting: Q3 plan\n"), store.documentText)
 
         pasteboard.clearContents()
@@ -669,7 +669,7 @@ final class FileOperationsScenarioTests: FileOperationsTestCase {
         XCTAssertTrue(rtfPasted, "RTF-only clipboard")
         XCTAssertTrue(htmlPasted, "HTML-only clipboard")
         XCTAssertNil(store.errorMessage)
-        _ = await wait { !store.isDocumentLoading }
+        _ = await waitUntil { !store.isDocumentLoading }
         XCTAssertTrue(store.selectedDocument?.relativePath.hasSuffix(" Html words here.md") == true, store.selectedDocument?.relativePath ?? "")
         XCTAssertTrue(store.documentText.contains("Html words here"), store.documentText)
         XCTAssertFalse(store.documentText.contains("<p>"), store.documentText)
@@ -688,7 +688,7 @@ final class FileOperationsScenarioTests: FileOperationsTestCase {
         // A plain Finder drag of workspace items proposes Move (the drag cursor says move).
         XCTAssertFalse(SidebarFileDrop.copies(urls, workspaceURL: root, isOptionPressed: false))
         store.dropFileURLs(urls, into: root.appendingPathComponent("Sub"), copying: false)
-        _ = await wait { self.names("Sub", in: root).count == 2 && !store.isBusy }
+        _ = await waitUntil { self.names("Sub", in: root).count == 2 && !store.isBusy }
         XCTAssertNil(store.errorMessage)
         XCTAssertEqual(names("Sub", in: root), ["a.txt", "b.txt"])
         XCTAssertEqual(names("", in: root), ["Sub"])
@@ -707,7 +707,7 @@ final class FileOperationsScenarioTests: FileOperationsTestCase {
 
         store.dropFileURLs(urls, into: root.appendingPathComponent("Archive"), copying: false)
         for _ in 0..<3 {
-            _ = await wait { !store.isBusy }
+            _ = await waitUntil { !store.isBusy }
             if let review = store.pendingMarkdownLinkMoveReview {
                 store.confirmMarkdownLinkMoveReview(id: review.id)
             }
@@ -731,7 +731,7 @@ final class FileOperationsScenarioTests: FileOperationsTestCase {
         let store = try await openStore(root)
 
         store.dropFileURLs([root.appendingPathComponent("a.txt"), outside.appendingPathComponent("o.txt")], into: root.appendingPathComponent("Sub"))
-        _ = await wait { self.names("Sub", in: root).count == 2 && !store.isBusy }
+        _ = await waitUntil { self.names("Sub", in: root).count == 2 && !store.isBusy }
         XCTAssertNil(store.errorMessage)
         XCTAssertEqual(names("Sub", in: root), ["a.txt", "o.txt"])
         XCTAssertEqual(names("", in: root), ["Sub"])
@@ -748,7 +748,7 @@ final class FileOperationsScenarioTests: FileOperationsTestCase {
         let store = try await openStore(root)
 
         store.dropFileURLs(["a.txt", "b.txt", "c.txt"].map { root.appendingPathComponent($0) }, into: root.appendingPathComponent("Sub"))
-        _ = await wait { self.names("Sub", in: root).count == 3 && !store.isBusy }
+        _ = await waitUntil { self.names("Sub", in: root).count == 3 && !store.isBusy }
         await idle(store)
         XCTAssertEqual(names("Sub", in: root), ["a.txt", "b.txt", "c.txt"])
         XCTAssertEqual(names("", in: root), ["Sub", "b.txt"])
@@ -767,7 +767,7 @@ final class FileOperationsScenarioTests: FileOperationsTestCase {
         let store = try await openStore(root)
 
         store.dropFileURLs(["x.txt", "a.md", "y.txt"].map { root.appendingPathComponent($0) }, into: root.appendingPathComponent("Archive"))
-        _ = await wait { store.pendingMarkdownLinkMoveReview != nil }
+        _ = await waitUntil { store.pendingMarkdownLinkMoveReview != nil }
         let review = try XCTUnwrap(store.pendingMarkdownLinkMoveReview)
         store.cancelMarkdownLinkMoveReview(id: review.id)
         try await Task.sleep(nanoseconds: 300_000_000)
@@ -791,7 +791,7 @@ final class FileOperationsScenarioTests: FileOperationsTestCase {
         let other = try XCTUnwrap(doc(store, "other.txt"))
 
         store.dropFileURLs(["a.md", "b.txt"].map { root.appendingPathComponent($0) }, into: root.appendingPathComponent("Archive"))
-        _ = await wait { store.pendingMarkdownLinkMoveReview != nil }
+        _ = await waitUntil { store.pendingMarkdownLinkMoveReview != nil }
         XCTAssertNotNil(store.pendingMarkdownLinkMoveReview)
 
         store.renameDocument(id: other.id, to: "renamed.txt")
@@ -815,11 +815,11 @@ final class FileOperationsScenarioTests: FileOperationsTestCase {
         let store = try await openStore(root)
 
         store.dropFileURLs(["a.md", "b.txt"].map { root.appendingPathComponent($0) }, into: root.appendingPathComponent("Archive"))
-        _ = await wait { store.pendingMarkdownLinkMoveReview != nil }
+        _ = await waitUntil { store.pendingMarkdownLinkMoveReview != nil }
         XCTAssertNotNil(store.pendingMarkdownLinkMoveReview)
 
         store.dropFileURLs([root.appendingPathComponent("c.txt")], into: root.appendingPathComponent("Archive"))
-        _ = await wait { self.names("Archive", in: root) == ["c.txt"] && !store.isBusy }
+        _ = await waitUntil { self.names("Archive", in: root) == ["c.txt"] && !store.isBusy }
         await settle(store)
         XCTAssertNil(store.pendingMarkdownLinkMoveReview)
         XCTAssertNil(store.errorMessage)
@@ -838,7 +838,7 @@ final class FileOperationsScenarioTests: FileOperationsTestCase {
         let store = try await openStore(root)
 
         store.dropFileURLs([root.appendingPathComponent("a.txt"), outside.appendingPathComponent(".env")], into: root.appendingPathComponent("Sub"))
-        _ = await wait { self.names("Sub", in: root).count == 2 && !store.isBusy }
+        _ = await waitUntil { self.names("Sub", in: root).count == 2 && !store.isBusy }
         await idle(store)
         XCTAssertEqual(names("Sub", in: root), ["a.txt", ".env"])
         XCTAssertEqual(store.errorMessage, "Pasted .env, but Monknot does not show this kind of item.")
@@ -902,7 +902,7 @@ final class FileOperationsScenarioTests: FileOperationsTestCase {
         try write("x\n", "Other/b.txt", in: root)
         let store = try await openStore(root, selecting: "a.md")
         let a = try XCTUnwrap(doc(store, "a.md"))
-        _ = await wait { !store.isDocumentLoading }
+        _ = await waitUntil { !store.isDocumentLoading }
         store.setOpenDocumentIDs([a.id])
         store.setDocumentText("# a typing\n")
 
@@ -929,7 +929,7 @@ final class FileOperationsScenarioTests: FileOperationsTestCase {
         try write("x\n", "Other/b.txt", in: root)
         let store = try await openStore(root, selecting: "a.md")
         let a = try XCTUnwrap(doc(store, "a.md"))
-        _ = await wait { !store.isDocumentLoading }
+        _ = await waitUntil { !store.isDocumentLoading }
         store.setOpenDocumentIDs([a.id])
         store.setDocumentText("[b](Other/b.txt) typing\n")
 
@@ -987,7 +987,7 @@ final class FileOperationsScenarioTests: FileOperationsTestCase {
         try write("ext\n", "ext.md", in: root)
         try FileManager.default.removeItem(at: root.appendingPathComponent("doomed.txt"))
         await idle(store)
-        let converged = await wait(timeout: 6) {
+        let converged = await waitUntil(timeout: 6) {
             Set(store.documents.map(\.relativePath)) == ["a.txt", "a copy.txt", "ext.md"]
         }
         XCTAssertTrue(converged, "\(store.documents.map(\.relativePath))")
@@ -1010,7 +1010,7 @@ final class FileOperationsScenarioTests: FileOperationsTestCase {
             modifiedOnlyPaths: [],
             requiresFullRescan: false
         ))
-        let converged = await wait(timeout: 6) {
+        let converged = await waitUntil(timeout: 6) {
             Set(store.documents.map(\.relativePath)) == ["a.txt", "a copy.txt"]
         }
         XCTAssertTrue(converged, "\(store.documents.map(\.relativePath))")
@@ -1027,7 +1027,7 @@ final class FileOperationsScenarioTests: FileOperationsTestCase {
 
         scanner.hold()
         store.duplicateItem(at: root.appendingPathComponent("a.txt"))
-        let scanned = await wait(timeout: 6) { scanner.waitingScanCount == 1 }
+        let scanned = await waitUntil(timeout: 6) { scanner.waitingScanCount == 1 }
         XCTAssertTrue(scanned)
         let doomed = root.appendingPathComponent("doomed.txt").standardizedFileURL.path
         try FileManager.default.removeItem(atPath: doomed)
@@ -1040,7 +1040,7 @@ final class FileOperationsScenarioTests: FileOperationsTestCase {
         scanner.release()
         await idle(store)
 
-        let converged = await wait(timeout: 6) {
+        let converged = await waitUntil(timeout: 6) {
             Set(store.documents.map(\.relativePath)) == ["a.txt", "a copy.txt"]
         }
         XCTAssertTrue(converged, "\(store.documents.map(\.relativePath))")
@@ -1083,7 +1083,7 @@ final class FileOperationsScenarioTests: FileOperationsTestCase {
         let store = try await openStore(root, selecting: "b.md")
         let a = try XCTUnwrap(doc(store, "a.md"))
         store.selectDocument(id: a.id)
-        _ = await wait(timeout: 3) { store.recentDocuments().contains { $0.documentID == a.id } }
+        _ = await waitUntil(timeout: 3) { store.recentDocuments().contains { $0.documentID == a.id } }
         XCTAssertTrue(store.recentDocuments().contains { $0.documentID == a.id })
 
         store.renameDocument(id: a.id, to: "renamed")

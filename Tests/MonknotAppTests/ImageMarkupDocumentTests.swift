@@ -143,7 +143,6 @@ final class ImageMarkupDocumentTests: WorkspaceStorePDFTestCase {
 
     func testSavingAMarkedUpImageWritesTheImageAndReopensIt() async throws {
         let root = try makeTemporaryDirectory()
-        defer { try? FileManager.default.removeItem(at: root) }
         let imageURL = root.appendingPathComponent("Screenshot.png")
         let imageData = try encode(makeNoiseImage(), as: .png)
         try imageData.write(to: imageURL)

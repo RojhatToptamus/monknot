@@ -39,7 +39,6 @@ final class WorkspaceStoreLoadingTests: WorkspaceStoreConflictTestCase {
 
     func testStarterWorkspaceEligibilityWaitsForCompletedEmptyWorkspaceScan() async throws {
         let root = try makeTemporaryDirectory()
-        defer { try? FileManager.default.removeItem(at: root) }
 
         let store = makeWorkspaceStore()
         XCTAssertFalse(store.canBootstrapStarterWorkspace)
@@ -58,7 +57,6 @@ final class WorkspaceStoreLoadingTests: WorkspaceStoreConflictTestCase {
 
     func testStarterWorkspaceEligibilityIsFalseForLoadedWorkspaceWithDocuments() async throws {
         let root = try makeTemporaryDirectory()
-        defer { try? FileManager.default.removeItem(at: root) }
 
         try "# Existing\n".write(to: root.appendingPathComponent("Existing.md"), atomically: true, encoding: .utf8)
 
@@ -74,7 +72,6 @@ final class WorkspaceStoreLoadingTests: WorkspaceStoreConflictTestCase {
 
     func testWorkspaceLoadDoesNotScheduleSearchPrewarmInBackground() async throws {
         let root = try makeTemporaryDirectory()
-        defer { try? FileManager.default.removeItem(at: root) }
 
         WorkspaceTextContentCache.shared.invalidateAll()
         WorkspaceSearchIndex.shared.invalidateAll()
@@ -92,7 +89,6 @@ final class WorkspaceStoreLoadingTests: WorkspaceStoreConflictTestCase {
 
     func testWorkspaceSearchSnapshotsIncludeActiveAndInactiveDirtyBuffersUntilSave() async throws {
         let root = try makeTemporaryDirectory()
-        defer { try? FileManager.default.removeItem(at: root) }
         let firstURL = root.appendingPathComponent("A.md")
         let secondURL = root.appendingPathComponent("B.md")
         try "# A\n".write(to: firstURL, atomically: true, encoding: .utf8)
@@ -127,7 +123,6 @@ final class WorkspaceStoreLoadingTests: WorkspaceStoreConflictTestCase {
 
     func testReselectingCachedCleanTextDocumentDoesNotEnterLoadingState() async throws {
         let root = try makeTemporaryDirectory()
-        defer { try? FileManager.default.removeItem(at: root) }
 
         let firstURL = root.appendingPathComponent("A.md")
         let secondURL = root.appendingPathComponent("B.md")
@@ -170,7 +165,6 @@ final class WorkspaceStoreLoadingTests: WorkspaceStoreConflictTestCase {
 
     func testOversizedCachedTextDocumentDoesNotOpenInEditor() async throws {
         let root = try makeTemporaryDirectory()
-        defer { try? FileManager.default.removeItem(at: root) }
 
         let fileURL = root.appendingPathComponent("Huge.md")
         let largeText = String(
@@ -220,7 +214,6 @@ final class WorkspaceStoreLoadingTests: WorkspaceStoreConflictTestCase {
 
     func testFilesThatCannotOpenAreNotAddedToRecents() async throws {
         let root = try makeTemporaryDirectory()
-        defer { try? FileManager.default.removeItem(at: root) }
         let hugeURL = root.appendingPathComponent("Huge.md")
         try String(repeating: "x", count: Int(WorkspaceStore.interactiveTextOpenMaxBytes) + 1)
             .write(to: hugeURL, atomically: true, encoding: .utf8)
@@ -247,7 +240,6 @@ final class WorkspaceStoreLoadingTests: WorkspaceStoreConflictTestCase {
 
     func testLoadFailureClearsWhenAnotherDocumentOpens() async throws {
         let root = try makeTemporaryDirectory()
-        defer { try? FileManager.default.removeItem(at: root) }
 
         let hugeURL = root.appendingPathComponent("Huge.md")
         try String(repeating: "x", count: Int(WorkspaceStore.interactiveTextOpenMaxBytes) + 1)
@@ -269,7 +261,6 @@ final class WorkspaceStoreLoadingTests: WorkspaceStoreConflictTestCase {
 
     func testReloadSelectedDocumentFromDiskDiscardsLocalEdits() async throws {
         let root = try makeTemporaryDirectory()
-        defer { try? FileManager.default.removeItem(at: root) }
 
         let fileURL = root.appendingPathComponent("Reload.md")
         try "# Reload\n".write(to: fileURL, atomically: true, encoding: .utf8)

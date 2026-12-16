@@ -116,24 +116,6 @@ final class PDFTabInteractionTests: XCTestCase {
     private func settleLayout() async {
         try? await Task.sleep(nanoseconds: 100_000_000)
     }
-
-    private func waitUntil(
-        timeoutNanoseconds: UInt64 = 1_000_000_000,
-        condition: @escaping @MainActor () -> Bool
-    ) async -> Bool {
-        let stepNanoseconds: UInt64 = 10_000_000
-        var elapsed: UInt64 = 0
-
-        while elapsed < timeoutNanoseconds {
-            if condition() {
-                return true
-            }
-            try? await Task.sleep(nanoseconds: stepNanoseconds)
-            elapsed += stepNanoseconds
-        }
-
-        return condition()
-    }
 }
 
 @MainActor

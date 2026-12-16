@@ -7,7 +7,6 @@ import XCTest
 final class WorkspacePDFSearchServiceTests: WorkspaceSearchServiceTestCase {
     func testSearchReturnsPageMatchesForPDFDocuments() throws {
         let root = try makeTemporaryDirectory()
-        defer { try? FileManager.default.removeItem(at: root) }
         let pdf = root.appendingPathComponent("guide.pdf")
         try writeSearchablePDF("PDF heading\nNeedle in a searchable PDF page", to: pdf)
 
@@ -23,7 +22,6 @@ final class WorkspacePDFSearchServiceTests: WorkspaceSearchServiceTestCase {
 
     func testSearchReturnsMatchesAcrossPDFPages() throws {
         let root = try makeTemporaryDirectory()
-        defer { try? FileManager.default.removeItem(at: root) }
         let pdf = root.appendingPathComponent("guide.pdf")
         try writeSearchablePDF(pages: [
             "Needle on page one",
@@ -41,7 +39,6 @@ final class WorkspacePDFSearchServiceTests: WorkspaceSearchServiceTestCase {
 
     func testPDFSearchReturnsAnnotationContents() throws {
         let root = try makeTemporaryDirectory()
-        defer { try? FileManager.default.removeItem(at: root) }
         let pdf = root.appendingPathComponent("annotated.pdf")
         try writeAnnotatedPDF(pageText: "Visible PDF text", annotationText: "Reviewer-only annotation needle", to: pdf)
 
@@ -57,7 +54,6 @@ final class WorkspacePDFSearchServiceTests: WorkspaceSearchServiceTestCase {
 
     func testPDFSearchUsesDirtyDataOverrideBeforeDiskData() throws {
         let root = try makeTemporaryDirectory()
-        defer { try? FileManager.default.removeItem(at: root) }
         let pdf = root.appendingPathComponent("annotated.pdf")
         let dirtyPDF = root.appendingPathComponent("dirty.pdf")
         try writeAnnotatedPDF(pageText: "Visible PDF text", annotationText: "Disk-only annotation needle", to: pdf)
@@ -91,7 +87,6 @@ final class WorkspacePDFSearchServiceTests: WorkspaceSearchServiceTestCase {
 
     func testPDFSearchUsesCacheAndRefreshesAfterFileMutation() throws {
         let root = try makeTemporaryDirectory()
-        defer { try? FileManager.default.removeItem(at: root) }
         let pdf = root.appendingPathComponent("guide.pdf")
         try writeSearchablePDF("Cached needle", to: pdf)
 

@@ -64,26 +64,26 @@ final class UndoKeyRoutingTests: FileOperationsTestCase {
 
         let note = root.appendingPathComponent("note.md")
         store.openWorkspace(root, selecting: note)
-        let opened = await wait(timeout: 10) { !store.isBusy && store.documentText == "# Note\n" }
+        let opened = await waitUntil(timeout: 10) { !store.isBusy && store.documentText == "# Note\n" }
         XCTAssertTrue(opened)
         store.testing_stopFileWatcher()
 
         store.replaceInWorkspace(find: "beta", replacement: "gamma")
-        _ = await wait { !store.isBusy && store.canUndoWorkspaceReplace }
+        _ = await waitUntil { !store.isBusy && store.canUndoWorkspaceReplace }
         store.moveItem(id: root.appendingPathComponent("other.md").standardizedFileURL.path, toDirectory: root.appendingPathComponent("Archive"))
         await settle(store)
         XCTAssertTrue(store.canUndoWorkspaceReplace, "The move leaves the Replace's note alone")
         XCTAssertTrue(store.fileOperationUndo.undoPrecedesWorkspaceReplace)
 
         var editor: NSView?
-        let editorShown = await wait(timeout: 15) {
+        let editorShown = await waitUntil(timeout: 15) {
             editor = Self.editingView(in: host, mode: mode)
             return editor != nil
         }
         XCTAssertTrue(editorShown, "The \(mode.rawValue) editor shows")
         let editingView = try XCTUnwrap(editor)
         window.makeFirstResponder(editingView)
-        _ = await wait { MonknotNativePasteboardCommand.hasNativeEditingFocus }
+        _ = await waitUntil { MonknotNativePasteboardCommand.hasNativeEditingFocus }
         XCTAssertTrue(MonknotNativePasteboardCommand.hasNativeEditingFocus)
         XCTAssertFalse(MonknotNativeUndoCommand.canUndo, "The text has nothing to undo")
 
@@ -99,13 +99,13 @@ final class UndoKeyRoutingTests: FileOperationsTestCase {
         let tree = try XCTUnwrap(Self.sidebarTree(in: host))
         window.makeFirstResponder(tree)
         pressCommandZ(in: window)
-        let moveUndone = await wait { self.names("", in: root).contains("other.md") && !store.isBusy }
+        let moveUndone = await waitUntil { self.names("", in: root).contains("other.md") && !store.isBusy }
         XCTAssertTrue(moveUndone)
 
         // With the move undone, the Replace is next, from the text too.
         window.makeFirstResponder(editingView)
         pressCommandZ(in: window)
-        let replaceUndone = await wait {
+        let replaceUndone = await waitUntil {
             (try? String(contentsOf: root.appendingPathComponent("a.md"), encoding: .utf8)) == "alpha beta\n"
         }
         XCTAssertTrue(replaceUndone)

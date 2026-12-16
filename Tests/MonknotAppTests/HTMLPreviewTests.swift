@@ -87,7 +87,7 @@ final class HTMLPreviewTests: WorkspaceStoreTestCase {
         // A preview opened on text that is already unsaved shows that text, with its files.
         pane.model.isSplitViewEnabled = false
         pane.model.editorMode = .source
-        let closed = await waitUntil { pane.webView == nil }
+        let closed = await waitWhileTheAppRuns { pane.webView == nil }
         XCTAssertTrue(closed)
         pane.model.editorMode = .preview
         await pane.waitForPage("document.getElementById('text').textContent", toBe: "draft 10")
@@ -117,7 +117,7 @@ final class HTMLPreviewTests: WorkspaceStoreTestCase {
         let scrollView = try XCTUnwrap(source.enclosingScrollView)
 
         try await pane.run("document.documentElement.scrollTop = document.documentElement.scrollHeight")
-        let followed = await waitUntil { scrollView.documentVisibleRect.minY > source.frame.height / 2 }
+        let followed = await waitWhileTheAppRuns { scrollView.documentVisibleRect.minY > source.frame.height / 2 }
         XCTAssertTrue(followed, "Source is at \(scrollView.documentVisibleRect.minY) of \(source.frame.height)")
         let place = pane.store.selectedDocumentID.flatMap { pane.model.viewportStates[$0]?.htmlPreviewScrollPosition }
         XCTAssertGreaterThan(place?.y ?? 0, 1_000, "The tab keeps the page's place")
@@ -149,10 +149,10 @@ final class HTMLPreviewTests: WorkspaceStoreTestCase {
 
         pane.model.documentSearch.present()
         pane.model.documentSearch.setQuery("Harbour")
-        let counted = await waitUntil { pane.model.documentSearch.totalCount == 4 }
+        let counted = await waitWhileTheAppRuns { pane.model.documentSearch.totalCount == 4 }
         XCTAssertTrue(counted, "Found \(pane.model.documentSearch.countText)")
         pane.model.documentSearch.findPrevious()
-        let wrapped = await waitUntil { pane.model.documentSearch.currentIndex == 4 }
+        let wrapped = await waitWhileTheAppRuns { pane.model.documentSearch.currentIndex == 4 }
         XCTAssertTrue(wrapped, "Shows \(pane.model.documentSearch.countText)")
         let after = try await pane.value("document.body.innerHTML + document.documentElement.scrollHeight") as? String
         XCTAssertEqual(after, before, "Highlights never change the page")
@@ -171,7 +171,7 @@ final class HTMLPreviewTests: WorkspaceStoreTestCase {
         await pane.waitForPage("document.getElementById('text')?.textContent", toBe: "larger")
 
         pane.model.editorMode = .source
-        let closed = await waitUntil { pane.webView == nil }
+        let closed = await waitWhileTheAppRuns { pane.webView == nil }
         XCTAssertTrue(closed)
         XCTAssertEqual(pane.store.documentLoadFailure?.message.contains("opens text files up to 4.0 MB"), true)
     }
@@ -216,14 +216,14 @@ final class HTMLPreviewTests: WorkspaceStoreTestCase {
         XCTAssertEqual(pane.model.linkRequests, [], "A page opens nothing on its own")
 
         try await pane.click("#web")
-        let openedWeb = await waitUntil { pane.model.linkRequests == ["https://example.invalid/guide"] }
+        let openedWeb = await waitWhileTheAppRuns { pane.model.linkRequests == ["https://example.invalid/guide"] }
         XCTAssertTrue(openedWeb, "\(pane.model.linkRequests)")
         try await pane.click("#file")
         let file = root.appendingPathComponent("other.html").absoluteString + "#part"
-        let openedFile = await waitUntil { pane.model.linkRequests.last == file }
+        let openedFile = await waitWhileTheAppRuns { pane.model.linkRequests.last == file }
         XCTAssertTrue(openedFile, "\(pane.model.linkRequests)")
         try await pane.click("#button")
-        let followedScript = await waitUntil { pane.model.linkRequests.count == 3 }
+        let followedScript = await waitWhileTheAppRuns { pane.model.linkRequests.count == 3 }
         XCTAssertTrue(followedScript, "A button's script may leave the page as a link does")
         try await pane.click("#section")
         await pane.waitForPage("location.hash + (scrollY > 1000)", toBe: "#endtrue")
@@ -290,17 +290,17 @@ final class HTMLPreviewTests: WorkspaceStoreTestCase {
         """])
         let pane = try await openPane(root, "page.html")
         for (message, accepts) in [("Saved", true), ("Continue?", false), ("Name?", true)] {
-            let shown = await waitUntil { pane.sheetText.contains(message) }
+            let shown = await waitWhileTheAppRuns { pane.sheetText.contains(message) }
             guard shown else { return XCTFail("No sheet for \(message)") }
             try pane.answerSheet(accepting: accepts)
         }
         await pane.waitForPage("window.answers", toBe: "false,Ada")
 
         // The download the page started on its own never showed; one the user asks for asks where to.
-        let idle = await waitUntil { pane.window.attachedSheet == nil }
+        let idle = await waitWhileTheAppRuns { pane.window.attachedSheet == nil }
         XCTAssertTrue(idle)
         try await pane.click("#save")
-        let asksWhere = await waitUntil { (pane.window.attachedSheet as? NSSavePanel)?.nameFieldStringValue == "notes.txt" }
+        let asksWhere = await waitWhileTheAppRuns { (pane.window.attachedSheet as? NSSavePanel)?.nameFieldStringValue == "notes.txt" }
         XCTAssertTrue(asksWhere)
     }
 
@@ -320,7 +320,7 @@ final class HTMLPreviewTests: WorkspaceStoreTestCase {
             let pane = try await openPane(root, "page.html")
             // Held here, so the page stops because its view went away, not because WebKit freed it.
             let webView = try XCTUnwrap(pane.webView)
-            let ticking = await waitUntil { server.count > 3 }
+            let ticking = await waitWhileTheAppRuns { server.count > 3 }
             XCTAssertTrue(ticking)
             if let next {
                 try await pane.open(next)
@@ -333,7 +333,7 @@ final class HTMLPreviewTests: WorkspaceStoreTestCase {
             XCTAssertEqual(server.count, 0, "The page still runs after \(next ?? "its window closed")")
             if next == nil {
                 NotificationCenter.default.post(name: NSWindow.didBecomeKeyNotification, object: pane.window)
-                let runsAgain = await waitUntil { server.count > 3 }
+                let runsAgain = await waitWhileTheAppRuns { server.count > 3 }
                 XCTAssertTrue(runsAgain, "A window that shows again shows its page again")
             }
             withExtendedLifetime(webView) {}
@@ -387,7 +387,7 @@ final class HTMLPreviewTests: WorkspaceStoreTestCase {
     ) async throws -> Pane {
         let store = makeWorkspaceStore()
         store.openWorkspace(root)
-        let loaded = await waitUntil { !store.isBusy && store.workspaceURL != nil }
+        let loaded = await waitWhileTheAppRuns { !store.isBusy && store.workspaceURL != nil }
         XCTAssertTrue(loaded, "Workspace did not load")
         store.testing_stopFileWatcher()
         let pane = Pane(store: store, split: split, contentWidthPercent: contentWidthPercent, appearance: appearance)
@@ -397,15 +397,14 @@ final class HTMLPreviewTests: WorkspaceStoreTestCase {
     }
 }
 
+/// `waitUntil`, with the window's own events delivered meanwhile as a running app would: a sheet
+/// opens and a page loads through them.
 @MainActor
-private func waitUntil(timeout: TimeInterval = 5, _ condition: @escaping @MainActor () async -> Bool) async -> Bool {
-    let deadline = Date().addingTimeInterval(timeout)
-    while Date() < deadline {
+private func waitWhileTheAppRuns(_ condition: @MainActor () async -> Bool) async -> Bool {
+    await waitUntil {
         deliverPendingAppKitEvents()
-        if await condition() { return true }
-        try? await Task.sleep(nanoseconds: 20_000_000)
+        return await condition()
     }
-    return await condition()
 }
 
 @MainActor
@@ -458,7 +457,7 @@ private final class Pane {
         let document = try XCTUnwrap(store.documents.first { $0.displayName == name })
         XCTAssertTrue(store.selectDocument(id: document.id))
         let showsPage = document.capabilities.canPreviewHTML && model.editorMode == .preview
-        let opened = await waitUntil { !self.store.isDocumentLoading && (self.webView != nil) == showsPage }
+        let opened = await waitWhileTheAppRuns { !self.store.isDocumentLoading && (self.webView != nil) == showsPage }
         XCTAssertTrue(opened)
     }
 
@@ -494,7 +493,7 @@ private final class Pane {
 
     func waitForPage(_ script: String, toBe expected: String, file: StaticString = #filePath, line: UInt = #line) async {
         var last: Any?
-        let matched = await waitUntil {
+        let matched = await waitWhileTheAppRuns {
             last = try? await self.value(script)
             return last as? String == expected
         }

@@ -25,7 +25,6 @@ final class WorkspacePasteboardExportServiceTests: XCTestCase {
 
     func testCopyRelativePathWritesUnquotedWorkspacePath() throws {
         let root = try makeTemporaryDirectory()
-        defer { try? FileManager.default.removeItem(at: root) }
         let folder = root.appendingPathComponent("Notes Folder", isDirectory: true)
         let file = folder.appendingPathComponent("Reader's Note.md")
         try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
@@ -47,7 +46,6 @@ final class WorkspacePasteboardExportServiceTests: XCTestCase {
 
     func testInvalidRelativePathDoesNotChangePasteboard() throws {
         let root = try makeTemporaryDirectory()
-        defer { try? FileManager.default.removeItem(at: root) }
         let missing = root.appendingPathComponent("Removed.md")
         let pasteboard = makePasteboard()
         defer { pasteboard.clearContents() }
@@ -120,7 +118,6 @@ final class WorkspacePasteboardExportServiceTests: XCTestCase {
 
     func testFailedPlainTextWriteKeepsRestoredFileTransferAlive() throws {
         let root = try makeTemporaryDirectory()
-        defer { try? FileManager.default.removeItem(at: root) }
         let sourceURL = root.appendingPathComponent("Source.md")
         try "source".write(to: sourceURL, atomically: true, encoding: .utf8)
         let pasteboard = makePasteboard()
@@ -144,7 +141,6 @@ final class WorkspacePasteboardExportServiceTests: XCTestCase {
 
     func testCopiedFileCarriesASnapshotAndItsWorkspaceURL() throws {
         let root = try makeTemporaryDirectory()
-        defer { try? FileManager.default.removeItem(at: root) }
         let sourceURL = root.appendingPathComponent("Source.md")
         let folderURL = root.appendingPathComponent("Folder", isDirectory: true)
         try "source".write(to: sourceURL, atomically: true, encoding: .utf8)
@@ -183,7 +179,6 @@ final class WorkspacePasteboardExportServiceTests: XCTestCase {
     /// A file's snapshot holds its unsaved text in place of the saved one; the file stays as saved.
     func testCopiedFileSnapshotHoldsItsUnsavedText() throws {
         let root = try makeTemporaryDirectory()
-        defer { try? FileManager.default.removeItem(at: root) }
         let sourceURL = root.appendingPathComponent("Source.md")
         try "saved".write(to: sourceURL, atomically: true, encoding: .utf8)
         let pasteboard = makePasteboard()
@@ -266,13 +261,6 @@ final class WorkspacePasteboardExportServiceTests: XCTestCase {
 
     private func makePasteboard() -> NSPasteboard {
         NSPasteboard(name: NSPasteboard.Name("monknot-export-\(UUID().uuidString)"))
-    }
-
-    private func makeTemporaryDirectory() throws -> URL {
-        let directory = FileManager.default.temporaryDirectory
-            .appendingPathComponent("WorkspacePasteboardExportServiceTests-\(UUID().uuidString)", isDirectory: true)
-        try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
-        return directory
     }
 
     private func makeTextPDFData(_ text: String) throws -> Data {

@@ -49,7 +49,7 @@ final class SidebarContextMenuTests: FileOperationsTestCase {
         XCTAssertEqual(SidebarMenuHarness.titles(h.contextMenu(at: try XCTUnwrap(h.emptyTreePoint()))), Self.emptyAreaMenu)
         try write("plain\n", "plain.txt", in: root)
         store.refresh()
-        let listed = await wait { self.rowIndex(h, "plain.txt") != nil }
+        let listed = await waitUntil { self.rowIndex(h, "plain.txt") != nil }
         XCTAssertTrue(listed)
         XCTAssertEqual(
             SidebarMenuHarness.titles(h.contextMenu(row: try XCTUnwrap(rowIndex(h, "plain.txt")))),
@@ -60,7 +60,7 @@ final class SidebarContextMenuTests: FileOperationsTestCase {
 
     func openRecents(_ h: SidebarMenuHarness, _ store: WorkspaceStore, recording document: WorkspaceDocument) async throws {
         store.selectDocument(id: document.id)
-        _ = await wait(timeout: 3) { store.recentDocuments().contains { $0.documentID == document.id } }
+        _ = await waitUntil(timeout: 3) { store.recentDocuments().contains { $0.documentID == document.id } }
         try await Task.sleep(nanoseconds: 300_000_000)
         let tree = try XCTUnwrap(h.treeFrameInWindow())
         await h.click(at: NSPoint(x: tree.midX, y: tree.minY - 16))
@@ -112,7 +112,7 @@ final class SidebarContextMenuTests: FileOperationsTestCase {
         let (root, store, h) = try await makeFixture()
         defer { h.close() }
         let a = try XCTUnwrap(doc(store, "docs/a.md"))
-        _ = await wait { !store.isDocumentLoading }
+        _ = await waitUntil { !store.isDocumentLoading }
         store.setOpenDocumentIDs([a.id])
         store.setDocumentText("# a edited\n")
         try await Task.sleep(nanoseconds: 300_000_000)
@@ -165,7 +165,7 @@ final class SidebarContextMenuTests: FileOperationsTestCase {
         XCTAssertEqual(names("docs", in: root), ["a.md", "b.md", "b copy.md"])
 
         // The duplicate's row shows once the tree has re-rendered.
-        let rendered = await wait(timeout: 3) { self.rowIndex(h, "docs/b copy.md") != nil }
+        let rendered = await waitUntil(timeout: 3) { self.rowIndex(h, "docs/b copy.md") != nil }
         XCTAssertTrue(rendered, "\(h.visibleRowPaths())")
         let renameIndex = try XCTUnwrap(rowIndex(h, "docs/b.md"))
         let opened = await h.performAndWaitForSheet("Rename", in: h.contextMenu(row: renameIndex))
@@ -205,7 +205,7 @@ final class SidebarContextMenuTests: FileOperationsTestCase {
         // Select a file outside docs, so only the expansion (not the selection) keeps docs open.
         let top = try XCTUnwrap(doc(store, "top.md"))
         store.selectDocument(id: top.id)
-        _ = await wait { !store.isDocumentLoading }
+        _ = await waitUntil { !store.isDocumentLoading }
         XCTAssertTrue(h.visibleRowPaths().contains("docs/a.md"))
 
         let opened = await h.performAndWaitForSheet("Rename", in: h.contextMenu(row: try XCTUnwrap(rowIndex(h, "docs"))))
@@ -213,7 +213,7 @@ final class SidebarContextMenuTests: FileOperationsTestCase {
         await h.submitSheet(name: "notes")
         await settle(store)
         XCTAssertEqual(names("notes", in: root), ["a.md", "b.md"])
-        _ = await wait(timeout: 2) { h.visibleRowPaths().contains("notes/a.md") }
+        _ = await waitUntil(timeout: 2) { h.visibleRowPaths().contains("notes/a.md") }
         let rows = h.visibleRowPaths()
         XCTAssertTrue(rows.contains("notes/a.md"), "\(rows)")
     }

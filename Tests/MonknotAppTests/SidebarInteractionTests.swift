@@ -468,15 +468,6 @@ final class SidebarInteractionTests: WorkspaceStoreTestCase {
         )
     }
 
-    private func waitUntil(timeout: TimeInterval = 4, _ condition: @escaping @MainActor () -> Bool) async -> Bool {
-        let deadline = Date().addingTimeInterval(timeout)
-        while Date() < deadline {
-            if condition() { return true }
-            try? await Task.sleep(nanoseconds: 20_000_000)
-        }
-        return condition()
-    }
-
     private func makeSidebarFixture() async throws -> SidebarFixture {
         let root = try makeWorkspaceStoreTemporaryDirectory(prefix: "MonknotSidebarDrag")
         let fm = FileManager.default

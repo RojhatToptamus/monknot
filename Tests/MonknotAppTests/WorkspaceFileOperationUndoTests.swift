@@ -67,7 +67,7 @@ final class WorkspaceFileOperationUndoTests: FileOperationsTestCase {
         try write("# a\n", "a.md", in: root)
         try mkdir("Archive", in: root)
         let store = try await openStore(root, selecting: "a.md")
-        _ = await wait { store.documentText == "# a\n" }
+        _ = await waitUntil { store.documentText == "# a\n" }
         store.setDocumentText("# a, edited\n")
         let original = url("a.md", in: root).path
 
@@ -91,7 +91,7 @@ final class WorkspaceFileOperationUndoTests: FileOperationsTestCase {
         let store = try await openStore(root)
 
         store.moveItem(id: url("a.md", in: root).path, toDirectory: url("Archive", in: root))
-        let reviewShown = await wait { !store.isBusy && store.pendingMarkdownLinkMoveReview != nil }
+        let reviewShown = await waitUntil { !store.isBusy && store.pendingMarkdownLinkMoveReview != nil }
         XCTAssertTrue(reviewShown, "A move that rewrites links asks first")
         await settle(store)
         XCTAssertEqual(text("Index.md", in: root), "[a](Archive/a.md)\n")
@@ -187,7 +187,7 @@ final class WorkspaceFileOperationUndoTests: FileOperationsTestCase {
         let store = try await openStore(root)
 
         store.dropFileURLs([url("a.md", in: root), url("b.md", in: root)], into: url("Archive", in: root))
-        let dropped = await wait { !store.isBusy && store.canUndoFileOperation }
+        let dropped = await waitUntil { !store.isBusy && store.canUndoFileOperation }
         XCTAssertTrue(dropped)
         XCTAssertEqual(names("Archive", in: root), ["a.md", "b.md"])
         XCTAssertEqual(store.fileOperationUndo.undoActionName, "Move 2 Items")
@@ -281,7 +281,7 @@ final class WorkspaceFileOperationUndoTests: FileOperationsTestCase {
 
         store.duplicateItem(at: url("a.md", in: root))
         await idle(store)
-        _ = await wait { store.documentText == "# a\n" && store.selectedDocumentID == self.url("a copy.md", in: root).path }
+        _ = await waitUntil { store.documentText == "# a\n" && store.selectedDocumentID == self.url("a copy.md", in: root).path }
         store.setDocumentText("# a, edited in the copy\n")
 
         store.undoFileOperation()
@@ -361,7 +361,7 @@ final class WorkspaceFileOperationUndoTests: FileOperationsTestCase {
 
         let index = url("Index.md", in: root).path
         _ = store.selectDocument(id: index)
-        _ = await wait { store.documentText == "[a](Archive/a.md)\n" }
+        _ = await waitUntil { store.documentText == "[a](Archive/a.md)\n" }
         store.setDocumentText("[a](Archive/a.md)\nTyping.\n")
         store.undoFileOperation()
         await idle(store)
@@ -402,7 +402,7 @@ final class WorkspaceFileOperationUndoTests: FileOperationsTestCase {
         XCTAssertTrue(store.canUndoFileOperation)
 
         store.openWorkspace(other)
-        _ = await wait { !store.isBusy && store.workspaceURL == other }
+        _ = await waitUntil { !store.isBusy && store.workspaceURL == other }
         XCTAssertFalse(store.canUndoFileOperation)
         XCTAssertNil(store.fileOperationUndo.undoActionName)
     }
@@ -420,11 +420,11 @@ final class WorkspaceFileOperationUndoTests: FileOperationsTestCase {
         XCTAssertTrue(store.fileOperationUndo.undoPrecedesWorkspaceReplace)
 
         store.replaceInWorkspace(find: "beta", replacement: "gamma")
-        _ = await wait { !store.isBusy && store.canUndoWorkspaceReplace }
+        _ = await waitUntil { !store.isBusy && store.canUndoWorkspaceReplace }
         XCTAssertFalse(store.fileOperationUndo.undoPrecedesWorkspaceReplace, "The Replace is newer")
 
         store.undoLastWorkspaceReplace()
-        _ = await wait { !store.isBusy && !store.canUndoWorkspaceReplace }
+        _ = await waitUntil { !store.isBusy && !store.canUndoWorkspaceReplace }
         XCTAssertTrue(store.fileOperationUndo.undoPrecedesWorkspaceReplace)
         store.undoFileOperation()
         await idle(store)
@@ -440,7 +440,7 @@ final class WorkspaceFileOperationUndoTests: FileOperationsTestCase {
         let store = try await openStore(root)
 
         store.replaceInWorkspace(find: "beta", replacement: "gamma")
-        _ = await wait { !store.isBusy && store.canUndoWorkspaceReplace }
+        _ = await waitUntil { !store.isBusy && store.canUndoWorkspaceReplace }
         store.moveItem(id: url("c.md", in: root).path, toDirectory: url("Archive", in: root))
         await settle(store)
         XCTAssertTrue(store.canUndoWorkspaceReplace, "A move of a note the Replace left alone keeps its undo")
@@ -464,7 +464,7 @@ final class WorkspaceFileOperationUndoTests: FileOperationsTestCase {
         try write("# b\n", "b.md", in: root)
         let store = try await openStore(root)
         store.replaceInWorkspace(find: "beta", replacement: "gamma")
-        _ = await wait { !store.isBusy && store.canUndoWorkspaceReplace }
+        _ = await waitUntil { !store.isBusy && store.canUndoWorkspaceReplace }
 
         store.deleteDocument(try XCTUnwrap(doc(store, "a.md")))
         await idle(store)
@@ -541,7 +541,7 @@ final class WorkspaceFileOperationUndoTests: FileOperationsTestCase {
             return destination
         }
         store.openWorkspace(root)
-        _ = await wait { !store.isBusy && store.rootNode != nil }
+        _ = await waitUntil { !store.isBusy && store.rootNode != nil }
         store.testing_stopFileWatcher()
 
         store.deleteDocument(try XCTUnwrap(doc(store, "a.md")))
@@ -575,7 +575,7 @@ final class WorkspaceFileOperationUndoTests: FileOperationsTestCase {
         await idle(store)
         let a = try XCTUnwrap(doc(store, "a.md"))
         store.selectDocument(id: a.id)
-        _ = await wait { store.documentText == "# a\n" }
+        _ = await waitUntil { store.documentText == "# a\n" }
         store.setOpenDocumentIDs([a.id])
         store.setDocumentText("# a, edited\n")
 
@@ -602,7 +602,7 @@ final class WorkspaceFileOperationUndoTests: FileOperationsTestCase {
             return destination
         }
         store.openWorkspace(root)
-        _ = await wait { !store.isBusy && store.rootNode != nil }
+        _ = await waitUntil { !store.isBusy && store.rootNode != nil }
         store.testing_stopFileWatcher()
 
         store.deleteItems(at: [url("b.md", in: root)])
@@ -631,7 +631,7 @@ final class WorkspaceFileOperationUndoTests: FileOperationsTestCase {
         try write("# a\n", "a.md", in: root)
         let store = makeWorkspaceStore { _ in throw CocoaError(.featureUnsupported) }
         store.openWorkspace(root)
-        _ = await wait { !store.isBusy && store.rootNode != nil }
+        _ = await waitUntil { !store.isBusy && store.rootNode != nil }
         store.testing_stopFileWatcher()
 
         store.deleteDocument(try XCTUnwrap(doc(store, "a.md")))
@@ -653,7 +653,7 @@ final class WorkspaceFileOperationUndoTests: FileOperationsTestCase {
         await settle(store)
 
         _ = store.selectDocument(id: url("Index.md", in: root).path)
-        _ = await wait { store.documentText == "# Index\n" }
+        _ = await waitUntil { store.documentText == "# Index\n" }
         store.setDocumentText("# Index\n[a](Archive/a.md)\n")
         store.undoFileOperation()
         await idle(store)
@@ -671,7 +671,7 @@ final class WorkspaceFileOperationUndoTests: FileOperationsTestCase {
         try write("# e\n", "docs/e.md", in: root)
         try mkdir("Archive", in: root)
         let store = try await openStore(root, selecting: "docs/e.md")
-        _ = await wait { store.documentText == "# e\n" }
+        _ = await waitUntil { store.documentText == "# e\n" }
         store.setDocumentText("# e, unsaved\n")
         let original = url("docs/e.md", in: root).path
 
@@ -697,7 +697,7 @@ final class WorkspaceFileOperationUndoTests: FileOperationsTestCase {
         try mkdir("Archive", in: root)
         let store = try await openStore(root)
         store.dropFileURLs([url("a.md", in: root), url("b.md", in: root)], into: url("Archive", in: root))
-        _ = await wait { !store.isBusy && store.canUndoFileOperation }
+        _ = await waitUntil { !store.isBusy && store.canUndoFileOperation }
 
         // Undo takes b back first, then a, whose name is taken now.
         try write("a newer a\n", "a.md", in: root)
@@ -723,12 +723,12 @@ final class WorkspaceFileOperationUndoTests: FileOperationsTestCase {
 
         scanner.hold()
         store.undoFileOperation()
-        let undoneOnDisk = await wait { self.exists("a.md", in: root) && scanner.waitingScanCount > 0 }
+        let undoneOnDisk = await waitUntil { self.exists("a.md", in: root) && scanner.waitingScanCount > 0 }
         XCTAssertTrue(undoneOnDisk, "The undo moved the file, and its rescan waits")
         store.openWorkspace(other)
         scanner.release()
-        _ = await wait { !store.isBusy && store.workspaceURL == other.standardizedFileURL }
-        let putBack = await wait { self.exists("Archive/a.md", in: root) }
+        _ = await waitUntil { !store.isBusy && store.workspaceURL == other.standardizedFileURL }
+        let putBack = await waitUntil { self.exists("Archive/a.md", in: root) }
         XCTAssertTrue(putBack, "An undo the window never took is put back")
         XCTAssertFalse(exists("a.md", in: root))
     }
@@ -801,7 +801,7 @@ final class WorkspaceFileOperationUndoTests: FileOperationsTestCase {
         let root = try makeRoot()
         try write("# a\n", "a.md", in: root)
         let store = try await openStore(root, selecting: "a.md")
-        _ = await wait { store.documentText == "# a\n" }
+        _ = await waitUntil { store.documentText == "# a\n" }
         // The copy carries the unsaved text, so it is written after it is made.
         store.setDocumentText("# a, unsaved\n")
         store.duplicateItem(at: url("a.md", in: root))
@@ -1013,12 +1013,12 @@ final class WorkspaceFileOperationUndoTests: FileOperationsTestCase {
 
         store.moveItem(id: url("other/inner/deep.md", in: root).path, toDirectory: nil)
         await settle(store)
-        let movedOut = await wait { h.visibleRowPaths(maxRows: 20).contains("deep.md") }
+        let movedOut = await waitUntil { h.visibleRowPaths(maxRows: 20).contains("deep.md") }
         XCTAssertTrue(movedOut, "\(h.visibleRowPaths(maxRows: 20))")
 
         store.undoFileOperation()
         await idle(store)
-        let shown = await wait { h.visibleRowPaths(maxRows: 20).contains("other/inner/deep.md") }
+        let shown = await waitUntil { h.visibleRowPaths(maxRows: 20).contains("other/inner/deep.md") }
         XCTAssertTrue(shown, "The folders it goes back into open to show it: \(h.visibleRowPaths(maxRows: 20))")
         XCTAssertFalse(h.visibleRowPaths(maxRows: 20).contains("deep.md"))
     }

@@ -1739,18 +1739,6 @@ class FlowEditorTestCase: XCTestCase {
         return matched
     }
 
-    func waitUntil(
-        timeout: TimeInterval = 2,
-        condition: @escaping @MainActor () -> Bool
-    ) async -> Bool {
-        let deadline = Date().addingTimeInterval(timeout)
-        while Date() < deadline {
-            if condition() { return true }
-            try? await Task.sleep(nanoseconds: 10_000_000)
-        }
-        return condition()
-    }
-
     func makeHostedTextView(
         coordinator: MarkdownTextEditor.Coordinator,
         text: String,

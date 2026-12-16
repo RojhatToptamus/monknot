@@ -6,18 +6,6 @@ import MonknotCore
 @MainActor
 class WorkspaceStoreConflictTestCase: WorkspaceStoreTestCase {
 
-    @MainActor
-    func waitUntil(timeout: TimeInterval = 3, _ condition: @escaping @MainActor () -> Bool) async -> Bool {
-        let deadline = Date().addingTimeInterval(timeout)
-        while Date() < deadline {
-            if condition() {
-                return true
-            }
-            try? await Task.sleep(nanoseconds: 50_000_000)
-        }
-        return condition()
-    }
-
     func makeConflictedStore(
         in root: URL
     ) async throws -> (store: WorkspaceStore, sourceURL: URL) {
@@ -47,10 +35,6 @@ class WorkspaceStoreConflictTestCase: WorkspaceStoreTestCase {
         let didStart = await waitUntil { store.isSaving }
         guard didStart else { return false }
         return await waitUntil { !store.isSaving }
-    }
-
-    func makeTemporaryDirectory() throws -> URL {
-        try makeWorkspaceStoreTemporaryDirectory(prefix: "MonknotWorkspaceStoreConflictTests")
     }
 
 }

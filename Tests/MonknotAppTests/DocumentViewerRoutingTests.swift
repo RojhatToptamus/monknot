@@ -565,18 +565,6 @@ final class DocumentViewerRoutingTests: WorkspaceStoreTestCase {
             keyCode: 49
         ))
     }
-
-    private func waitUntil(
-        timeout: TimeInterval = 5,
-        _ condition: @escaping @MainActor () -> Bool
-    ) async -> Bool {
-        let deadline = Date().addingTimeInterval(timeout)
-        while Date() < deadline {
-            if condition() { return true }
-            try? await Task.sleep(nanoseconds: 20_000_000)
-        }
-        return condition()
-    }
 }
 
 /// The editor pane as `ContentView` mounts it, in Source mode unless told otherwise, with no split.

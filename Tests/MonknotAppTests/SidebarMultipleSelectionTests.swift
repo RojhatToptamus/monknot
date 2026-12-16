@@ -278,7 +278,7 @@ final class SidebarMultipleSelectionTests: FileOperationsTestCase {
     func testMoveToTrashKeepsEverySelectedItemWhenOneHasUnsavedChanges() async throws {
         let f = try await makeFixture()
         f.store.setOpenDocumentIDs([f.path("a.md")])
-        _ = await wait { f.store.documentText == "# a.md\n" }
+        _ = await waitUntil { f.store.documentText == "# a.md\n" }
         f.store.setDocumentText("# Unsaved")
         // The open a.md is selected, so ⌘-click adds Archive beside it.
         try await f.click("Archive", modifiers: .command)
@@ -361,7 +361,7 @@ final class SidebarMultipleSelectionTests: FileOperationsTestCase {
         try await f.click("c.md", modifiers: .shift)
 
         await f.harness.drag(from: try f.center(of: "c.md"), to: try f.center(of: "Archive"))
-        let moved = await wait { self.names("Archive", in: f.root) == ["keep.md", "b.md", "c.md"] && !f.store.isBusy }
+        let moved = await waitUntil { self.names("Archive", in: f.root) == ["keep.md", "b.md", "c.md"] && !f.store.isBusy }
         XCTAssertTrue(moved, "\(names("Archive", in: f.root))")
         XCTAssertEqual(f.selected, ["Archive/b.md", "Archive/c.md"], "The selection follows the items")
         XCTAssertEqual(f.store.fileOperationUndo.undoActionName, "Move 2 Items")
@@ -378,7 +378,7 @@ final class SidebarMultipleSelectionTests: FileOperationsTestCase {
         try await f.click("c.md", modifiers: .shift)
 
         await f.harness.drag(from: try f.center(of: "b.md"), to: try f.center(of: "Archive"), modifiers: .option)
-        let copied = await wait { self.names("Archive", in: f.root) == ["keep.md", "b.md", "c.md"] && !f.store.isBusy }
+        let copied = await waitUntil { self.names("Archive", in: f.root) == ["keep.md", "b.md", "c.md"] && !f.store.isBusy }
         XCTAssertTrue(copied, "\(names("Archive", in: f.root))")
         XCTAssertTrue(names("", in: f.root).isSuperset(of: ["b.md", "c.md"]), "The originals stay")
         XCTAssertEqual(f.store.fileOperationUndo.undoActionName, "Copy 2 Items")
@@ -467,7 +467,7 @@ final class SidebarMultipleSelectionTests: FileOperationsTestCase {
         XCTAssertTrue(store.hasPendingCut)
         XCTAssertTrue(store.pasteFromPasteboard(pasteboard, into: root.appendingPathComponent("Inbox")))
         await settle(store)
-        _ = await wait { self.names("Inbox", in: root) == ["a.md", "b.md"] && !store.isBusy }
+        _ = await waitUntil { self.names("Inbox", in: root) == ["a.md", "b.md"] && !store.isBusy }
         XCTAssertEqual(names("Inbox", in: root), ["a.md", "b.md"])
         XCTAssertEqual(try String(contentsOf: root.appendingPathComponent("Index.md"), encoding: .utf8), "[a](Inbox/a.md)\n", "Links follow, as a single move's do")
         XCTAssertFalse(store.hasPendingCut, "The Cut ends")

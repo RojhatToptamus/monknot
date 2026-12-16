@@ -5,7 +5,6 @@ import XCTest
 final class ConditionalDataWriterTests: ExternalDocumentReconciliationTestCase {
     func testConditionalDataWriterRejectsStaleBinaryAndPreservesDisk() throws {
         let directory = try makeTemporaryDirectory()
-        defer { try? FileManager.default.removeItem(at: directory) }
         let url = directory.appendingPathComponent("Paper.pdf")
         let baseline = Data([1, 2, 3])
         let disk = Data([4, 5, 6])
@@ -23,7 +22,6 @@ final class ConditionalDataWriterTests: ExternalDocumentReconciliationTestCase {
 
     func testConditionalDataWriterAtomicallyReplacesExpectedBinary() throws {
         let directory = try makeTemporaryDirectory()
-        defer { try? FileManager.default.removeItem(at: directory) }
         let url = directory.appendingPathComponent("Paper.pdf")
         let baseline = Data([1, 2, 3])
         let updated = Data([7, 8, 9])
@@ -41,7 +39,6 @@ final class ConditionalDataWriterTests: ExternalDocumentReconciliationTestCase {
 
     func testConditionalDataWriterCreatesOnlyWhenStillAbsent() throws {
         let directory = try makeTemporaryDirectory()
-        defer { try? FileManager.default.removeItem(at: directory) }
         let url = directory.appendingPathComponent("Paper Copy.pdf")
         let created = Data([1, 2, 3])
 

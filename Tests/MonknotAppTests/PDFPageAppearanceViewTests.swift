@@ -205,10 +205,7 @@ final class PDFPageAppearanceViewTests: PDFNavigatorTestCase {
     /// fit on each frame the window server gets, so no strip of plain pages shows along an edge.
     func testTheLensFitsOnEveryFrameOfASidePaneAnimation() async throws {
         try skipFrameByFrameRecordingOnCI()
-        let root = FileManager.default.temporaryDirectory
-            .appendingPathComponent("MonknotPDFPageAppearanceSplit-\(UUID().uuidString)", isDirectory: true)
-        try FileManager.default.createDirectory(at: root, withIntermediateDirectories: true)
-        defer { try? FileManager.default.removeItem(at: root) }
+        let root = try makeTemporaryDirectory()
         let url = root.appendingPathComponent("Report.pdf")
         XCTAssertTrue(try makeReportDocument().write(to: url))
         let defaultsName = "PDFPageAppearanceViewTests.\(UUID().uuidString)"
@@ -417,10 +414,7 @@ final class PDFPageAppearanceViewTests: PDFNavigatorTestCase {
     }
 
     func testTheSettingReachesAnOpenPDFAndAnImageShowsAsItIs() async throws {
-        let root = FileManager.default.temporaryDirectory
-            .appendingPathComponent("MonknotPDFPageAppearance-\(UUID().uuidString)", isDirectory: true)
-        try FileManager.default.createDirectory(at: root, withIntermediateDirectories: true)
-        defer { try? FileManager.default.removeItem(at: root) }
+        let root = try makeTemporaryDirectory()
         let pdfURL = root.appendingPathComponent("Report.pdf")
         XCTAssertTrue(try makeReportDocument().write(to: pdfURL))
         let imageURL = root.appendingPathComponent("Photo.png")
@@ -460,10 +454,7 @@ final class PDFPageAppearanceViewTests: PDFNavigatorTestCase {
     /// The bar's pop-up (design.md §10.7a): its menu shows the pages in the appearance it highlights,
     /// Esc puts them back, and a choice holds for every PDF.
     func testTheBarsPopUpPreviewsWhatItsMenuHighlightsAndKeepsWhatItChooses() async throws {
-        let root = FileManager.default.temporaryDirectory
-            .appendingPathComponent("MonknotPDFPageAppearanceBar-\(UUID().uuidString)", isDirectory: true)
-        try FileManager.default.createDirectory(at: root, withIntermediateDirectories: true)
-        defer { try? FileManager.default.removeItem(at: root) }
+        let root = try makeTemporaryDirectory()
         let url = root.appendingPathComponent("Report.pdf")
         XCTAssertTrue(try makeReportDocument().write(to: url))
         let defaultsName = "PDFPageAppearanceViewTests.\(UUID().uuidString)"
@@ -542,10 +533,7 @@ final class PDFPageAppearanceViewTests: PDFNavigatorTestCase {
         }
         let directory = URL(fileURLWithPath: path, isDirectory: true)
         try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
-        let root = FileManager.default.temporaryDirectory
-            .appendingPathComponent("MonknotPDFPageAppearanceShots-\(UUID().uuidString)", isDirectory: true)
-        try FileManager.default.createDirectory(at: root, withIntermediateDirectories: true)
-        defer { try? FileManager.default.removeItem(at: root) }
+        let root = try makeTemporaryDirectory()
         let url = root.appendingPathComponent("Report.pdf")
         let document = try makeReportDocument()
         try addMarkup(to: try XCTUnwrap(document.page(at: 0)))
@@ -1061,15 +1049,6 @@ final class PDFPageAppearanceViewTests: PDFNavigatorTestCase {
         let bytes = try XCTUnwrap(context.data).assumingMemoryBound(to: UInt8.self)
         let offset = (height - 1 - Int(point.y)) * width * 4 + Int(point.x) * 4
         return (0..<3).map { Int(bytes[offset + $0]) }
-    }
-
-    private func waitUntil(timeout: TimeInterval = 5, _ condition: @MainActor () -> Bool) async -> Bool {
-        let deadline = Date().addingTimeInterval(timeout)
-        while Date() < deadline {
-            if condition() { return true }
-            try? await Task.sleep(nanoseconds: 20_000_000)
-        }
-        return condition()
     }
 }
 

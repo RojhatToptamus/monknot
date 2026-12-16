@@ -5,7 +5,6 @@ import XCTest
 final class WorkspacePasteboardImportServiceTests: XCTestCase {
     func testCapturedMarkdownImportsIntoInboxWithoutOverwriting() throws {
         let root = try makeTemporaryDirectory()
-        defer { try? FileManager.default.removeItem(at: root) }
 
         let item = WorkspacePasteboardImportItem.capturedMarkdown(
             "# Captured\n\nBody\n",
@@ -93,13 +92,5 @@ final class WorkspacePasteboardImportServiceTests: XCTestCase {
         XCTAssertTrue(suggestedName.contains("Readable Page Title.md"), suggestedName)
         XCTAssertTrue(markdown.contains("# Readable Page Title"))
         XCTAssertTrue(markdown.contains("Source: https://example.com/posts/unclear-slug"))
-    }
-
-    private func makeTemporaryDirectory() throws -> URL {
-        let url = FileManager.default.temporaryDirectory
-            .appendingPathComponent("monknot-pasteboard-import-tests")
-            .appendingPathComponent(UUID().uuidString, isDirectory: true)
-        try FileManager.default.createDirectory(at: url, withIntermediateDirectories: true)
-        return url
     }
 }

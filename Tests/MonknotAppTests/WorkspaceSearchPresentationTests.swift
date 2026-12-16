@@ -140,10 +140,7 @@ final class WorkspaceSearchPresentationTests: XCTestCase {
     }
 
     func testSearchCapturesDirtyTextAndRejectsCancelledStaleResults() async throws {
-        let root = FileManager.default.temporaryDirectory
-            .appendingPathComponent(UUID().uuidString, isDirectory: true)
-        try FileManager.default.createDirectory(at: root, withIntermediateDirectories: true)
-        defer { try? FileManager.default.removeItem(at: root) }
+        let root = try makeTemporaryDirectory()
         let noteURL = root.appendingPathComponent("Note.md")
         try "disk value\n".write(to: noteURL, atomically: true, encoding: .utf8)
         let document = WorkspaceDocument(url: noteURL, rootURL: root)
@@ -168,10 +165,7 @@ final class WorkspaceSearchPresentationTests: XCTestCase {
     }
 
     func testSearchUsesAnImmutableDirtySnapshotForOneGeneration() async throws {
-        let root = FileManager.default.temporaryDirectory
-            .appendingPathComponent(UUID().uuidString, isDirectory: true)
-        try FileManager.default.createDirectory(at: root, withIntermediateDirectories: true)
-        defer { try? FileManager.default.removeItem(at: root) }
+        let root = try makeTemporaryDirectory()
         let noteURL = root.appendingPathComponent("Note.md")
         try "disk value\n".write(to: noteURL, atomically: true, encoding: .utf8)
         let document = WorkspaceDocument(url: noteURL, rootURL: root)
@@ -192,10 +186,7 @@ final class WorkspaceSearchPresentationTests: XCTestCase {
     }
 
     func testChangingOptionsCancelsAndRejectsThePreviousSearchGeneration() async throws {
-        let root = FileManager.default.temporaryDirectory
-            .appendingPathComponent(UUID().uuidString, isDirectory: true)
-        try FileManager.default.createDirectory(at: root, withIntermediateDirectories: true)
-        defer { try? FileManager.default.removeItem(at: root) }
+        let root = try makeTemporaryDirectory()
         let noteURL = root.appendingPathComponent("Note.md")
         try "disk value\n".write(to: noteURL, atomically: true, encoding: .utf8)
         let document = WorkspaceDocument(url: noteURL, rootURL: root)
@@ -217,18 +208,6 @@ final class WorkspaceSearchPresentationTests: XCTestCase {
         let didFinish = await waitUntil { !state.isSearching }
         XCTAssertTrue(didFinish)
         XCTAssertTrue(state.results.isEmpty)
-    }
-
-    private func waitUntil(
-        timeout: TimeInterval = 3,
-        condition: @escaping @MainActor () -> Bool
-    ) async -> Bool {
-        let deadline = Date().addingTimeInterval(timeout)
-        while Date() < deadline {
-            if condition() { return true }
-            try? await Task.sleep(nanoseconds: 20_000_000)
-        }
-        return condition()
     }
 
     private func result(

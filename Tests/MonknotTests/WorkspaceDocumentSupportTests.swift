@@ -17,7 +17,6 @@ final class WorkspaceDocumentSupportTests: XCTestCase {
 
     func testAvailableCopyURLKeepsFolderNamesWholeAndExtensionsLast() throws {
         let root = try makeTemporaryDirectory()
-        defer { try? FileManager.default.removeItem(at: root) }
         for name in ["v1.2", "photo.png", "Release.app", "Makefile"] {
             try FileManager.default.createDirectory(
                 at: root.appendingPathComponent(name),
@@ -42,7 +41,6 @@ final class WorkspaceDocumentSupportTests: XCTestCase {
 
     func testAvailableCopyURLShortensALongNameToFitTheSuffix() throws {
         let root = try makeTemporaryDirectory()
-        defer { try? FileManager.default.removeItem(at: root) }
         let limit = WorkspaceDocumentSupport.maximumFileNameLength
         // Hangul syllables (3 code units each once decomposed) and an emoji (2), so a cut by code
         // unit could split either.
@@ -85,7 +83,6 @@ final class WorkspaceDocumentSupportTests: XCTestCase {
 
     func testValidatedRelativePathReturnsPlainPOSIXPathsForFilesAndFolders() throws {
         let root = try makeTemporaryDirectory()
-        defer { try? FileManager.default.removeItem(at: root) }
         let folder = root.appendingPathComponent("Sources/Notes ü", isDirectory: true)
         let file = folder.appendingPathComponent("My File.swift")
         try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
@@ -103,7 +100,6 @@ final class WorkspaceDocumentSupportTests: XCTestCase {
 
     func testValidatedRelativePathRejectsOutsidePrefixSiblingAndWorkspaceRoot() throws {
         let parent = try makeTemporaryDirectory()
-        defer { try? FileManager.default.removeItem(at: parent) }
         let root = parent.appendingPathComponent("Workspace", isDirectory: true)
         let prefixSibling = parent.appendingPathComponent("Workspace-Other", isDirectory: true)
         try FileManager.default.createDirectory(at: root, withIntermediateDirectories: true)
@@ -157,7 +153,6 @@ final class WorkspaceDocumentSupportTests: XCTestCase {
 
     func testValidatedRelativePathRejectsSymlinkReplacement() throws {
         let parent = try makeTemporaryDirectory()
-        defer { try? FileManager.default.removeItem(at: parent) }
         let root = parent.appendingPathComponent("Workspace", isDirectory: true)
         let outside = parent.appendingPathComponent("Outside.md")
         let link = root.appendingPathComponent("Note.md")
@@ -173,13 +168,6 @@ final class WorkspaceDocumentSupportTests: XCTestCase {
                 .itemUnavailable
             )
         }
-    }
-
-    private func makeTemporaryDirectory() throws -> URL {
-        let directory = FileManager.default.temporaryDirectory
-            .appendingPathComponent("WorkspaceDocumentSupportTests-\(UUID().uuidString)", isDirectory: true)
-        try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
-        return directory
     }
 
     func testSupportedExtensionsAreCaseInsensitive() {

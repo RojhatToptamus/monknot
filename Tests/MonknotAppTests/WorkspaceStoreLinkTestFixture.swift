@@ -18,25 +18,13 @@ class WorkspaceStoreLinkTestCase: WorkspaceStoreTestCase {
         return Fixture(root: root, source: source, target: target)
     }
 
-    func waitUntil(
-        timeout: TimeInterval = 8,
-        condition: @escaping @MainActor () -> Bool
-    ) async -> Bool {
-        let deadline = Date().addingTimeInterval(timeout)
-        while Date() < deadline {
-            if condition() { return true }
-            try? await Task.sleep(nanoseconds: 20_000_000)
-        }
-        return condition()
-    }
-
     func assertEventually(
         timeout: TimeInterval = 8,
         file: StaticString = #filePath,
         line: UInt = #line,
         condition: @escaping @MainActor () -> Bool
     ) async {
-        let result = await waitUntil(timeout: timeout, condition: condition)
+        let result = await waitUntil(timeout: timeout, condition)
         XCTAssertTrue(result, file: file, line: line)
     }
 

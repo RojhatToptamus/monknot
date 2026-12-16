@@ -5,7 +5,6 @@ import XCTest
 final class WorkspaceScanResultPatcherTests: XCTestCase {
     func testAddsNewFileAndCreatesAncestorFolder() throws {
         let root = try makeTemporaryDirectory()
-        defer { try? FileManager.default.removeItem(at: root) }
 
         try write("# Existing", to: root.appendingPathComponent("Existing.md"))
         let initial = try WorkspaceDocumentScanner().scan(rootURL: root)
@@ -30,7 +29,6 @@ final class WorkspaceScanResultPatcherTests: XCTestCase {
     /// Every file is listed: one Monknot does not show joins the tree, and a hidden one does not.
     func testListsANewFileOfAnyTypeButNotAHiddenOne() throws {
         let root = try makeTemporaryDirectory()
-        defer { try? FileManager.default.removeItem(at: root) }
 
         try write("# Existing", to: root.appendingPathComponent("Existing.md"))
         let initial = try WorkspaceDocumentScanner().scan(rootURL: root)
@@ -54,7 +52,6 @@ final class WorkspaceScanResultPatcherTests: XCTestCase {
 
     func testDirectoryRefreshListsEveryFileItHolds() throws {
         let root = try makeTemporaryDirectory()
-        defer { try? FileManager.default.removeItem(at: root) }
 
         let folder = root.appendingPathComponent("Folder", isDirectory: true)
         try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
@@ -81,7 +78,6 @@ final class WorkspaceScanResultPatcherTests: XCTestCase {
 
     func testRemovesDeletedFileWithoutFullScan() throws {
         let root = try makeTemporaryDirectory()
-        defer { try? FileManager.default.removeItem(at: root) }
 
         let keep = root.appendingPathComponent("Keep.md")
         let delete = root.appendingPathComponent("Delete.md")
@@ -103,7 +99,6 @@ final class WorkspaceScanResultPatcherTests: XCTestCase {
 
     func testExistingDirectoryChangeRefreshesSubtreeWithoutFullScan() throws {
         let root = try makeTemporaryDirectory()
-        defer { try? FileManager.default.removeItem(at: root) }
 
         let folder = root.appendingPathComponent("Folder", isDirectory: true)
         try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
@@ -127,7 +122,6 @@ final class WorkspaceScanResultPatcherTests: XCTestCase {
 
     func testDeletedDirectoryRemovesSubtreeWithoutFullScan() throws {
         let root = try makeTemporaryDirectory()
-        defer { try? FileManager.default.removeItem(at: root) }
 
         let folder = root.appendingPathComponent("Folder", isDirectory: true)
         try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
@@ -149,7 +143,6 @@ final class WorkspaceScanResultPatcherTests: XCTestCase {
 
     func testDirectoryRenamePairPatchesRemovedAndCreatedSubtrees() throws {
         let root = try makeTemporaryDirectory()
-        defer { try? FileManager.default.removeItem(at: root) }
 
         let oldFolder = root.appendingPathComponent("Old", isDirectory: true)
         try FileManager.default.createDirectory(at: oldFolder, withIntermediateDirectories: true)
@@ -174,7 +167,6 @@ final class WorkspaceScanResultPatcherTests: XCTestCase {
 
     func testIgnoredDirectoryEventRemovesExistingSubtree() throws {
         let root = try makeTemporaryDirectory()
-        defer { try? FileManager.default.removeItem(at: root) }
 
         let visible = root.appendingPathComponent("Visible", isDirectory: true)
         try FileManager.default.createDirectory(at: visible, withIntermediateDirectories: true)
@@ -199,7 +191,6 @@ final class WorkspaceScanResultPatcherTests: XCTestCase {
 
     func testCreatedPackageIsSkippedLikeAFullScan() throws {
         let root = try makeTemporaryDirectory()
-        defer { try? FileManager.default.removeItem(at: root) }
         let initial = try WorkspaceDocumentScanner().scan(rootURL: root)
 
         let package = root.appendingPathComponent("Release.app", isDirectory: true)
@@ -219,7 +210,6 @@ final class WorkspaceScanResultPatcherTests: XCTestCase {
 
     func testFileChangeInsideExistingPackageIsSkippedLikeAFullScan() throws {
         let root = try makeTemporaryDirectory()
-        defer { try? FileManager.default.removeItem(at: root) }
 
         let package = root.appendingPathComponent("Release.app", isDirectory: true)
         let nested = package.appendingPathComponent("Contents", isDirectory: true)
@@ -242,10 +232,6 @@ final class WorkspaceScanResultPatcherTests: XCTestCase {
     func testSymlinkFileChangeRemovesExistingDocument() throws {
         let root = try makeTemporaryDirectory()
         let outside = try makeTemporaryDirectory()
-        defer {
-            try? FileManager.default.removeItem(at: root)
-            try? FileManager.default.removeItem(at: outside)
-        }
 
         let linkedPath = root.appendingPathComponent("Linked.md")
         try write("# Original", to: linkedPath)
@@ -264,14 +250,6 @@ final class WorkspaceScanResultPatcherTests: XCTestCase {
 
         XCTAssertTrue(patched.documents.isEmpty)
         XCTAssertTrue(patched.root.children?.isEmpty == true)
-    }
-
-    private func makeTemporaryDirectory() throws -> URL {
-        let url = FileManager.default.temporaryDirectory
-            .appendingPathComponent("monknot-tests")
-            .appendingPathComponent(UUID().uuidString, isDirectory: true)
-        try FileManager.default.createDirectory(at: url, withIntermediateDirectories: true)
-        return url
     }
 
     private func write(_ text: String, to url: URL) throws {

@@ -7,7 +7,6 @@ import XCTest
 final class WorkspaceTextSearchServiceTests: WorkspaceSearchServiceTestCase {
     func testSearchReturnsLineAndColumnForMarkdownMatches() throws {
         let root = try makeTemporaryDirectory()
-        defer { try? FileManager.default.removeItem(at: root) }
         let note = root.appendingPathComponent("notes.md")
         try "First line\nNeedle here\nanother needle".write(to: note, atomically: true, encoding: .utf8)
 
@@ -24,7 +23,6 @@ final class WorkspaceTextSearchServiceTests: WorkspaceSearchServiceTestCase {
 
     func testWhitespaceQueryReturnsNoResults() throws {
         let root = try makeTemporaryDirectory()
-        defer { try? FileManager.default.removeItem(at: root) }
         let note = root.appendingPathComponent("notes.md")
         try "needle".write(to: note, atomically: true, encoding: .utf8)
 
@@ -35,7 +33,6 @@ final class WorkspaceTextSearchServiceTests: WorkspaceSearchServiceTestCase {
 
     func testSearchHonorsGlobalAndPerFileLimits() throws {
         let root = try makeTemporaryDirectory()
-        defer { try? FileManager.default.removeItem(at: root) }
         let first = root.appendingPathComponent("first.md")
         let second = root.appendingPathComponent("second.md")
         try "needle needle needle".write(to: first, atomically: true, encoding: .utf8)
@@ -55,7 +52,6 @@ final class WorkspaceTextSearchServiceTests: WorkspaceSearchServiceTestCase {
 
     func testBatchSaysExactlyWhenAndWhereAMatchLimitCutTheResultsShort() throws {
         let root = try makeTemporaryDirectory()
-        defer { try? FileManager.default.removeItem(at: root) }
         let first = root.appendingPathComponent("first.md")
         let second = root.appendingPathComponent("second.md")
         try "needle needle".write(to: first, atomically: true, encoding: .utf8)
@@ -97,7 +93,6 @@ final class WorkspaceTextSearchServiceTests: WorkspaceSearchServiceTestCase {
 
     func testSearchIsCaseAndDiacriticInsensitive() throws {
         let root = try makeTemporaryDirectory()
-        defer { try? FileManager.default.removeItem(at: root) }
         let note = root.appendingPathComponent("notes.md")
         try "Résumé\nRESUME\n".write(to: note, atomically: true, encoding: .utf8)
 
@@ -109,7 +104,6 @@ final class WorkspaceTextSearchServiceTests: WorkspaceSearchServiceTestCase {
 
     func testSearchAppliesCaseSensitiveAndWholeWordOptionsWithoutAnotherIndex() throws {
         let root = try makeTemporaryDirectory()
-        defer { try? FileManager.default.removeItem(at: root) }
         let note = root.appendingPathComponent("notes.md")
         try "Needle needle needler\nRésumé resume\n".write(to: note, atomically: true, encoding: .utf8)
 
@@ -136,7 +130,6 @@ final class WorkspaceTextSearchServiceTests: WorkspaceSearchServiceTestCase {
 
     func testSearchUsesDirtyTextOverrideWithoutUpdatingDiskIndex() throws {
         let root = try makeTemporaryDirectory()
-        defer { try? FileManager.default.removeItem(at: root) }
         let note = root.appendingPathComponent("notes.md")
         try "Disk-only needle\n".write(to: note, atomically: true, encoding: .utf8)
 
@@ -168,7 +161,6 @@ final class WorkspaceTextSearchServiceTests: WorkspaceSearchServiceTestCase {
 
     func testSearchReturnsMatchesForTextDocuments() throws {
         let root = try makeTemporaryDirectory()
-        defer { try? FileManager.default.removeItem(at: root) }
         let text = root.appendingPathComponent("plain.txt")
         try "needle".write(to: text, atomically: true, encoding: .utf8)
 
@@ -183,7 +175,6 @@ final class WorkspaceTextSearchServiceTests: WorkspaceSearchServiceTestCase {
 
     func testSearchReturnsMatchesForHTMLSourceDocuments() throws {
         let root = try makeTemporaryDirectory()
-        defer { try? FileManager.default.removeItem(at: root) }
         let html = root.appendingPathComponent("preview.html")
         try "<article><h1>Needle</h1></article>".write(to: html, atomically: true, encoding: .utf8)
 
@@ -198,7 +189,6 @@ final class WorkspaceTextSearchServiceTests: WorkspaceSearchServiceTestCase {
 
     func testSearchSkipsOversizedTextDocumentsAndReportsCount() throws {
         let root = try makeTemporaryDirectory()
-        defer { try? FileManager.default.removeItem(at: root) }
 
         let small = root.appendingPathComponent("small.md")
         let large = root.appendingPathComponent("large.md")
@@ -226,7 +216,6 @@ final class WorkspaceTextSearchServiceTests: WorkspaceSearchServiceTestCase {
     /// only when its bytes are text.
     func testSearchReadsUnknownTypesAsTextButNeverBinaryOnes() throws {
         let root = try makeTemporaryDirectory()
-        defer { try? FileManager.default.removeItem(at: root) }
         let archive = root.appendingPathComponent("archive.zip")
         let script = root.appendingPathComponent("init.lua")
         let database = root.appendingPathComponent("cache.bin2")
@@ -242,7 +231,6 @@ final class WorkspaceTextSearchServiceTests: WorkspaceSearchServiceTestCase {
 
     func testSearchChecksTaskCancellation() async throws {
         let root = try makeTemporaryDirectory()
-        defer { try? FileManager.default.removeItem(at: root) }
 
         let documents = try (0..<200).map { index -> WorkspaceDocument in
             let url = root.appendingPathComponent("note-\(index).md")

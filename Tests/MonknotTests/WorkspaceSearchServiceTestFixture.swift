@@ -6,14 +6,6 @@ import XCTest
 
 class WorkspaceSearchServiceTestCase: XCTestCase {
 
-    func makeTemporaryDirectory() throws -> URL {
-        let url = FileManager.default.temporaryDirectory
-            .appendingPathComponent("monknot-search-tests")
-            .appendingPathComponent(UUID().uuidString, isDirectory: true)
-        try FileManager.default.createDirectory(at: url, withIntermediateDirectories: true)
-        return url
-    }
-
     func writeSearchablePDF(_ text: String, to url: URL) throws {
         try writeSearchablePDF(pages: [text], to: url)
     }

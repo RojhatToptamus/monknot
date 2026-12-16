@@ -214,10 +214,7 @@ final class MarkdownPreviewPageTests: XCTestCase {
 
     /// A PDF cannot be clicked open: a closed toggle prints with its body.
     func testPDFExportPrintsClosedTogglesOpen() async throws {
-        let root = FileManager.default.temporaryDirectory
-            .appendingPathComponent("MarkdownPreviewPageTests-\(UUID().uuidString)", isDirectory: true)
-        try FileManager.default.createDirectory(at: root, withIntermediateDirectories: true)
-        defer { try? FileManager.default.removeItem(at: root) }
+        let root = try makeTemporaryDirectory()
         let destination = root.appendingPathComponent("Toggles.pdf")
 
         try await MarkdownPDFExportService.makeDefault().exportPDF(

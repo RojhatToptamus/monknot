@@ -7,7 +7,6 @@ import XCTest
 final class WorkspaceStorePDFSaveConflictTests: WorkspaceStorePDFTestCase {
     func testMarkPDFDocumentEditedPublishesWorkspaceSearchContentChange() async throws {
         let root = try makeTemporaryDirectory()
-        defer { try? FileManager.default.removeItem(at: root) }
 
         let pdfURL = root.appendingPathComponent("Paper.pdf")
         let diskData = try makePDFData(annotationText: "Disk highlight")
@@ -32,7 +31,6 @@ final class WorkspaceStorePDFSaveConflictTests: WorkspaceStorePDFTestCase {
 
     func testFirstPDFEditWithoutLiveBaselineIsRejectedAndRequestsReload() async throws {
         let root = try makeTemporaryDirectory()
-        defer { try? FileManager.default.removeItem(at: root) }
 
         let pdfURL = root.appendingPathComponent("Paper.pdf")
         let diskData = try makePDFData(annotationText: "Disk highlight")
@@ -57,7 +55,6 @@ final class WorkspaceStorePDFSaveConflictTests: WorkspaceStorePDFTestCase {
 
     func testRepeatedPDFEditsReuseTheOriginalBaselineWithoutAnotherSnapshot() async throws {
         let root = try makeTemporaryDirectory()
-        defer { try? FileManager.default.removeItem(at: root) }
 
         let pdfURL = root.appendingPathComponent("Paper.pdf")
         let diskData = try makePDFData(annotationText: "Disk highlight")
@@ -85,7 +82,6 @@ final class WorkspaceStorePDFSaveConflictTests: WorkspaceStorePDFTestCase {
 
     func testFreeTextAnnotationSavesAndReloadsFromDisk() async throws {
         let root = try makeTemporaryDirectory()
-        defer { try? FileManager.default.removeItem(at: root) }
 
         let pdfURL = root.appendingPathComponent("Paper.pdf")
         let diskData = try makePDFData(annotationText: "Disk highlight")
@@ -137,7 +133,6 @@ final class WorkspaceStorePDFSaveConflictTests: WorkspaceStorePDFTestCase {
 
     func testSuccessfulPDFSaveRearmsLiveViewForSecondEditAndUndo() async throws {
         let root = try makeTemporaryDirectory()
-        defer { try? FileManager.default.removeItem(at: root) }
 
         let pdfURL = root.appendingPathComponent("Paper.pdf")
         let sourceDocument = try XCTUnwrap(PDFDocument(data: makePDFData(annotationText: "Disk highlight")))
@@ -220,7 +215,6 @@ final class WorkspaceStorePDFSaveConflictTests: WorkspaceStorePDFTestCase {
 
     func testUndoOfEditMadeDuringSaveRestoresExactSavedCheckpoint() async throws {
         let root = try makeTemporaryDirectory()
-        defer { try? FileManager.default.removeItem(at: root) }
 
         let pdfURL = root.appendingPathComponent("Paper.pdf")
         let sourceDocument = try XCTUnwrap(PDFDocument(data: makePDFData(annotationText: "Disk highlight")))
@@ -300,7 +294,6 @@ final class WorkspaceStorePDFSaveConflictTests: WorkspaceStorePDFTestCase {
 
     func testExactDiskBaselineSavesFirstEditRearmsAndStillRejectsExternalReplacement() async throws {
         let root = try makeTemporaryDirectory()
-        defer { try? FileManager.default.removeItem(at: root) }
 
         let pdfURL = root.appendingPathComponent("Paper.pdf")
         let sourceDocument = try XCTUnwrap(PDFDocument(data: makePDFData(annotationText: "Disk highlight")))
@@ -409,7 +402,6 @@ final class WorkspaceStorePDFSaveConflictTests: WorkspaceStorePDFTestCase {
 
     func testCancellingActiveFreeTextBeforeDiscardCannotRedirtyDuringTeardown() async throws {
         let root = try makeTemporaryDirectory()
-        defer { try? FileManager.default.removeItem(at: root) }
 
         let pdfURL = root.appendingPathComponent("Paper.pdf")
         let sourceDocument = try XCTUnwrap(PDFDocument(data: makePDFData(annotationText: "Disk highlight")))
@@ -472,7 +464,6 @@ final class WorkspaceStorePDFSaveConflictTests: WorkspaceStorePDFTestCase {
 
     func testDiscardAndManualReloadAdvancePDFContentVersionWithoutAdvancingForLiveEdits() async throws {
         let root = try makeTemporaryDirectory()
-        defer { try? FileManager.default.removeItem(at: root) }
 
         let pdfURL = root.appendingPathComponent("Paper.pdf")
         let diskData = try makePDFData(annotationText: "Disk highlight")
@@ -504,7 +495,6 @@ final class WorkspaceStorePDFSaveConflictTests: WorkspaceStorePDFTestCase {
 
     func testCleanExternalPDFModificationAdvancesContentVersion() async throws {
         let root = try makeTemporaryDirectory()
-        defer { try? FileManager.default.removeItem(at: root) }
 
         let pdfURL = root.appendingPathComponent("Paper.pdf")
         try makePDFData(annotationText: "Disk highlight").write(to: pdfURL)
@@ -531,7 +521,6 @@ final class WorkspaceStorePDFSaveConflictTests: WorkspaceStorePDFTestCase {
 
     func testExternalPDFReplacementAfterSaveStartsNextEditFromReplacementBaseline() async throws {
         let root = try makeTemporaryDirectory()
-        defer { try? FileManager.default.removeItem(at: root) }
 
         let pdfURL = root.appendingPathComponent("Paper.pdf")
         let diskData = try makePDFData(annotationText: "Disk highlight")
@@ -582,7 +571,6 @@ final class WorkspaceStorePDFSaveConflictTests: WorkspaceStorePDFTestCase {
     /// file is the one the save left, so it is neither a conflict for newer markup nor a reload.
     func testOwnPDFSaveReportedByTheWatcherIsNotAnExternalChange() async throws {
         let root = try makeTemporaryDirectory()
-        defer { try? FileManager.default.removeItem(at: root) }
 
         let pdfURL = root.appendingPathComponent("Paper.pdf")
         let diskData = try makePDFData(annotationText: "Disk highlight")
@@ -619,7 +607,6 @@ final class WorkspaceStorePDFSaveConflictTests: WorkspaceStorePDFTestCase {
 
     func testDirtyExternalPDFModificationSurfacesConflictWithoutReplacingLiveData() async throws {
         let root = try makeTemporaryDirectory()
-        defer { try? FileManager.default.removeItem(at: root) }
 
         let pdfURL = root.appendingPathComponent("Paper.pdf")
         let baseline = try makePDFData(annotationText: "Disk highlight")
@@ -667,7 +654,6 @@ final class WorkspaceStorePDFSaveConflictTests: WorkspaceStorePDFTestCase {
 
     func testStalePDFSaveIsRejectedAndPreservesExternalDiskData() async throws {
         let root = try makeTemporaryDirectory()
-        defer { try? FileManager.default.removeItem(at: root) }
 
         let pdfURL = root.appendingPathComponent("Paper.pdf")
         let baseline = try makePDFData(annotationText: "Disk highlight")

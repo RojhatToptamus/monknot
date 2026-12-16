@@ -4,7 +4,6 @@ import XCTest
 final class WorkspaceTextContentCacheTests: XCTestCase {
     func testCapacityEvictionDoesNotInvalidateAnExistingSearchIndexEntry() throws {
         let root = try makeTemporaryDirectory()
-        defer { try? FileManager.default.removeItem(at: root) }
         let first = root.appendingPathComponent("first.md")
         let second = root.appendingPathComponent("second.md")
         try "first".write(to: first, atomically: true, encoding: .utf8)
@@ -32,7 +31,6 @@ final class WorkspaceTextContentCacheTests: XCTestCase {
 
     func testCacheReturnsTextUntilFileChanges() throws {
         let root = try makeTemporaryDirectory()
-        defer { try? FileManager.default.removeItem(at: root) }
 
         let file = root.appendingPathComponent("note.md")
         try "version one".write(to: file, atomically: true, encoding: .utf8)
@@ -53,7 +51,6 @@ final class WorkspaceTextContentCacheTests: XCTestCase {
 
     func testInvalidateAllClearsEntries() throws {
         let root = try makeTemporaryDirectory()
-        defer { try? FileManager.default.removeItem(at: root) }
 
         let file = root.appendingPathComponent("note.md")
         try "cached".write(to: file, atomically: true, encoding: .utf8)
@@ -69,7 +66,6 @@ final class WorkspaceTextContentCacheTests: XCTestCase {
 
     func testCacheEvictsLeastRecentlyUsedEntryWhenLimitIsExceeded() throws {
         let root = try makeTemporaryDirectory()
-        defer { try? FileManager.default.removeItem(at: root) }
 
         let first = root.appendingPathComponent("first.md")
         let second = root.appendingPathComponent("second.md")
@@ -89,13 +85,5 @@ final class WorkspaceTextContentCacheTests: XCTestCase {
 
         try "first-updated".write(to: first, atomically: true, encoding: .utf8)
         XCTAssertEqual(try WorkspaceTextFileGuard.readUTF8Text(from: first, cache: cache), "first-updated")
-    }
-
-    private func makeTemporaryDirectory() throws -> URL {
-        let url = FileManager.default.temporaryDirectory
-            .appendingPathComponent("monknot-text-cache-tests")
-            .appendingPathComponent(UUID().uuidString, isDirectory: true)
-        try FileManager.default.createDirectory(at: url, withIntermediateDirectories: true)
-        return url
     }
 }

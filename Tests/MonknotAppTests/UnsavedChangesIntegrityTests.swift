@@ -465,18 +465,6 @@ final class UnsavedChangesIntegrityTests: WorkspaceStoreTestCase {
     private func settle(_ seconds: TimeInterval = 0.15) async {
         try? await Task.sleep(nanoseconds: UInt64(seconds * 1_000_000_000))
     }
-
-    private func waitUntil(
-        timeout: TimeInterval = 5,
-        _ condition: @escaping @MainActor () -> Bool
-    ) async -> Bool {
-        let deadline = Date().addingTimeInterval(timeout)
-        while Date() < deadline {
-            if condition() { return true }
-            try? await Task.sleep(nanoseconds: 20_000_000)
-        }
-        return condition()
-    }
 }
 
 @MainActor

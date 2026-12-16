@@ -48,7 +48,7 @@ final class WorkspaceFileOperationsTests: FileOperationsTestCase {
     private func select(_ store: WorkspaceStore, _ relativePath: String) async throws -> WorkspaceDocument {
         let document = try XCTUnwrap(self.doc(store, relativePath), "Missing \(relativePath)")
         store.selectDocument(id: document.id)
-        _ = await wait { !store.isDocumentLoading && store.selectedDocumentID == document.id }
+        _ = await waitUntil { !store.isDocumentLoading && store.selectedDocumentID == document.id }
         return document
     }
 
@@ -716,7 +716,7 @@ final class WorkspaceFileOperationsTests: FileOperationsTestCase {
 
         try FileManager.default.moveItem(at: root.appendingPathComponent("a.txt"), to: root.appendingPathComponent("b.txt"))
         store.refresh()
-        _ = await wait { self.doc(store, "b.txt") != nil }
+        _ = await waitUntil { self.doc(store, "b.txt") != nil }
 
         store.pasteFromPasteboard(pasteboard, into: root.appendingPathComponent("Sub"))
         await settle(store)
@@ -941,7 +941,7 @@ final class WorkspaceFileOperationsTests: FileOperationsTestCase {
         await settle(store)
         XCTAssertNil(store.errorMessage)
         XCTAssertEqual(store.selectedDocumentID, root.appendingPathComponent("Folder/N.md").path)
-        _ = await wait { !store.isDocumentLoading }
+        _ = await waitUntil { !store.isDocumentLoading }
         XCTAssertEqual(store.documentText, "# N\n")
     }
 
@@ -1116,7 +1116,7 @@ final class WorkspaceFileOperationsTests: FileOperationsTestCase {
         let selected = try XCTUnwrap(store.selectedDocument)
         XCTAssertTrue(selected.relativePath.hasPrefix("inbox/"), selected.relativePath)
         XCTAssertTrue(selected.relativePath.hasSuffix("Hello world.md"), selected.relativePath)
-        _ = await wait { !store.isDocumentLoading }
+        _ = await waitUntil { !store.isDocumentLoading }
         XCTAssertEqual(store.documentText, "# Hello world\n\nHello world\nbody\n")
 
         store.importPasteboardItems([item], into: root.appendingPathComponent("Sub"))
@@ -1213,7 +1213,7 @@ final class WorkspaceFileOperationsTests: FileOperationsTestCase {
 
         try FileManager.default.removeItem(at: root.appendingPathComponent("Folder"))
         store.refresh()
-        let refreshed = await wait { self.node(store, "Folder") == nil }
+        let refreshed = await waitUntil { self.node(store, "Folder") == nil }
         XCTAssertTrue(refreshed)
         XCTAssertNil(doc(store, "Folder/B.md"))
         // The window's tabs show the tab that takes its place; the sidebar selects none of them.
@@ -1232,7 +1232,7 @@ final class WorkspaceFileOperationsTests: FileOperationsTestCase {
 
         try FileManager.default.removeItem(at: keep.url)
         store.refresh()
-        let removed = await wait { self.doc(store, "keep.txt") == nil }
+        let removed = await waitUntil { self.doc(store, "keep.txt") == nil }
         XCTAssertTrue(removed)
         XCTAssertEqual(store.selectedDocumentID, keep.id)
         XCTAssertEqual(store.documentText, "two\n")
@@ -1256,7 +1256,7 @@ final class WorkspaceFileOperationsTests: FileOperationsTestCase {
         store.setDocumentText("# Untitled, unsaved\n")
         try FileManager.default.removeItem(at: kept.url)
         store.refresh()
-        _ = await wait { self.doc(store, "Untitled.md") == nil && !store.isBusy }
+        _ = await waitUntil { self.doc(store, "Untitled.md") == nil && !store.isBusy }
         XCTAssertTrue(store.removedDirtyOpenDocumentIDs.contains(kept.id))
         let refusal = "Untitled.md was removed from disk, but its unsaved changes are still open. Save or discard them first."
 
@@ -1287,7 +1287,7 @@ final class WorkspaceFileOperationsTests: FileOperationsTestCase {
         XCTAssertFalse(exists(root.appendingPathComponent("Untitled.md")))
 
         XCTAssertTrue(store.selectDocument(id: kept.id))
-        _ = await wait { !store.isDocumentLoading }
+        _ = await waitUntil { !store.isDocumentLoading }
         XCTAssertEqual(store.documentText, "# Untitled, unsaved\n", "The kept text is untouched")
     }
 
@@ -1358,7 +1358,7 @@ final class WorkspaceFileOperationsTests: FileOperationsTestCase {
         XCTAssertTrue(store.isSaving)
         store.createFolder(named: "New")
         XCTAssertEqual(store.errorMessage, "Wait for the save to finish, then try again.")
-        _ = await wait { !store.isSaving }
+        _ = await waitUntil { !store.isSaving }
         XCTAssertEqual(try String(contentsOf: root.appendingPathComponent("b.md"), encoding: .utf8), "# a, edited\n")
         XCTAssertEqual(names(in: root), ["b.md"])
     }
@@ -1408,7 +1408,7 @@ final class WorkspaceFileOperationsTests: FileOperationsTestCase {
             modifiedOnlyPaths: [],
             requiresFullRescan: false
         ))
-        _ = await wait { !store.isBusy && self.doc(store, "Manual/Sub/C.md") != nil }
+        _ = await waitUntil { !store.isBusy && self.doc(store, "Manual/Sub/C.md") != nil }
 
         let full = try WorkspaceDocumentScanner().scan(rootURL: root)
         XCTAssertEqual(Set(store.documents.map(\.id)), Set(full.documents.map(\.id)))
@@ -1431,7 +1431,7 @@ final class WorkspaceFileOperationsTests: FileOperationsTestCase {
             modifiedOnlyPaths: [],
             requiresFullRescan: false
         ))
-        let seen = await wait(timeout: 3) { self.doc(store, "FromTerminal.md") != nil }
+        let seen = await waitUntil(timeout: 3) { self.doc(store, "FromTerminal.md") != nil }
         XCTAssertTrue(seen, "External file created during the watcher suppression window never appeared")
     }
 
@@ -1471,7 +1471,7 @@ final class WorkspaceFileOperationsTests: FileOperationsTestCase {
             requiresFullRescan: false
         ))
         await idle(store)
-        _ = await wait { self.doc(store, "External.md") != nil }
+        _ = await waitUntil { self.doc(store, "External.md") != nil }
         XCTAssertNotNil(node(store, "Mine"))
         XCTAssertNotNil(doc(store, "External.md"))
     }
@@ -1484,7 +1484,7 @@ final class WorkspaceFileOperationsTests: FileOperationsTestCase {
         let store = try await openStore(root)
 
         store.moveItem(id: root.appendingPathComponent("Target.md").path, toDirectory: root.appendingPathComponent("Sub"))
-        _ = await wait { !store.isBusy && store.pendingMarkdownLinkMoveReview != nil }
+        _ = await waitUntil { !store.isBusy && store.pendingMarkdownLinkMoveReview != nil }
         let review = try XCTUnwrap(store.pendingMarkdownLinkMoveReview)
         try write("[t](Target.md)\nmore\n", to: root.appendingPathComponent("Source.md"))
 
@@ -1640,7 +1640,7 @@ final class WorkspaceFileOperationsTests: FileOperationsTestCase {
         store.selectFolder(id: root.appendingPathComponent("A/B/C").path)
         try FileManager.default.removeItem(at: root.appendingPathComponent("A/B/C"))
         store.refresh()
-        _ = await wait { self.node(store, "A/B/C") == nil }
+        _ = await waitUntil { self.node(store, "A/B/C") == nil }
         XCTAssertNil(store.selectedFolderID, "Not the folder above it")
         XCTAssertEqual(store.sidebarSelectionIDs, [], "Not the open document either")
         XCTAssertEqual(store.selectedDocument?.displayName, "Open.md", "The open document stays open")
@@ -1649,22 +1649,22 @@ final class WorkspaceFileOperationsTests: FileOperationsTestCase {
         let n = root.appendingPathComponent("A/B/N2.md")
         try write("# N2\n", to: n)
         store.refresh()
-        _ = await wait { self.node(store, "A/B/N2.md") != nil }
+        _ = await waitUntil { self.node(store, "A/B/N2.md") != nil }
         store.selectSidebarItems(SidebarSelection(single: b).toggling(n.path))
         try FileManager.default.removeItem(at: n)
         store.refresh()
-        _ = await wait { self.node(store, "A/B/N2.md") == nil }
+        _ = await waitUntil { self.node(store, "A/B/N2.md") == nil }
         XCTAssertEqual(store.sidebarSelectionIDs, [b], "Of several, those that remain stay selected")
 
         let other = try makeRoot()
         try makeFolder(other.appendingPathComponent("A"))
         try makeFolder(root.appendingPathComponent("A"))
         store.refresh()
-        _ = await wait { self.node(store, "A") != nil }
+        _ = await waitUntil { self.node(store, "A") != nil }
         store.selectFolder(id: root.appendingPathComponent("A").path)
         XCTAssertNotNil(store.selectedFolderID)
         store.openWorkspace(other)
-        _ = await wait { store.workspaceURL == other && !store.isBusy }
+        _ = await waitUntil { store.workspaceURL == other && !store.isBusy }
         XCTAssertNil(store.selectedFolderID)
     }
 }

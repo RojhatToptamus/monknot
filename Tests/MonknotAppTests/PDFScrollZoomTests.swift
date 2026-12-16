@@ -53,10 +53,7 @@ final class PDFScrollZoomTests: PDFNavigatorTestCase {
     }
 
     func testZoomInTheMountedPreviewStaysPutWhileItsViewportStateRoundTrips() async throws {
-        let root = FileManager.default.temporaryDirectory
-            .appendingPathComponent("MonknotPDFZoom-\(UUID().uuidString)", isDirectory: true)
-        try FileManager.default.createDirectory(at: root, withIntermediateDirectories: true)
-        defer { try? FileManager.default.removeItem(at: root) }
+        let root = try makeTemporaryDirectory()
         let url = root.appendingPathComponent("zoom.pdf")
         XCTAssertTrue(try makeImagePDFDocument(pageCount: 3, pageSize: NSSize(width: 400, height: 500)).write(to: url))
 

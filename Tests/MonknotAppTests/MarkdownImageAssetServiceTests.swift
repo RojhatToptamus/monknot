@@ -6,7 +6,6 @@ import XCTest
 final class MarkdownImageAssetServiceTests: XCTestCase {
     func testSaveCreatesVisibleRootAssetsFolderAndNestedRelativeLink() throws {
         let workspace = try makeTemporaryDirectory()
-        defer { try? FileManager.default.removeItem(at: workspace) }
         let notes = workspace.appendingPathComponent("notes", isDirectory: true)
         try FileManager.default.createDirectory(at: notes, withIntermediateDirectories: true)
         let document = notes.appendingPathComponent("Draft.md")
@@ -28,7 +27,6 @@ final class MarkdownImageAssetServiceTests: XCTestCase {
 
     func testSaveRejectsEmptyDataAndAssetsSymlinkEscape() throws {
         let container = try makeTemporaryDirectory()
-        defer { try? FileManager.default.removeItem(at: container) }
         let workspace = container.appendingPathComponent("workspace", isDirectory: true)
         let outside = container.appendingPathComponent("outside", isDirectory: true)
         try FileManager.default.createDirectory(at: workspace, withIntermediateDirectories: true)
@@ -56,7 +54,6 @@ final class MarkdownImageAssetServiceTests: XCTestCase {
 
     func testUncommittedAssetCleanupIsWorkspaceBounded() throws {
         let workspace = try makeTemporaryDirectory()
-        defer { try? FileManager.default.removeItem(at: workspace) }
         let document = workspace.appendingPathComponent("Draft.md")
         try "# Draft\n".write(to: document, atomically: true, encoding: .utf8)
         let asset = try MarkdownImageAssetService.savePNG(
@@ -90,7 +87,6 @@ final class MarkdownImageAssetServiceTests: XCTestCase {
 
     func testInternalDropBuildsSafeRelativeLinksWithoutCopyingFiles() throws {
         let workspace = try makeTemporaryDirectory()
-        defer { try? FileManager.default.removeItem(at: workspace) }
         let notes = workspace.appendingPathComponent("notes", isDirectory: true)
         let reference = workspace.appendingPathComponent("Référence (final).md")
         let image = workspace.appendingPathComponent("diagram image.png")
@@ -119,7 +115,6 @@ final class MarkdownImageAssetServiceTests: XCTestCase {
 
     func testExternalDropPlansBeforeCopyAndImportsMultipleFilesWithCollisions() throws {
         let container = try makeTemporaryDirectory()
-        defer { try? FileManager.default.removeItem(at: container) }
         let workspace = container.appendingPathComponent("workspace", isDirectory: true)
         let sourceA = container.appendingPathComponent("source-a", isDirectory: true)
         let sourceB = container.appendingPathComponent("source-b", isDirectory: true)
@@ -156,7 +151,6 @@ final class MarkdownImageAssetServiceTests: XCTestCase {
 
     func testExternalWebImagesKeepTheirBytesAndOtherImagesBecomePNG() throws {
         let container = try makeTemporaryDirectory()
-        defer { try? FileManager.default.removeItem(at: container) }
         let workspace = container.appendingPathComponent("workspace", isDirectory: true)
         let outside = container.appendingPathComponent("outside", isDirectory: true)
         try FileManager.default.createDirectory(at: workspace, withIntermediateDirectories: true)
@@ -203,7 +197,6 @@ final class MarkdownImageAssetServiceTests: XCTestCase {
     /// them; folders, aliases and hidden files are refused, and nothing is copied while planning.
     func testDropRejectsFoldersSymlinksAndHiddenFilesWithoutCreatingAssets() throws {
         let container = try makeTemporaryDirectory()
-        defer { try? FileManager.default.removeItem(at: container) }
         let workspace = container.appendingPathComponent("workspace", isDirectory: true)
         let outside = container.appendingPathComponent("outside", isDirectory: true)
         try FileManager.default.createDirectory(at: workspace, withIntermediateDirectories: true)
@@ -243,7 +236,6 @@ final class MarkdownImageAssetServiceTests: XCTestCase {
 
     func testMultiFileImportRollsBackEarlierCopiesWhenLaterImageFails() throws {
         let container = try makeTemporaryDirectory()
-        defer { try? FileManager.default.removeItem(at: container) }
         let workspace = container.appendingPathComponent("workspace", isDirectory: true)
         let outside = container.appendingPathComponent("outside", isDirectory: true)
         try FileManager.default.createDirectory(at: workspace, withIntermediateDirectories: true)
@@ -264,12 +256,5 @@ final class MarkdownImageAssetServiceTests: XCTestCase {
 
         let assets = workspace.appendingPathComponent("assets", isDirectory: true)
         XCTAssertEqual((try? FileManager.default.contentsOfDirectory(atPath: assets.path)) ?? [], [])
-    }
-
-    private func makeTemporaryDirectory() throws -> URL {
-        let url = FileManager.default.temporaryDirectory
-            .appendingPathComponent("MarkdownImageAssetServiceTests-\(UUID().uuidString)", isDirectory: true)
-        try FileManager.default.createDirectory(at: url, withIntermediateDirectories: true)
-        return url
     }
 }

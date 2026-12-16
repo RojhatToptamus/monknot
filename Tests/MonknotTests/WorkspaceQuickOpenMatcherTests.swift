@@ -4,7 +4,6 @@ import XCTest
 final class WorkspaceQuickOpenMatcherTests: XCTestCase {
     func testEmptyQueryReturnsDocumentsInStableOrder() throws {
         let root = try makeTemporaryDirectory()
-        defer { try? FileManager.default.removeItem(at: root) }
 
         try "a".write(to: root.appendingPathComponent("alpha.md"), atomically: true, encoding: .utf8)
         try "b".write(to: root.appendingPathComponent("beta.md"), atomically: true, encoding: .utf8)
@@ -28,7 +27,6 @@ final class WorkspaceQuickOpenMatcherTests: XCTestCase {
 
     func testFuzzyMatchPrefersPathSegmentStarts() throws {
         let root = try makeTemporaryDirectory()
-        defer { try? FileManager.default.removeItem(at: root) }
 
         let notes = root.appendingPathComponent("notes", isDirectory: true)
         try FileManager.default.createDirectory(at: notes, withIntermediateDirectories: true)
@@ -39,13 +37,5 @@ final class WorkspaceQuickOpenMatcherTests: XCTestCase {
         let matches = WorkspaceQuickOpenMatcher.rankedDocuments(query: "no", documents: scan.documents)
 
         XCTAssertEqual(matches.first?.relativePath, "notes/notes.md")
-    }
-
-    private func makeTemporaryDirectory() throws -> URL {
-        let url = FileManager.default.temporaryDirectory
-            .appendingPathComponent("monknot-quick-open-tests")
-            .appendingPathComponent(UUID().uuidString, isDirectory: true)
-        try FileManager.default.createDirectory(at: url, withIntermediateDirectories: true)
-        return url
     }
 }

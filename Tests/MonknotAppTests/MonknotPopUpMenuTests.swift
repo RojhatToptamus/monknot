@@ -644,13 +644,4 @@ final class MonknotPopUpMenuTests: XCTestCase {
         ]
         return codes[character] ?? 0
     }
-
-    private func waitUntil(timeout: TimeInterval = 3, _ condition: @escaping @MainActor () -> Bool) async -> Bool {
-        let deadline = Date().addingTimeInterval(timeout)
-        while !condition() {
-            if Date() >= deadline { return false }
-            try? await Task.sleep(nanoseconds: 20_000_000)
-        }
-        return true
-    }
 }

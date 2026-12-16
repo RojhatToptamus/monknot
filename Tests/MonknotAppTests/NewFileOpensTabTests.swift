@@ -59,16 +59,16 @@ final class NewFileOpensTabTests: FileOperationsTestCase {
 
         let note = root.appendingPathComponent("note.md")
         store.openWorkspace(root, selecting: afterClosingEveryTab ? nil : note)
-        let opened = await wait(timeout: 10) { !store.isBusy && store.rootNode != nil }
+        let opened = await waitUntil(timeout: 10) { !store.isBusy && store.rootNode != nil }
         XCTAssertTrue(opened)
         store.testing_stopFileWatcher()
         if afterClosingEveryTab {
-            let empty = await wait { store.selectedDocumentID == nil }
+            let empty = await waitUntil { store.selectedDocumentID == nil }
             XCTAssertTrue(empty, "The workspace opens with no tab, as it was left")
         } else {
-            let shown = await wait { store.selectedDocument?.url.lastPathComponent == "note.md" }
+            let shown = await waitUntil { store.selectedDocument?.url.lastPathComponent == "note.md" }
             XCTAssertTrue(shown)
-            let noteTabbed = await wait {
+            let noteTabbed = await waitUntil {
                 persistence.load(for: root)?.tabs.contains { $0.documentID == note.standardizedFileURL.path } ?? false
             }
             XCTAssertTrue(noteTabbed, "The note opens in its tab")
@@ -81,7 +81,7 @@ final class NewFileOpensTabTests: FileOperationsTestCase {
             store.createMarkdownFile()
         }
         var created: URL?
-        let made = await wait {
+        let made = await waitUntil {
             guard !store.isBusy, let added = self.names("", in: root).subtracting(before).first else { return false }
             created = root.appendingPathComponent(added)
             return true
@@ -90,14 +90,14 @@ final class NewFileOpensTabTests: FileOperationsTestCase {
         let createdID = try XCTUnwrap(created).standardizedFileURL.path
 
         // It is the open document, and stays so once the window has caught up with it.
-        let selected = await wait { store.selectedDocumentID == createdID && !store.isDocumentLoading }
+        let selected = await waitUntil { store.selectedDocumentID == createdID && !store.isDocumentLoading }
         XCTAssertTrue(selected, "The new file is the open document")
         try await Task.sleep(nanoseconds: 400_000_000)
         XCTAssertEqual(store.selectedDocumentID, createdID, "Nothing closes it again")
         XCTAssertEqual(store.documentText, name == nil ? "# \(try XCTUnwrap(created).deletingPathExtension().lastPathComponent)\n\n" : "")
 
         // And it has a tab: the window's tabs, as it saves them.
-        let tabbed = await wait {
+        let tabbed = await waitUntil {
             persistence.load(for: root).map { $0.tabs.contains { $0.documentID == createdID } && $0.selectedDocumentID == createdID } ?? false
         }
         XCTAssertTrue(tabbed, "The new file opens in its own tab")

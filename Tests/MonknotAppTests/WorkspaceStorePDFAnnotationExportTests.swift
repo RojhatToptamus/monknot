@@ -7,7 +7,6 @@ import XCTest
 final class WorkspaceStorePDFAnnotationExportTests: WorkspaceStorePDFTestCase {
     func testExportPDFAnnotationsUsesDirtyPDFDataBeforeDiskData() async throws {
         let root = try makeTemporaryDirectory()
-        defer { try? FileManager.default.removeItem(at: root) }
 
         let pdfURL = root.appendingPathComponent("Paper.pdf")
         let diskData = try makePDFData(annotationText: "Disk highlight")
@@ -35,7 +34,6 @@ final class WorkspaceStorePDFAnnotationExportTests: WorkspaceStorePDFTestCase {
 
     func testExportAllPDFAnnotationsCreatesCombinedMarkdownUsingDirtyData() async throws {
         let root = try makeTemporaryDirectory()
-        defer { try? FileManager.default.removeItem(at: root) }
 
         let firstURL = root.appendingPathComponent("First.pdf")
         let secondURL = root.appendingPathComponent("Second.pdf")
@@ -70,7 +68,6 @@ final class WorkspaceStorePDFAnnotationExportTests: WorkspaceStorePDFTestCase {
 
     func testExportAnnotatedPDFCopyUsesDirtyPDFDataBeforeDiskData() async throws {
         let root = try makeTemporaryDirectory()
-        defer { try? FileManager.default.removeItem(at: root) }
 
         let pdfURL = root.appendingPathComponent("Paper.pdf")
         let diskData = try makePDFData(annotationText: "Disk highlight")
