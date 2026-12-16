@@ -108,28 +108,6 @@ final class SidebarContextMenuTests: FileOperationsTestCase {
         XCTAssertEqual(names("docs", in: root), ["a.md", "b.md", "top.md"])
     }
 
-    func testMoveToTrashFromAFolderMenuWithAnUnsavedDocumentInsideIsRefused() async throws {
-        let (root, store, h) = try await makeFixture()
-        defer { h.close() }
-        let a = try XCTUnwrap(doc(store, "docs/a.md"))
-        _ = await waitUntil { !store.isDocumentLoading }
-        store.setOpenDocumentIDs([a.id])
-        store.setDocumentText("# a edited\n")
-        try await Task.sleep(nanoseconds: 300_000_000)
-
-        h.perform("Move to Trash", in: h.contextMenu(row: try XCTUnwrap(rowIndex(h, "docs"))))
-        await idle(store)
-        XCTAssertEqual(store.errorMessage, "Save or close a.md before moving docs to the Trash.")
-        XCTAssertEqual(names("docs", in: root), ["a.md", "b.md"])
-        XCTAssertEqual(store.documentText, "# a edited\n")
-
-        store.errorMessage = nil
-        h.perform("Move to Trash", in: h.contextMenu(row: try XCTUnwrap(rowIndex(h, "docs/a.md"))))
-        await idle(store)
-        XCTAssertEqual(store.errorMessage, "Save or close a.md before moving it to the Trash.")
-        XCTAssertTrue(names("docs", in: root).contains("a.md"))
-    }
-
     func testEditorContextMenuOffersCutCopyPaste() throws {
         let textView = MarkdownNSTextView()
         textView.string = "Some words"

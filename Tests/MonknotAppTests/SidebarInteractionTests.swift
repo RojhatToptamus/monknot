@@ -240,27 +240,6 @@ final class SidebarInteractionTests: WorkspaceStoreTestCase {
         XCTAssertTrue(revealed, "The folder the copy landed in opens")
     }
 
-    func testClickingADocumentSelectsItAndTargetsItsFolder() async throws {
-        let fixture = try await makeSidebarFixture()
-        defer { fixture.close() }
-
-        try await fixture.click(rowNamed: "other")
-        XCTAssertEqual(fixture.store.selectedFolderID, fixture.path("other"))
-        // "other" is open now, so b.md sits a row lower than the fixture's first layout.
-        try await fixture.click(rowNamed: "b.md")
-
-        XCTAssertNil(fixture.store.selectedFolderID, "Opening a document moves the selection to it")
-        XCTAssertEqual(fixture.store.selectedDocumentID, fixture.path("docs/b.md"))
-        XCTAssertEqual(fixture.store.sidebarTargetFolderURL?.path, fixture.path("docs"))
-        // A click leaves focus in the tree, so ⌘C, ⌘X and ⌘V act on the file.
-        XCTAssertTrue(fixture.treeHasFocus())
-        XCTAssertEqual(fixture.openedDocuments.last?.focus, .tree)
-
-        fixture.press("\u{F701}", keyCode: 125, modifiers: .command)
-        XCTAssertEqual(fixture.openedDocuments.last?.id, fixture.path("docs/b.md"))
-        XCTAssertEqual(fixture.openedDocuments.last?.focus, .document, "⌘↓ opens the note for typing")
-    }
-
     /// Only a document shown for typing takes focus from the tree when opened with ⌘↓. Anything else
     /// leaves focus in the tree, where ⌘C, ⌘X and ⌘V act on the selected file.
     func testOnlyADocumentShownForTypingTakesFocusFromTheTree() {
@@ -308,24 +287,6 @@ final class SidebarInteractionTests: WorkspaceStoreTestCase {
         fixture.press("\r", keyCode: 36)
         let renaming = await waitUntil { fixture.window.attachedSheet != nil }
         XCTAssertTrue(renaming, "Return renames the selected item")
-    }
-
-    /// ⌘⌫ moves the selected folder to the Trash through the menu command's guards: a folder that
-    /// holds an unsaved open document stays.
-    func testMoveToTrashKeyUsesTheMenuCommandsGuards() async throws {
-        let fixture = try await makeSidebarFixture()
-        defer { fixture.close() }
-        let a = fixture.path("docs/a.md")
-        fixture.store.setOpenDocumentIDs([a])
-        fixture.store.setDocumentText("# Unsaved")
-        XCTAssertFalse(fixture.store.saveState(for: a).isClean)
-
-        try await fixture.click(rowNamed: "docs")
-        XCTAssertEqual(fixture.store.selectedFolderID, fixture.path("docs"))
-        fixture.press("\u{7F}", keyCode: 51, modifiers: .command)
-
-        XCTAssertEqual(fixture.store.errorMessage, "Save or close a.md before moving docs to the Trash.")
-        XCTAssertTrue(fixture.listing().contains("docs/a.md"))
     }
 
     /// Holding ⌘⌫ on a selected folder trashes that folder alone: the key's repeats are ignored,

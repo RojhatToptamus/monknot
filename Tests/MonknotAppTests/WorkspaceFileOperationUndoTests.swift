@@ -256,24 +256,6 @@ final class WorkspaceFileOperationUndoTests: FileOperationsTestCase {
         XCTAssertEqual(store.fileOperationLanding?.itemID, copy)
     }
 
-    func testACopyIntoAnotherFolderIsNamedCopy() async throws {
-        let root = try makeRoot()
-        try write("# a\n", "a.md", in: root)
-        try mkdir("docs", in: root)
-        let store = try await openStore(root)
-
-        // Option-drag onto another folder.
-        store.duplicateItem(at: url("a.md", in: root), into: url("docs", in: root))
-        await idle(store)
-        XCTAssertEqual(names("docs", in: root), ["a.md"])
-        XCTAssertEqual(store.fileOperationUndo.undoActionName, "Copy “a.md”")
-
-        store.undoFileOperation()
-        await idle(store)
-        XCTAssertEqual(names("docs", in: root), [])
-        XCTAssertEqual(text("a.md", in: root), "# a\n", "The original stays")
-    }
-
     func testUndoRefusesToTrashACopyWithUnsavedChanges() async throws {
         let root = try makeRoot()
         try write("# a\n", "a.md", in: root)

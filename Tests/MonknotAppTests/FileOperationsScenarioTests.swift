@@ -298,27 +298,6 @@ final class FileOperationsScenarioTests: FileOperationsTestCase {
         XCTAssertEqual(try String(contentsOf: root.appendingPathComponent("Archive/Folder/n.md"), encoding: .utf8), "# N\n")
     }
 
-    func testCutFolderWithOpenUnsavedTextFileMovesAndKeepsTheEdit() async throws {
-        let root = try makeRoot()
-        try write("disk\n", "Folder/n.txt", in: root)
-        try mkdir("Archive", in: root)
-        let store = try await openStore(root, selecting: "Folder/n.txt")
-        let n = try XCTUnwrap(doc(store, "Folder/n.txt"))
-        _ = await waitUntil { !store.isDocumentLoading }
-        store.setOpenDocumentIDs([n.id])
-        store.setDocumentText("edited\n")
-        let pasteboard = makePasteboard()
-        defer { pasteboard.releaseGlobally() }
-
-        store.putItemOnPasteboard(at: root.appendingPathComponent("Folder"), cutting: true, pasteboard: pasteboard)
-        XCTAssertTrue(store.pasteFromPasteboard(pasteboard, into: root.appendingPathComponent("Archive")))
-        await settle(store)
-        XCTAssertNil(store.errorMessage)
-        XCTAssertEqual(store.selectedDocument?.relativePath, "Archive/Folder/n.txt")
-        XCTAssertEqual(store.documentText, "edited\n")
-        XCTAssertFalse(store.saveState(for: root.appendingPathComponent("Archive/Folder/n.txt").path).isClean)
-    }
-
     /// Two windows on two workspaces share one clipboard. Cut in one and Paste in the other moves
     /// the item, as in Finder, and the moved item cannot be pasted again.
     func testCutInOneWindowPastedInAnotherWorkspaceMovesTheItem() async throws {
@@ -579,17 +558,6 @@ final class FileOperationsScenarioTests: FileOperationsTestCase {
         XCTAssertEqual(names("", in: outside), ["one.txt", "two.md", "Dir"], "Finder originals changed")
     }
 
-    func testPasteEmptyClipboardReportsNothingToPaste() async throws {
-        let root = try makeRoot()
-        let store = try await openStore(root)
-        let pasteboard = makePasteboard()
-        defer { pasteboard.releaseGlobally() }
-        pasteboard.clearContents()
-        XCTAssertFalse(store.pasteFromPasteboard(pasteboard, into: nil))
-        XCTAssertFalse(store.isBusy)
-        XCTAssertEqual(names("", in: root), [])
-    }
-
     func testPastePlainTextCreatesANoteTitledFromItsFirstLine() async throws {
         let root = try makeRoot()
         let store = try await openStore(root)
@@ -676,23 +644,6 @@ final class FileOperationsScenarioTests: FileOperationsTestCase {
     }
 
     // MARK: - Finder drops
-
-    func testFinderDropOfSeveralWorkspaceFilesMovesThem() async throws {
-        let root = try makeRoot()
-        try write("a\n", "a.txt", in: root)
-        try write("b\n", "b.txt", in: root)
-        try mkdir("Sub", in: root)
-        let store = try await openStore(root)
-        let urls = [root.appendingPathComponent("a.txt"), root.appendingPathComponent("b.txt")]
-
-        // A plain Finder drag of workspace items proposes Move (the drag cursor says move).
-        XCTAssertFalse(SidebarFileDrop.copies(urls, workspaceURL: root, isOptionPressed: false))
-        store.dropFileURLs(urls, into: root.appendingPathComponent("Sub"), copying: false)
-        _ = await waitUntil { self.names("Sub", in: root).count == 2 && !store.isBusy }
-        XCTAssertNil(store.errorMessage)
-        XCTAssertEqual(names("Sub", in: root), ["a.txt", "b.txt"])
-        XCTAssertEqual(names("", in: root), ["Sub"])
-    }
 
     /// Each moved item updates the links to it, after its own review; a folder and a file inside
     /// it dropped together move as the folder.

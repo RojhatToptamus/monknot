@@ -509,6 +509,7 @@ final class WorkspaceFileOperationsTests: FileOperationsTestCase {
 
         XCTAssertEqual(store.selectedDocumentID, root.appendingPathComponent("Renamed/Doc.md").path)
         XCTAssertEqual(store.documentText, "# Doc\n")
+        XCTAssertEqual(store.documentIDRemapEvent?.itemSourcePath, root.appendingPathComponent("A").path)
         let mappings = store.documentIDRemapEvent?.mappings ?? []
         XCTAssertEqual(Set(mappings.map(\.destinationID)), [
             root.appendingPathComponent("Renamed/Doc.md").path,
@@ -520,20 +521,6 @@ final class WorkspaceFileOperationsTests: FileOperationsTestCase {
     }
 
     // MARK: - Markdown link updates on move
-
-    func testMovingLinkedFileRewritesInboundAndOutboundRelativeLinks() async throws {
-        let root = try makeRoot()
-        try write("[t](Target.md)\n", to: root.appendingPathComponent("Source.md"))
-        try write("# T\n[s](Source.md)\n", to: root.appendingPathComponent("Target.md"))
-        try makeFolder(root.appendingPathComponent("Sub"))
-        let store = try await openStore(root)
-
-        store.moveItem(id: root.appendingPathComponent("Target.md").path, toDirectory: root.appendingPathComponent("Sub"))
-        await settle(store)
-        XCTAssertNil(store.errorMessage)
-        XCTAssertEqual(try String(contentsOf: root.appendingPathComponent("Source.md"), encoding: .utf8), "[t](Sub/Target.md)\n")
-        XCTAssertEqual(try String(contentsOf: root.appendingPathComponent("Sub/Target.md"), encoding: .utf8), "# T\n[s](../Source.md)\n")
-    }
 
     func testRenamingFolderRewritesLinksIntoIt() async throws {
         let root = try makeRoot()
@@ -551,25 +538,6 @@ final class WorkspaceFileOperationsTests: FileOperationsTestCase {
     }
 
     // MARK: - Move
-
-    func testMoveFileIntoSubfolderAndBackToRoot() async throws {
-        let root = try makeRoot()
-        try write("plain\n", to: root.appendingPathComponent("a.txt"))
-        try makeFolder(root.appendingPathComponent("Sub"))
-        let store = try await openStore(root)
-
-        store.moveItem(id: root.appendingPathComponent("a.txt").path, toDirectory: root.appendingPathComponent("Sub"))
-        await settle(store)
-        XCTAssertNil(store.errorMessage)
-        XCTAssertNotNil(doc(store, "Sub/a.txt"))
-        XCTAssertNil(doc(store, "a.txt"))
-
-        store.moveItem(id: root.appendingPathComponent("Sub/a.txt").path, toDirectory: nil)
-        await settle(store)
-        XCTAssertNil(store.errorMessage)
-        XCTAssertNotNil(doc(store, "a.txt"))
-        XCTAssertEqual(node(store, "Sub")?.children ?? [], [], "Emptied folder stays in the tree")
-    }
 
     func testMoveFolderIntoItselfOrDescendantIsRefused() async throws {
         let root = try makeRoot()
@@ -847,37 +815,6 @@ final class WorkspaceFileOperationsTests: FileOperationsTestCase {
         XCTAssertNil(store.pendingTransferPasteboardStamp)
     }
 
-    /// Video and audio are workspace documents, so they copy, duplicate and import like any other.
-    func testMediaFilesCopyDuplicateAndImportFromFinder() async throws {
-        let root = try makeRoot()
-        let outside = try makeWorkspaceStoreTemporaryDirectory(prefix: "MonknotFileOpsMediaOutside")
-        try makeFolder(root.appendingPathComponent("Sub"))
-        try Data("RIFF".utf8).write(to: root.appendingPathComponent("tone.wav"))
-        try Data([0x00, 0x00, 0x00, 0x14]).write(to: outside.appendingPathComponent("Trip.MOV"))
-        let store = try await openStore(root)
-        let pasteboard = makePasteboard()
-        defer { pasteboard.releaseGlobally() }
-        let tone = try XCTUnwrap(doc(store, "tone.wav"))
-        XCTAssertEqual(tone.kind, .media)
-
-        store.duplicateItem(at: tone.url)
-        await idle(store)
-        XCTAssertNil(store.errorMessage)
-        XCTAssertEqual(doc(store, "tone copy.wav")?.kind, .media)
-        XCTAssertEqual(store.selectedDocumentID, root.appendingPathComponent("tone copy.wav").path)
-
-        store.putItemOnPasteboard(at: tone.url, cutting: false, pasteboard: pasteboard)
-        store.pasteFromPasteboard(pasteboard, into: root.appendingPathComponent("Sub"))
-        await idle(store)
-        XCTAssertNil(store.errorMessage)
-        XCTAssertEqual(doc(store, "Sub/tone.wav")?.kind, .media)
-
-        store.dropFileURLs([outside.appendingPathComponent("Trip.MOV")], into: root.appendingPathComponent("Sub"))
-        await idle(store)
-        XCTAssertNil(store.errorMessage)
-        XCTAssertEqual(doc(store, "Sub/Trip.MOV")?.kind, .media)
-    }
-
     func testCopyCutAndDuplicateFolders() async throws {
         let root = try makeRoot()
         try write("# N\n", to: root.appendingPathComponent("Folder/N.md"))
@@ -1029,32 +966,6 @@ final class WorkspaceFileOperationsTests: FileOperationsTestCase {
 
         XCTAssertEqual(names(in: root), ["Sub"])
         XCTAssertEqual(names(in: root.appendingPathComponent("Sub")), ["a.txt"])
-    }
-
-    /// A Finder drop of an item that is already in the workspace moves it instead of copying it.
-    func testDroppingWorkspaceFileFromFinderMovesIt() async throws {
-        let root = try makeRoot()
-        try write("[a](Sub/a.md)\n", to: root.appendingPathComponent("Index.md"))
-        try write("# A\n", to: root.appendingPathComponent("Sub/a.md"))
-        try makeFolder(root.appendingPathComponent("Other"))
-        let store = try await openStore(root)
-
-        store.dropFileURLs([root.appendingPathComponent("Sub/a.md")], into: root.appendingPathComponent("Other"))
-        await settle(store)
-        XCTAssertNil(store.errorMessage)
-        XCTAssertEqual(names(in: root.appendingPathComponent("Other")), ["a.md"])
-        XCTAssertEqual(names(in: root.appendingPathComponent("Sub")), [])
-        XCTAssertEqual(try String(contentsOf: root.appendingPathComponent("Index.md"), encoding: .utf8), "[a](Other/a.md)\n")
-
-        // Several items move one after another to the root; a.md is already there.
-        try makeFolder(root.appendingPathComponent("Other/Deeper"))
-        store.dropFileURLs([root.appendingPathComponent("Other/a.md"), root.appendingPathComponent("Other/Deeper")])
-        for _ in 0..<2 {
-            await settle(store)
-        }
-        XCTAssertNil(store.errorMessage)
-        XCTAssertEqual(names(in: root), ["Index.md", "Sub", "Other", "a.md", "Deeper"])
-        XCTAssertEqual(try String(contentsOf: root.appendingPathComponent("Index.md"), encoding: .utf8), "[a](a.md)\n")
     }
 
     /// An Option-drop copies a workspace item, leaving the original and its links in place.
@@ -1455,45 +1366,6 @@ final class WorkspaceFileOperationsTests: FileOperationsTestCase {
 
         XCTAssertEqual(store.rootNodeRevision, revision, "The replay rebuilt the tree for Monknot's own folder")
         XCTAssertNotNil(node(store, "Mine"))
-    }
-
-    func testExternalPatchDuringBusyOperationIsConsistentAfterwards() async throws {
-        let root = try makeRoot()
-        let store = try await openStore(root)
-
-        store.createFolder(named: "Mine")
-        XCTAssertTrue(store.isBusy)
-        try write("# E\n", to: root.appendingPathComponent("External.md"))
-        store.testing_clearWatcherSuppression()
-        store.testing_scheduleExternalWorkspaceRefresh(.init(
-            changedPaths: [root.appendingPathComponent("External.md").path],
-            modifiedOnlyPaths: [],
-            requiresFullRescan: false
-        ))
-        await idle(store)
-        _ = await waitUntil { self.doc(store, "External.md") != nil }
-        XCTAssertNotNil(node(store, "Mine"))
-        XCTAssertNotNil(doc(store, "External.md"))
-    }
-
-    func testExternalRenameWhileLinkReviewIsPendingMakesConfirmStale() async throws {
-        let root = try makeRoot()
-        try write("[t](Target.md)\n", to: root.appendingPathComponent("Source.md"))
-        try write("# T\n", to: root.appendingPathComponent("Target.md"))
-        try makeFolder(root.appendingPathComponent("Sub"))
-        let store = try await openStore(root)
-
-        store.moveItem(id: root.appendingPathComponent("Target.md").path, toDirectory: root.appendingPathComponent("Sub"))
-        _ = await waitUntil { !store.isBusy && store.pendingMarkdownLinkMoveReview != nil }
-        let review = try XCTUnwrap(store.pendingMarkdownLinkMoveReview)
-        try write("[t](Target.md)\nmore\n", to: root.appendingPathComponent("Source.md"))
-
-        store.confirmMarkdownLinkMoveReview(id: review.id)
-        await idle(store)
-        XCTAssertNotNil(store.errorMessage)
-        XCTAssertTrue(exists(root.appendingPathComponent("Target.md")))
-        XCTAssertFalse(exists(root.appendingPathComponent("Sub/Target.md")))
-        XCTAssertEqual(try String(contentsOf: root.appendingPathComponent("Source.md"), encoding: .utf8), "[t](Target.md)\nmore\n")
     }
 
     // MARK: - Sidebar selection

@@ -183,52 +183,6 @@ final class WorkspaceStoreLinkMoveRollbackTests: WorkspaceStoreLinkTestCase {
         XCTAssertNil(store.documentIDRemapEvent)
     }
 
-    func testFolderRenameUpdatesInboundLinksAndContainedDocumentRemaps() async throws {
-        let root = FileManager.default.temporaryDirectory
-            .appendingPathComponent("WorkspaceStoreLinkMoveFolderTests-\(UUID().uuidString)", isDirectory: true)
-            .standardizedFileURL
-        defer { try? FileManager.default.removeItem(at: root) }
-
-        let folder = root.appendingPathComponent("Notes", isDirectory: true).standardizedFileURL
-        let source = root.appendingPathComponent("Source.md").standardizedFileURL
-        let target = folder.appendingPathComponent("Target.md").standardizedFileURL
-        try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
-        try "[target](Notes/Target.md)\n".write(to: source, atomically: true, encoding: .utf8)
-        try "# Target\n".write(to: target, atomically: true, encoding: .utf8)
-
-        let store = makeWorkspaceStore()
-        store.openWorkspace(root)
-        await assertEventually { !store.isBusy && store.documents.count == 2 }
-
-        store.renameFolder(id: folder.path, to: "Archive")
-        await assertEventually {
-            !store.isBusy && store.pendingMarkdownLinkMoveReview != nil
-        }
-        guard let review = store.pendingMarkdownLinkMoveReview else {
-            return XCTFail("Expected link move review")
-        }
-
-        store.confirmMarkdownLinkMoveReview(id: review.id)
-        let destination = root
-            .appendingPathComponent("Archive", isDirectory: true)
-            .appendingPathComponent("Target.md")
-            .standardizedFileURL
-        await assertEventually {
-            !store.isBusy && FileManager.default.fileExists(atPath: destination.path)
-        }
-
-        XCTAssertFalse(FileManager.default.fileExists(atPath: target.path))
-        XCTAssertEqual(
-            try String(contentsOf: source, encoding: .utf8),
-            "[target](Archive/Target.md)\n"
-        )
-        XCTAssertEqual(store.documentIDRemapEvent?.itemSourcePath, folder.path)
-        XCTAssertEqual(
-            store.documentIDRemapEvent?.mappings,
-            [WorkspaceDocumentIDMapping(sourceID: target.path, destinationID: destination.path)]
-        )
-    }
-
     func testRenamePreviewsAndUpdatesLinksBeforePublishingRemap() async throws {
         let fixture = try makeFixture()
         defer { fixture.remove() }

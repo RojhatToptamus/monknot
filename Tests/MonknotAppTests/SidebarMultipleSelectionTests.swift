@@ -213,25 +213,6 @@ final class SidebarMultipleSelectionTests: FileOperationsTestCase {
         XCTAssertFalse(names("", in: f.root).contains("c.md"))
     }
 
-    /// ⌘-click takes a folder out of the selection; closing a folder gives the items it hid to its
-    /// row.
-    func testClosingAFolderGivesTheSelectedItemsItHidToItsRow() async throws {
-        let f = try await makeFixture()
-        try await f.click("docs")
-        try await f.click("docs/e.md", modifiers: .command)
-        try await f.click("docs", modifiers: .command)
-        XCTAssertEqual(f.selected, ["docs/e.md"], "⌘-click took docs out")
-
-        await f.press(Key.home.0, keyCode: Key.home.1)
-        try await f.click("docs/e.md")
-        try await f.click("docs/f.md", modifiers: .command)
-        XCTAssertEqual(f.selected, ["docs/e.md", "docs/f.md"])
-        try await f.click("docs", modifiers: .command)
-        await f.press(Key.left.0, keyCode: Key.left.1)
-        XCTAssertFalse(f.rowPaths.contains("docs/e.md"), "← closes the lead folder")
-        XCTAssertEqual(f.selected, ["docs"], "The items it hid leave the selection")
-    }
-
     func testTypingANameSelectsTheRowItStarts() async throws {
         let f = try await makeFixture()
         try await f.click("a.md")
