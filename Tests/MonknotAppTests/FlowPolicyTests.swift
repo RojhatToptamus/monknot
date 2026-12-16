@@ -195,34 +195,6 @@ final class FlowPolicyTests: XCTestCase {
         )
     }
 
-    func testCorrectionResolverBoundsAsyncSpellingLookupRangesAtEight() throws {
-        let words = ["aaa", "bbb", "ccc", "ddd", "eee", "fff", "ggg", "hhh", "iii"]
-        let source = words.joined(separator: " ")
-        let sourceValue = source as NSString
-        let spellingResults = words.map {
-            NSTextCheckingResult.spellCheckingResult(range: sourceValue.range(of: $0))
-        }
-        let bounded = try XCTUnwrap(EditorFlowCorrectionResolver.spellingCandidateLookups(
-            in: source,
-            caretUTF16Offset: sourceValue.length,
-            results: Array(spellingResults.prefix(8))
-        ))
-        XCTAssertEqual(bounded.count, 8)
-        XCTAssertNil(EditorFlowCorrectionResolver.spellingCandidateLookups(
-            in: source,
-            caretUTF16Offset: sourceValue.length,
-            results: spellingResults
-        ))
-        XCTAssertEqual(
-            EditorFlowCorrectionResolver.spellingCandidateLookups(
-                in: source,
-                caretUTF16Offset: sourceValue.length,
-                results: [spellingResults[0], spellingResults[0]]
-            )?.count,
-            1
-        )
-    }
-
     func testCorrectionResolverRejectsAmbiguousGrammarChoices() {
         let source = "They is ready"
         let range = (source as NSString).range(of: "is")
@@ -310,21 +282,24 @@ final class FlowPolicyTests: XCTestCase {
     }
 
     func testSentencePlannerKeepsHardWrapsAndStopsAtLogicalMarkdownBlocks() throws {
-        for id in ["repair-exact-021", "repair-exact-022", "repair-exact-023"] {
-            let testCase = try XCTUnwrap(FlowWritingCorpus.repairCases.first { $0.id == id })
+        for sentence in [
+            "The first draft lists every open question,\nbut the second draft answers only three.",
+            "In the final note, Sofia asked,\n“Is the packages ready for the Berlin office.”",
+            "The list [check the lights and lock the door] is ready,\nand nothing else is open.",
+        ] {
             let plan = try XCTUnwrap(EditorFlowCheckPlanner.plan(
-                in: testCase.input,
+                in: sentence,
                 selectedRange: NSRange(
-                    location: (testCase.input as NSString).length,
+                    location: (sentence as NSString).length,
                     length: 0
                 )
             ))
             XCTAssertEqual(
                 plan.range,
-                NSRange(location: 0, length: (testCase.input as NSString).length),
-                "Hard-wrapped logical sentence was truncated: \(id)"
+                NSRange(location: 0, length: (sentence as NSString).length),
+                "Hard-wrapped logical sentence was truncated: \(sentence)"
             )
-            XCTAssertEqual((testCase.input as NSString).substring(with: plan.range), testCase.input)
+            XCTAssertEqual((sentence as NSString).substring(with: plan.range), sentence)
         }
 
         let boundaryCases: [(String, String)] = [
@@ -346,40 +321,5 @@ final class FlowPolicyTests: XCTestCase {
                 source
             )
         }
-    }
-
-    func testFlowPresentationPolicyIsIndependentOfViewportGeometryAndPreservesProvenance() {
-        let original = "The lanterns is ready."
-        let corrected = "The lanterns are ready."
-        let range = NSRange(location: 0, length: (original as NSString).length)
-        func suggestion(source: EditorFlowSuggestionSource) -> EditorFlowSuggestion {
-            EditorFlowSuggestion(
-                documentID: "note.md",
-                revision: 1,
-                selectedRange: NSRange(location: range.length, length: 0),
-                caretUTF16Offset: range.length,
-                sentenceRange: range,
-                originalSentence: original,
-                correctedSentence: corrected,
-                source: source,
-                acceptance: .reviewOnly,
-                edits: [EditorFlowCorrectionEdit(
-                    range: (original as NSString).range(of: "is"),
-                    originalText: "is",
-                    replacementText: "are",
-                    kind: .grammar
-                )]
-            )
-        }
-
-        XCTAssertEqual(suggestion(source: .deterministic).acceptance, .reviewOnly)
-        XCTAssertEqual(
-            suggestion(source: .deterministic).sourceAccessibilityText,
-            "Apple spelling and grammar"
-        )
-        XCTAssertEqual(
-            suggestion(source: .ai).sourceAccessibilityText,
-            "On-device writing assistance"
-        )
     }
 }

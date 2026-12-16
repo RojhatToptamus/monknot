@@ -40,6 +40,38 @@ final class FlowAccuracyEvaluationTests: XCTestCase {
         let elapsedMilliseconds: Double
     }
 
+    /// With `MONKNOT_RUN_FOUNDATION_MODELS=1`: a request cut off by the next key holds up nothing.
+    func testOptInACancelledCompletionIsNotRememberedAndFreesTheModel() async throws {
+        guard ProcessInfo.processInfo.environment["MONKNOT_RUN_FOUNDATION_MODELS"] == "1" else {
+            throw XCTSkip("Set MONKNOT_RUN_FOUNDATION_MODELS=1 on a supported Mac to ask the real model.")
+        }
+        let locale = Locale(identifier: "en_US")
+        let service = FlowProseCompletionService.system
+        guard service.isAvailable(for: locale) else {
+            throw XCTSkip("Foundation Models is not available for en_US.")
+        }
+        let request = try XCTUnwrap(FlowProseCompletionRequest(
+            context: "The garden was quiet in the early morning, and the old gardener",
+            locale: locale
+        ))
+        let task = Task { await service.completion(for: request) }
+        try await Task.sleep(nanoseconds: 60_000_000)
+        task.cancel()
+        let cancelledOutcome = await task.value
+        XCTAssertNotEqual(cancelledOutcome, .timedOut)
+        XCTAssertNil(service.cachedCompletion(for: request), "A cut-off answer is never remembered")
+
+        let next = try XCTUnwrap(FlowProseCompletionRequest(
+            context: "The train left the station on time, and every passenger",
+            locale: locale
+        ))
+        let started = ContinuousClock.now
+        let outcome = await service.completion(for: next)
+        let elapsed = started.duration(to: .now)
+        XCTAssertNotEqual(outcome, .unavailable, "The cancelled request no longer holds the model")
+        XCTAssertLessThan(elapsed, .seconds(3.5))
+    }
+
     func testOptInFlowAccuracyOnARealCorpus() async throws {
         let environment = ProcessInfo.processInfo.environment
         guard let corpusPath = environment["MONKNOT_FLOW_EVAL_CORPUS"],
