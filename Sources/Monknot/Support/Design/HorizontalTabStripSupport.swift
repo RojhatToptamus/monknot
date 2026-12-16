@@ -58,11 +58,11 @@ struct HorizontalTabRevealRequest: Equatable {
         guard frame.minX < leading - 1 || frame.maxX > trailing + 1 else { return nil }
 
         let room = viewportWidth - frame.width
-        // A strip too narrow for the tab and the fades shows the tab from its start.
-        guard room > 2 * fade else { return (pendingID, .leading) }
+        guard room > 0 else { return (pendingID, .leading) }
+        // A strip too narrow for the tab and both fades shows the tab's start.
+        let minX = frame.minX < leading ? leading : max(leading, trailing - frame.width)
         // A unit point names the same place in the tab and in the strip.
-        let minX = frame.minX < leading ? fade : viewportWidth - fade - frame.width
-        return (pendingID, UnitPoint(x: minX / room, y: 0.5))
+        return (pendingID, UnitPoint(x: min(1, minX / room), y: 0.5))
     }
 }
 
