@@ -409,12 +409,6 @@ final class WritingToolsLifecycleTests: FlowEditorTestCase {
         XCTAssertTrue(store.selectedDocumentExternalChange)
         XCTAssertEqual(try String(contentsOf: fileURL, encoding: .utf8), diskText)
 
-        if textView.string != store.documentText {
-            let selectedRanges = textView.selectedRanges
-            textView.string = store.documentText
-            textView.selectedRanges = selectedRanges
-            coordinator.externalTextDidChange()
-        }
         XCTAssertTrue(textView.undoManager?.canUndo == true)
         textView.undoManager?.undo()
 

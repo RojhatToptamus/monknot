@@ -74,6 +74,13 @@ final class MarkdownPreviewBridgeTests: XCTestCase {
             from: payload(action: "terminalPaste", extra: ["text": "removed"]),
             expectedIdentity: identity
         ))
+        for (length, isAccepted) in [(16_384, true), (16_385, false)] {
+            let interaction = MarkdownPreviewView.Coordinator.bridgeInteraction(
+                from: payload(action: "link", extra: ["destination": String(repeating: "a", count: length)]),
+                expectedIdentity: identity
+            )
+            XCTAssertEqual(interaction != nil, isAccepted, "A destination of \(length) bytes")
+        }
     }
 
     func testOnlyFootnoteAndBackreferenceAnchorsMayNavigateInsideWebKit() throws {

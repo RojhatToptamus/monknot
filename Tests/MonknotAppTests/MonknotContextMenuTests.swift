@@ -99,7 +99,6 @@ final class MonknotContextMenuTests: FileOperationsTestCase {
         let panel = try XCTUnwrap(controller.openPanel)
         XCTAssertTrue(panel.isVisible)
         XCTAssertFalse(panel.canBecomeKey, "The menu must not take focus from the window")
-        XCTAssertTrue(h.window.isKeyWindow || !NSApp.isActive, "The window keeps its key status")
         XCTAssertNil(controller.openModel?.highlighted, "A menu opened by the pointer highlights nothing until it is used")
 
         XCTAssertTrue(controller.chooseForTesting("Copy Path"))

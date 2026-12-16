@@ -11,19 +11,19 @@ final class MarkdownLinkResolverTests: MarkdownWorkspaceLinkTestCase {
         let documents = [source, sibling, rooted]
 
         XCTAssertEqual(
-            resolve("[sibling](Sibling#My%20Heading)", source: source, root: root, documents: documents),
+            try resolve("[sibling](Sibling#My%20Heading)", source: source, root: root, documents: documents),
             .document(documentID: sibling.id, fragment: "my-heading")
         )
         XCTAssertEqual(
-            resolve("[sibling](Sibling.md?mode=read#My%20Heading)", source: source, root: root, documents: documents),
+            try resolve("[sibling](Sibling.md?mode=read#My%20Heading)", source: source, root: root, documents: documents),
             .document(documentID: sibling.id, fragment: "my-heading")
         )
         XCTAssertEqual(
-            resolve("[root](/Reference.md)", source: source, root: root, documents: documents),
+            try resolve("[root](/Reference.md)", source: source, root: root, documents: documents),
             .document(documentID: rooted.id, fragment: nil)
         )
         XCTAssertEqual(
-            resolve("[same](#Local%20Heading)", source: source, root: root, documents: documents),
+            try resolve("[same](#Local%20Heading)", source: source, root: root, documents: documents),
             .document(documentID: source.id, fragment: "local-heading")
         )
     }
@@ -74,7 +74,7 @@ final class MarkdownLinkResolverTests: MarkdownWorkspaceLinkTestCase {
         ]
 
         XCTAssertEqual(
-            resolve(
+            try resolve(
                 "[[example.pdf#page=4]]",
                 source: source,
                 root: root,
@@ -83,7 +83,7 @@ final class MarkdownLinkResolverTests: MarkdownWorkspaceLinkTestCase {
             .document(documentID: rootLevelPDF.id, fragment: "page4")
         )
         XCTAssertEqual(
-            resolve(
+            try resolve(
                 "[[papers/example.pdf#page=4]]",
                 source: source,
                 root: root,
@@ -92,7 +92,7 @@ final class MarkdownLinkResolverTests: MarkdownWorkspaceLinkTestCase {
             .document(documentID: rootPDF.id, fragment: "page4")
         )
         XCTAssertEqual(
-            resolve(
+            try resolve(
                 "[relative](papers/example.pdf#page=4)",
                 source: source,
                 root: root,
@@ -101,7 +101,7 @@ final class MarkdownLinkResolverTests: MarkdownWorkspaceLinkTestCase {
             .document(documentID: nestedPDF.id, fragment: "page4")
         )
         XCTAssertEqual(
-            resolve(
+            try resolve(
                 "[relative](example.pdf#page=4)",
                 source: source,
                 root: root,
@@ -110,7 +110,7 @@ final class MarkdownLinkResolverTests: MarkdownWorkspaceLinkTestCase {
             .document(documentID: nestedRootLevelPDF.id, fragment: "page4")
         )
         XCTAssertEqual(
-            resolve(
+            try resolve(
                 "[[example.pdf]]",
                 source: source,
                 root: root,
@@ -119,7 +119,7 @@ final class MarkdownLinkResolverTests: MarkdownWorkspaceLinkTestCase {
             .document(documentID: nestedRootLevelPDF.id, fragment: nil)
         )
         XCTAssertEqual(
-            resolve(
+            try resolve(
                 "[[example.pdf#overview]]",
                 source: source,
                 root: root,
@@ -128,7 +128,7 @@ final class MarkdownLinkResolverTests: MarkdownWorkspaceLinkTestCase {
             .document(documentID: nestedRootLevelPDF.id, fragment: "overview")
         )
         XCTAssertEqual(
-            resolve(
+            try resolve(
                 "[[example.pdf?view=compact#page=4]]",
                 source: source,
                 root: root,
@@ -137,7 +137,7 @@ final class MarkdownLinkResolverTests: MarkdownWorkspaceLinkTestCase {
             .document(documentID: nestedRootLevelPDF.id, fragment: "page4")
         )
         XCTAssertEqual(
-            resolve(
+            try resolve(
                 "[[./papers/example.pdf#page=4]]",
                 source: source,
                 root: root,
@@ -146,7 +146,7 @@ final class MarkdownLinkResolverTests: MarkdownWorkspaceLinkTestCase {
             .document(documentID: nestedPDF.id, fragment: "page4")
         )
         XCTAssertEqual(
-            resolve(
+            try resolve(
                 "[[../papers/example.pdf#page=4]]",
                 source: source,
                 root: root,
@@ -155,7 +155,7 @@ final class MarkdownLinkResolverTests: MarkdownWorkspaceLinkTestCase {
             .document(documentID: parentPDF.id, fragment: "page4")
         )
         XCTAssertEqual(
-            resolve(
+            try resolve(
                 "[[sub/Note.md]]",
                 source: source,
                 root: root,
@@ -183,15 +183,15 @@ final class MarkdownLinkResolverTests: MarkdownWorkspaceLinkTestCase {
         let source = WorkspaceDocument(url: root.appendingPathComponent("Source.md"), rootURL: root)
 
         XCTAssertEqual(
-            resolve("[web](https://example.com/a)", source: source, root: root, documents: [source]),
+            try resolve("[web](https://example.com/a)", source: source, root: root, documents: [source]),
             .external(try XCTUnwrap(URL(string: "https://example.com/a")))
         )
         XCTAssertEqual(
-            resolve("[mail](mailto:hello@example.com)", source: source, root: root, documents: [source]),
+            try resolve("[mail](mailto:hello@example.com)", source: source, root: root, documents: [source]),
             .external(try XCTUnwrap(URL(string: "mailto:hello@example.com")))
         )
         XCTAssertEqual(
-            resolve("[bad](javascript:alert)", source: source, root: root, documents: [source]),
+            try resolve("[bad](javascript:alert)", source: source, root: root, documents: [source]),
             .invalid
         )
     }
@@ -202,15 +202,15 @@ final class MarkdownLinkResolverTests: MarkdownWorkspaceLinkTestCase {
         let outsideURL = URL(fileURLWithPath: "/tmp/monknot-link-boundary/Outside.md")
 
         XCTAssertEqual(
-            resolve("[outside](../Outside.md)", source: source, root: root, documents: [source]),
+            try resolve("[outside](../Outside.md)", source: source, root: root, documents: [source]),
             .invalid
         )
         XCTAssertEqual(
-            resolve("[outside](\(outsideURL.absoluteString))", source: source, root: root, documents: [source]),
+            try resolve("[outside](\(outsideURL.absoluteString))", source: source, root: root, documents: [source]),
             .invalid
         )
         XCTAssertEqual(
-            resolve("[malformed](Bad%ZZ.md)", source: source, root: root, documents: [source]),
+            try resolve("[malformed](Bad%ZZ.md)", source: source, root: root, documents: [source]),
             .invalid
         )
     }

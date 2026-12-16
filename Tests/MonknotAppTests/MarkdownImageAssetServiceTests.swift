@@ -69,6 +69,23 @@ final class MarkdownImageAssetServiceTests: XCTestCase {
 
         XCTAssertFalse(FileManager.default.fileExists(atPath: asset.fileURL.path))
         XCTAssertTrue(FileManager.default.fileExists(atPath: workspace.appendingPathComponent("assets").path))
+
+        // Never another folder's file, though it lies in an "assets" folder too, nor one a link
+        // inside the workspace leads to.
+        let outside = try makeTemporaryDirectory()
+        let outsideAssets = outside.appendingPathComponent("assets", isDirectory: true)
+        try FileManager.default.createDirectory(at: outsideAssets, withIntermediateDirectories: true)
+        let kept = outsideAssets.appendingPathComponent("kept.png")
+        try Data([4, 5, 6]).write(to: kept)
+        try FileManager.default.removeItem(at: workspace.appendingPathComponent("assets"))
+        try FileManager.default.createSymbolicLink(at: workspace.appendingPathComponent("assets"), withDestinationURL: outsideAssets)
+        for path in [kept, workspace.appendingPathComponent("assets/kept.png")] {
+            MarkdownImageAssetService.removeUncommittedAsset(
+                MarkdownImageAsset(fileURL: path, relativePath: "assets/kept.png"),
+                workspaceURL: workspace
+            )
+            XCTAssertTrue(FileManager.default.fileExists(atPath: kept.path), path.path)
+        }
     }
 
     func testInternalDropBuildsSafeRelativeLinksWithoutCopyingFiles() throws {

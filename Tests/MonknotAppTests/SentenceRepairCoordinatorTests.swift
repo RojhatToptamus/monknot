@@ -4035,6 +4035,7 @@ final class SentenceRepairCoordinatorTests: FlowEditorTestCase {
             windowNumber: window.windowNumber
         )))
         XCTAssertNil(textView.flowSuggestion)
+        XCTAssertEqual(textView.inlinePredictionType, .no, "A sentence with a mistake left in it gets no prediction")
 
         textView.insertText(" Other.", replacementRange: textView.selectedRange())
         let requestsBeforeReturn = checker.requestCount

@@ -96,13 +96,13 @@ final class MarkdownLinkInspectionServiceTests: XCTestCase {
         let service = MarkdownLinkInspectionService(textCache: WorkspaceTextContentCache())
 
         let task = Task.detached {
-            try service.inspect(
+            withUnsafeCurrentTask { $0?.cancel() }
+            return try service.inspect(
                 document: current,
                 workspaceRootURL: fixture.root,
                 documents: fixture.scan.documents
             )
         }
-        task.cancel()
 
         do {
             _ = try await task.value

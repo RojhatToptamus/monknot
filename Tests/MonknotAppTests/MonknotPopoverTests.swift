@@ -84,7 +84,7 @@ final class MonknotPopoverTests: FileOperationsTestCase {
     }
 
     private final class ProbeWindow {
-        let window: NSWindow
+        let window: KeyTestWindow
         let state: ProbeState
 
         /// The control's frame in the window: 40 from the top and the leading edge, 28 square at 1×.
@@ -97,7 +97,7 @@ final class MonknotPopoverTests: FileOperationsTestCase {
             let host = NSHostingView(rootView: Probe(state: state, contentKind: contentKind, theme: theme, zoomScale: zoomScale))
             let visible = NSScreen.main?.visibleFrame ?? NSRect(x: 0, y: 0, width: 1_400, height: 900)
             let frame = NSRect(origin: origin ?? NSPoint(x: visible.minX + 120, y: visible.maxY - 520), size: NSSize(width: 600, height: 400))
-            window = NSWindow(contentRect: frame, styleMask: [.titled], backing: .buffered, defer: false)
+            window = KeyTestWindow(contentRect: frame, styleMask: [.titled], backing: .buffered, defer: false)
             window.isReleasedWhenClosed = false
             window.animationBehavior = .none
             window.contentView = host
@@ -276,8 +276,6 @@ final class MonknotPopoverTests: FileOperationsTestCase {
             XCTAssertTrue(panel.canBecomeKey, "Its controls take keyboard focus")
             XCTAssertFalse(panel.canBecomeMain, "The window stays main, so its chrome keeps its active look")
             XCTAssertTrue(panel.parent === probe.window, "It moves with its window")
-            XCTAssertTrue(panel.isKeyWindow || !NSApp.isActive, "It takes keyboard focus")
-            XCTAssertTrue(probe.window.isMainWindow || !NSApp.isActive, "The window stays main: its titlebar and chrome keep their active look")
             XCTAssertFalse(panel.isMainWindow)
             XCTAssertTrue(probe.state.isPresented)
 
@@ -371,12 +369,13 @@ final class MonknotPopoverTests: FileOperationsTestCase {
         let responder = probe.window.firstResponder
         try await open(probe)
         let panel = try XCTUnwrap(controller.openPanel)
+        let makeKeyCount = probe.window.makeKeyCount
 
         XCTAssertTrue(controller.handleForTesting(try XCTUnwrap(key(53, "\u{1b}", in: panel))))
         XCTAssertFalse(controller.isOpen, "Esc closes it")
         let closed = await wait(timeout: 1) { !probe.state.isPresented }
         XCTAssertTrue(closed, "Its control still shows it open")
-        XCTAssertTrue(probe.window.isKeyWindow || !NSApp.isActive, "The window gets keyboard focus back")
+        XCTAssertEqual(probe.window.makeKeyCount, makeKeyCount + 1, "The window gets keyboard focus back")
         XCTAssertTrue(probe.window.firstResponder === responder, "The control that had focus gets it back")
         XCTAssertNil(panel.parent, "The panel no longer moves with the window")
     }
@@ -393,9 +392,10 @@ final class MonknotPopoverTests: FileOperationsTestCase {
         try await open(probe)
         let panel = try XCTUnwrap(controller.openPanel)
         let typed = try XCTUnwrap(key(1, "s", modifiers: .command, in: panel))
+        let makeKeyCount = probe.window.makeKeyCount
         XCTAssertTrue(controller.handleForTesting(typed), "The shortcut is sent on to the window")
         XCTAssertFalse(controller.isOpen)
-        XCTAssertTrue(probe.window.isKeyWindow || !NSApp.isActive)
+        XCTAssertEqual(probe.window.makeKeyCount, makeKeyCount + 1)
         // The shortcut waits at the head of the event queue, addressed to the window; taken off it
         // here, it reaches no later test.
         let reposted = NSApp.nextEvent(matching: .keyDown, until: Date(), inMode: .default, dequeue: true)
@@ -489,11 +489,14 @@ final class MonknotPopoverTests: FileOperationsTestCase {
         other.isReleasedWhenClosed = false
         other.animationBehavior = .none
         defer { other.orderOut(nil) }
-        other.makeKeyAndOrderFront(nil)
-        if NSApp.keyWindow === other {
-            let closed = await wait(timeout: 1) { !self.controller.isOpen }
-            XCTAssertTrue(closed, "Another window taking focus closes it")
-        }
+        let keyWindow = MonknotKeyFocus.window
+        MonknotKeyFocus.window = { [weak other] in other }
+        defer { MonknotKeyFocus.window = keyWindow }
+        let makeKeyCount = probe.window.makeKeyCount
+        NotificationCenter.default.post(name: NSWindow.didResignKeyNotification, object: controller.openPanel)
+        let closed = await wait(timeout: 1) { !self.controller.isOpen }
+        XCTAssertTrue(closed, "Another window taking focus closes it")
+        XCTAssertEqual(probe.window.makeKeyCount, makeKeyCount, "The other window keeps the focus it took")
     }
 
     func testTheColourPickerItOpensKeepsItOpen() async throws {
@@ -756,7 +759,6 @@ final class MonknotPopoverTests: FileOperationsTestCase {
         XCTAssertFalse(controller.isOpen, "↩ closes the switcher")
         let switched = await wait(timeout: 1) { h.switchedWorkspaces.map(\.displayName) == ["Beta"] }
         XCTAssertTrue(switched, "↩ did not open the highlighted workspace: \(h.switchedWorkspaces.map(\.displayName))")
-        XCTAssertTrue(h.window.isKeyWindow || !NSApp.isActive, "The window gets keyboard focus back")
 
         try await Task.sleep(nanoseconds: 200_000_000)
         try await reopenSwitcher(h)

@@ -613,7 +613,7 @@ final class MonknotPopoverController {
 
     private func panelResignedKey() {
         guard let presentation, !presentation.panel.isKeyWindow else { return }
-        guard let key = NSApp.keyWindow else { return }
+        guard let key = MonknotKeyFocus.window() else { return }
         if belongsToPopover(key) {
             return
         }

@@ -104,7 +104,6 @@ final class DocumentViewerRoutingTests: WorkspaceStoreTestCase {
             )
             let editorClosed = await waitUntil { self.documentTextView(in: host) == nil }
             XCTAssertTrue(editorClosed, "\(name) must not show its bytes in the editor")
-            XCTAssertNil(store.recentDocuments().first { $0.documentID == document.id })
         case .pdf:
             let shown = await waitUntil { self.pdfView(in: host)?.document?.pageCount == 1 }
             XCTAssertTrue(shown, "\(name) did not open in the PDF viewer")

@@ -10,47 +10,6 @@ private let testFlowCheckDelayNanoseconds: UInt64 = 20_000_000
 @MainActor
 class FlowEditorTestCase: XCTestCase {
 
-    func assertInlinePredictionURLCompletionFailsClosed(mode: FlowSourceMode) async {
-        let source = "example.c"
-        let box = EditorTextBox(source)
-        let provider = BlockingProtectedRangeProvider(blockingCall: 2)
-        let coordinator = MarkdownTextEditor.Coordinator(
-            text: Binding(get: { box.value }, set: { box.value = $0 }),
-            protectedRangeProvider: { text, mode in
-                provider.protectedRanges(in: text, mode: mode)
-            }
-        )
-        let (window, scrollView, textView) = makeHostedTextView(coordinator: coordinator, text: source)
-        defer {
-            provider.resumeBlockedCall()
-            dismantleHostedTextView(window, scrollView: scrollView, coordinator: coordinator)
-        }
-        textView.flowSourceMode = mode
-        textView.applyTextChecking(EditorTextCheckingOptions(
-            checksSpelling: true,
-            checksGrammar: true,
-            inlinePredictions: true
-        ))
-        coordinator.configureFlow(mode: mode, options: .defaultValue)
-        let initialScanFinished = await waitUntil { textView.flowWritingToolsReady }
-        XCTAssertTrue(initialScanFinished)
-        XCTAssertEqual(textView.inlinePredictionType, .no)
-
-        textView.insertText("o", replacementRange: textView.selectedRange())
-        XCTAssertEqual(textView.string, "example.co")
-        XCTAssertEqual(textView.inlinePredictionType, .no)
-        let refreshBlocked = await waitUntil { provider.isCallBlocked }
-        XCTAssertTrue(refreshBlocked)
-        XCTAssertEqual(textView.inlinePredictionType, .no)
-
-        provider.resumeBlockedCall()
-        let currentScanFinished = await waitUntil(timeout: 3) {
-            textView.flowWritingToolsReady && provider.activeCallCount == 0
-        }
-        XCTAssertTrue(currentScanFinished)
-        XCTAssertEqual(textView.inlinePredictionType, .no)
-    }
-
     func assertGrammarOnlyAlternativeRejectsValidationResult(
         _ validationResult: @escaping (String, NSRange) -> NSTextCheckingResult,
         file: StaticString = #filePath,

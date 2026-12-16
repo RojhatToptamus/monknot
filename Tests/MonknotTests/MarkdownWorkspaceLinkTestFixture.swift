@@ -12,8 +12,8 @@ class MarkdownWorkspaceLinkTestCase: XCTestCase {
         source: WorkspaceDocument,
         root: URL,
         documents: [WorkspaceDocument]
-    ) -> URL? {
-        guard let link = parser.links(in: markdown).first else { return nil }
+    ) throws -> URL? {
+        let link = try XCTUnwrap(parser.links(in: markdown).first, "No link in \(markdown)")
         return resolver.missingWikilinkCreationURL(
             link,
             sourceDocument: source,
@@ -27,8 +27,8 @@ class MarkdownWorkspaceLinkTestCase: XCTestCase {
         source: WorkspaceDocument,
         root: URL,
         documents: [WorkspaceDocument]
-    ) -> MarkdownWorkspaceLinkResolution {
-        guard let link = parser.links(in: markdown).first else { return .invalid }
+    ) throws -> MarkdownWorkspaceLinkResolution {
+        let link = try XCTUnwrap(parser.links(in: markdown).first, "No link in \(markdown)")
         return resolver.resolve(
             link,
             sourceDocument: source,

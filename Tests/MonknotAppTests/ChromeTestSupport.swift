@@ -14,6 +14,14 @@ final class KeyTestWindow: NSWindow {
     override var canBecomeMain: Bool { true }
     override var isKeyWindow: Bool { true }
     override var isMainWindow: Bool { true }
+
+    /// How often the app gave this window keyboard focus back.
+    private(set) var makeKeyCount = 0
+
+    override func makeKey() {
+        makeKeyCount += 1
+        super.makeKey()
+    }
 }
 
 /// Delivers AppKit's own pending events (a window shown, moved or activated) as the app's event loop

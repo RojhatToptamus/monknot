@@ -571,143 +571,59 @@ final class ProseCompletionEditorTests: FlowEditorTestCase {
         XCTAssertEqual(textView.inlinePredictionType, .no)
     }
 
-    func testInlinePredictionsFailClosedWhenFourthLeadingSpaceFormsIndentedCode() async {
-        let source = "   x"
-        let box = EditorTextBox(source)
-        let provider = BlockingProtectedRangeProvider(blockingCall: 2)
-        let coordinator = MarkdownTextEditor.Coordinator(
-            text: Binding(get: { box.value }, set: { box.value = $0 }),
-            flowCheckingClient: EditorFlowCheckingClient { _, _, _, _, completion in
-                completion([], nil)
-            },
-            protectedRangeProvider: { text, mode in
-                provider.protectedRanges(in: text, mode: mode)
+    /// The system's inline predictions stop with the key that starts protected text, before the scan
+    /// of it has run, and stay off once it has. Prose gets them back after the scan.
+    func testInlinePredictionsStopWithTheKeyThatStartsProtectedText() async {
+        let rows: [(name: String, mode: FlowSourceMode, text: String, caret: Int, keys: [String], result: String, after: NSTextInputTraitType)] = [
+            ("a fourth leading space", .markdown, "  x", 2, [" ", " "], "    x", .no),
+            ("the first letter of an HTML tag", .markdown, "a ", 2, ["<", "c"], "a <c", .no),
+            ("the last letter of a URL", .markdown, "example.", 8, ["c", "o"], "example.co", .no),
+            ("the last letter of a URL in plain text", .plainText, "example.", 8, ["c", "o"], "example.co", .no),
+            ("a full stop after prose", .markdown, "Plain pros", 10, ["e", "."], "Plain prose.", .default),
+        ]
+        for row in rows {
+            let box = EditorTextBox(row.text)
+            let provider = BlockingProtectedRangeProvider(blockingCall: .max)
+            let coordinator = MarkdownTextEditor.Coordinator(
+                text: Binding(get: { box.value }, set: { box.value = $0 }),
+                flowCheckingClient: EditorFlowCheckingClient { _, _, _, _, completion in
+                    completion([], nil)
+                },
+                flowCheckDelayNanoseconds: 0,
+                protectedRangeProvider: { text, mode in
+                    provider.protectedRanges(in: text, mode: mode)
+                },
+                flowFocusValidator: { _ in true }
+            )
+            let (window, scrollView, textView) = makeHostedTextView(coordinator: coordinator, text: row.text)
+            defer {
+                provider.resumeBlockedCall()
+                dismantleHostedTextView(window, scrollView: scrollView, coordinator: coordinator)
             }
-        )
-        let (window, scrollView, textView) = makeHostedTextView(coordinator: coordinator, text: source)
-        defer {
+            textView.flowSourceMode = row.mode
+            textView.applyTextChecking(.defaultValue)
+            coordinator.configureFlow(mode: row.mode, options: .defaultValue)
+            let ready = await waitUntil { textView.flowWritingToolsReady }
+            XCTAssertTrue(ready, row.name)
+
+            textView.setSelectedRange(NSRange(location: row.caret, length: 0))
+            textView.insertText(row.keys[0], replacementRange: textView.selectedRange())
+            let predicts = await waitUntil { textView.flowWritingToolsReady && textView.inlinePredictionType == .default }
+            XCTAssertTrue(predicts, "\(row.name): nothing is protected yet")
+
+            provider.blockNextCall()
+            textView.insertText(row.keys[1], replacementRange: textView.selectedRange())
+            XCTAssertEqual(textView.string, row.result)
+            let scanHeld = await waitUntil { provider.isCallBlocked }
+            XCTAssertTrue(scanHeld, row.name)
+            XCTAssertEqual(textView.inlinePredictionType, .no, "\(row.name): while the scan runs")
+
             provider.resumeBlockedCall()
-            dismantleHostedTextView(window, scrollView: scrollView, coordinator: coordinator)
-        }
-        textView.flowSourceMode = .markdown
-        textView.applyTextChecking(EditorTextCheckingOptions(
-            checksSpelling: true,
-            checksGrammar: true,
-            inlinePredictions: true
-        ))
-        coordinator.configureFlow(mode: .markdown, options: .defaultValue)
-        let initialScanFinished = await waitUntil { textView.flowWritingToolsReady }
-        XCTAssertTrue(initialScanFinished)
-        textView.setSelectedRange(NSRange(location: 3, length: 0))
-        coordinator.refreshNativeFlowAvailability()
-        XCTAssertEqual(textView.inlinePredictionType, .no)
-
-        textView.insertText(" ", replacementRange: textView.selectedRange())
-        XCTAssertEqual(textView.string, "    x")
-        XCTAssertEqual(textView.inlinePredictionType, .no)
-        let refreshBlocked = await waitUntil { provider.isCallBlocked }
-        XCTAssertTrue(refreshBlocked)
-        XCTAssertEqual(textView.inlinePredictionType, .no)
-
-        provider.resumeBlockedCall()
-        let currentScanFinished = await waitUntil(timeout: 3) {
-            textView.flowWritingToolsReady && provider.activeCallCount == 0
-        }
-        XCTAssertTrue(currentScanFinished)
-        XCTAssertEqual(textView.inlinePredictionType, .no)
-    }
-
-    func testInlinePredictionsFailClosedWhenLetterStartsAnHTMLTag() async {
-        let source = "<"
-        let box = EditorTextBox(source)
-        let provider = BlockingProtectedRangeProvider(blockingCall: 2)
-        let coordinator = MarkdownTextEditor.Coordinator(
-            text: Binding(get: { box.value }, set: { box.value = $0 }),
-            protectedRangeProvider: { text, mode in
-                provider.protectedRanges(in: text, mode: mode)
+            let scanned = await waitUntil {
+                textView.flowWritingToolsReady && provider.activeCallCount == 0 && textView.inlinePredictionType == row.after
             }
-        )
-        let (window, scrollView, textView) = makeHostedTextView(coordinator: coordinator, text: source)
-        defer {
-            provider.resumeBlockedCall()
-            dismantleHostedTextView(window, scrollView: scrollView, coordinator: coordinator)
+            XCTAssertTrue(scanned, "\(row.name): after the scan")
         }
-        textView.flowSourceMode = .markdown
-        textView.applyTextChecking(EditorTextCheckingOptions(
-            checksSpelling: true,
-            checksGrammar: true,
-            inlinePredictions: true
-        ))
-        coordinator.configureFlow(mode: .markdown, options: .defaultValue)
-        let initialScanFinished = await waitUntil { textView.flowWritingToolsReady }
-        XCTAssertTrue(initialScanFinished)
-        XCTAssertEqual(textView.inlinePredictionType, .no)
-
-        textView.insertText("c", replacementRange: textView.selectedRange())
-        XCTAssertEqual(textView.string, "<c")
-        XCTAssertEqual(textView.inlinePredictionType, .no)
-        let refreshBlocked = await waitUntil { provider.isCallBlocked }
-        XCTAssertTrue(refreshBlocked)
-        XCTAssertEqual(textView.inlinePredictionType, .no)
-
-        provider.resumeBlockedCall()
-        let currentScanFinished = await waitUntil(timeout: 3) {
-            textView.flowWritingToolsReady && provider.activeCallCount == 0
-        }
-        XCTAssertTrue(currentScanFinished)
-        XCTAssertEqual(textView.inlinePredictionType, .no)
-    }
-
-    func testInlinePredictionsFailClosedWhenLetterCompletesAURL() async {
-        await assertInlinePredictionURLCompletionFailsClosed(mode: .markdown)
-        await assertInlinePredictionURLCompletionFailsClosed(mode: .plainText)
-    }
-
-    func testInlinePredictionsFailClosedForPunctuationUntilRangeScanFinishes() async {
-        let source = "Plain prose"
-        let box = EditorTextBox(source)
-        let provider = BlockingProtectedRangeProvider(blockingCall: 2)
-        let coordinator = MarkdownTextEditor.Coordinator(
-            text: Binding(get: { box.value }, set: { box.value = $0 }),
-            flowCheckingClient: EditorFlowCheckingClient { _, _, _, _, completion in
-                completion([], nil)
-            },
-            protectedRangeProvider: { text, mode in
-                provider.protectedRanges(in: text, mode: mode)
-            },
-            flowFocusValidator: { _ in true }
-        )
-        let (window, scrollView, textView) = makeHostedTextView(coordinator: coordinator, text: source)
-        defer {
-            provider.resumeBlockedCall()
-            dismantleHostedTextView(window, scrollView: scrollView, coordinator: coordinator)
-        }
-        textView.flowSourceMode = .markdown
-        textView.applyTextChecking(EditorTextCheckingOptions(
-            checksSpelling: true,
-            checksGrammar: true,
-            inlinePredictions: true
-        ))
-        coordinator.configureFlow(mode: .markdown, options: .defaultValue)
-        let initialScanFinished = await waitUntil { textView.flowWritingToolsReady }
-        XCTAssertTrue(initialScanFinished)
-        XCTAssertEqual(textView.inlinePredictionType, .no)
-
-        textView.insertText(".", replacementRange: textView.selectedRange())
-        XCTAssertEqual(textView.inlinePredictionType, .no)
-        let refreshBlocked = await waitUntil { provider.isCallBlocked }
-        XCTAssertTrue(refreshBlocked)
-        XCTAssertEqual(textView.inlinePredictionType, .no)
-        XCTAssertFalse(textView.flowWritingToolsReady)
-
-        provider.resumeBlockedCall()
-        let currentScanFinished = await waitUntil(timeout: 3) {
-            textView.flowWritingToolsReady
-                && provider.activeCallCount == 0
-                && textView.inlinePredictionType == .default
-        }
-        XCTAssertTrue(currentScanFinished)
-        XCTAssertEqual(textView.inlinePredictionType, .default)
     }
 
     func testWikilinkCompletionKeepsPriorityOverListIndentationOnTab() throws {

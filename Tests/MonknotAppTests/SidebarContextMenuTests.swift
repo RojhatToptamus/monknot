@@ -39,7 +39,7 @@ final class SidebarContextMenuTests: FileOperationsTestCase {
     // MARK: - Inventory and wording
 
     func testMenusPerRowKindListTheExpectedItemsInOrder() async throws {
-        let (_, _, h) = try await makeFixture()
+        let (root, store, h) = try await makeFixture()
         defer { h.close() }
         XCTAssertEqual(h.visibleRowPaths(), ["A/B", "Collapsed", "docs", "docs/a.md", "docs/b.md", "top.md"])
 
@@ -47,9 +47,15 @@ final class SidebarContextMenuTests: FileOperationsTestCase {
         XCTAssertEqual(SidebarMenuHarness.titles(h.contextMenu(row: try XCTUnwrap(rowIndex(h, "A/B")))), Self.folderMenu)
         XCTAssertEqual(SidebarMenuHarness.titles(h.contextMenu(row: try XCTUnwrap(rowIndex(h, "docs/b.md")))), Self.fileMenu)
         XCTAssertEqual(SidebarMenuHarness.titles(h.contextMenu(at: try XCTUnwrap(h.emptyTreePoint()))), Self.emptyAreaMenu)
-        // A plain-text file has no Export PDF….
-        let txtMenu = SidebarMenuHarness.titles(h.contextMenu(row: 0))
-        XCTAssertFalse(txtMenu.contains("Export PDF…"))
+        try write("plain\n", "plain.txt", in: root)
+        store.refresh()
+        let listed = await wait { self.rowIndex(h, "plain.txt") != nil }
+        XCTAssertTrue(listed)
+        XCTAssertEqual(
+            SidebarMenuHarness.titles(h.contextMenu(row: try XCTUnwrap(rowIndex(h, "plain.txt")))),
+            Self.fileMenu.filter { $0 != "Export PDF…" },
+            "Only a Markdown file exports to PDF"
+        )
     }
 
     func openRecents(_ h: SidebarMenuHarness, _ store: WorkspaceStore, recording document: WorkspaceDocument) async throws {

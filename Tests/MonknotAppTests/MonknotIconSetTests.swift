@@ -37,9 +37,13 @@ final class MonknotIconSetTests: XCTestCase {
     ]
 
 
-    private func existing(_ names: [String]) -> [String] {
-        // Preview's "Remove link" names a symbol that does not exist and falls back to `xmark`.
-        Array(Set(names)).filter { NSImage(systemSymbolName: $0, accessibilityDescription: nil) != nil }.sorted()
+    private func existing(_ names: [String], file: StaticString = #filePath, line: UInt = #line) -> [String] {
+        Array(Set(names)).filter { name in
+            let exists = NSImage(systemSymbolName: name, accessibilityDescription: nil) != nil
+            // Preview's "Remove link" names a symbol that does not exist and falls back to `xmark`.
+            XCTAssertTrue(exists || name == "link.badge.minus", "There is no symbol \(name)", file: file, line: line)
+            return exists
+        }.sorted()
     }
 
     // MARK: - The rule, as measured
