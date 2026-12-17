@@ -284,7 +284,12 @@ final class SearchBenchmarkTests: FlowEditorTestCase {
             }
             var lines = ["# Note \(index)", "needle\(index)"]
             for line in 0..<40 {
-                lines.append((0..<10).map { words[(index &* 7 + line &* 3 + $0 &* $0) % (line == 20 ? 12 : 10)] }.joined(separator: " "))
+                let choices = line == 20 ? 12 : 10
+                let start: Int = index * 7 + line * 3
+                let text: [String] = (0..<10).map { (position: Int) -> String in
+                    words[(start + position * position) % choices]
+                }
+                lines.append(text.joined(separator: " "))
             }
             let url = folder.appendingPathComponent("Note \(index).md")
             try lines.joined(separator: "\n").write(to: url, atomically: false, encoding: .utf8)

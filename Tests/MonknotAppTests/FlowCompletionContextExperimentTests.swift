@@ -59,7 +59,6 @@ final class FlowCompletionContextExperimentTests: XCTestCase {
         }
         let model = SystemLanguageModel.default
         guard model.availability == .available else { throw XCTSkip("The on-device model is not available.") }
-        print("FLOW_COMPLETION_CONTEXT contextSize=\(model.contextSize)")
         let decoder = JSONDecoder()
         let cases = try String(contentsOfFile: corpusPath, encoding: .utf8)
             .split(separator: "\n")
