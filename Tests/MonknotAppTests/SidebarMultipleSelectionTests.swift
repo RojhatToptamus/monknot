@@ -232,15 +232,19 @@ final class SidebarMultipleSelectionTests: FileOperationsTestCase {
         try await f.click("c.md", modifiers: .shift)
 
         await f.press("d", keyCode: 2, modifiers: .command)
-        await idle(f.store)
-        XCTAssertTrue(names("", in: f.root).isSuperset(of: ["b copy.md", "c copy.md"]), "\(names("", in: f.root))")
+        let duplicated = await waitUntil {
+            names("", in: f.root).isSuperset(of: ["b copy.md", "c copy.md"]) && !f.store.isBusy
+        }
+        XCTAssertTrue(duplicated, "\(names("", in: f.root))")
         XCTAssertEqual(f.selected, ["b copy.md", "c copy.md"], "The copies are selected")
         XCTAssertEqual(f.store.fileOperationUndo.undoActionName, "Duplicate 2 Items")
 
         await f.press(Key.delete.0, keyCode: Key.delete.1, modifiers: .command)
-        await idle(f.store)
-        XCTAssertFalse(names("", in: f.root).contains("b copy.md"))
-        XCTAssertFalse(names("", in: f.root).contains("c copy.md"))
+        // The move starts a moment after the key.
+        let trashed = await waitUntil {
+            names("", in: f.root).isDisjoint(with: ["b copy.md", "c copy.md"]) && !f.store.isBusy
+        }
+        XCTAssertTrue(trashed, "\(names("", in: f.root))")
         XCTAssertTrue(f.selected.isEmpty, "Nothing is selected once the selection is in the Trash")
         XCTAssertNil(f.store.errorMessage)
     }
