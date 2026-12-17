@@ -72,7 +72,8 @@ final class HTMLPreviewTests: WorkspaceStoreTestCase {
         let pane = try await openPane(root, "page.html", split: true)
         await pane.waitForPage("document.getElementById('text')?.textContent", toBe: "saved")
         let webView = pane.webView
-        try await pane.run("scrollTo(0, 900)")
+        // The page may still be loading, and too short to scroll.
+        await pane.waitForPage("(scrollTo(0, 900), String(scrollY))", toBe: "900")
 
         for count in 1...10 {
             pane.store.setDocumentText(page("draft \(count)"))
@@ -181,7 +182,8 @@ final class HTMLPreviewTests: WorkspaceStoreTestCase {
         let pane = try await openPane(root, "page.html")
         await pane.waitForPage("document.getElementById('text')?.textContent", toBe: "first")
         let webView = pane.webView
-        try await pane.run("scrollTo(0, 700)")
+        // The page may still be loading, and too short to scroll.
+        await pane.waitForPage("(scrollTo(0, 700), String(scrollY))", toBe: "700")
 
         let file = root.appendingPathComponent("page.html")
         try "<!doctype html><p id=\"text\" style=\"height: 3000px\">second</p>".write(to: file, atomically: true, encoding: .utf8)

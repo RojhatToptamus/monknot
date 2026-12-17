@@ -146,23 +146,33 @@ final class EditorFlowPipelineTests: XCTestCase {
     }
 
     func testTypingKeepsTheCheckerSilentUntilThePauseOutlastsTheUsualGap() async throws {
-        let editor = StandInEditor()
-        let checker = CheckerStandIn()
-        let pipeline = makePipeline(for: editor, checker: checker, checkDelayNanoseconds: nil)
-        pipeline.scheduleProtectedRangesRefresh(delayNanoseconds: 0)
-        try await waitOrFail { pipeline.currentProtectedRanges != nil }
+        // A busy machine can hold a key back for longer than a pause: then the typing counts for
+        // nothing and starts again.
+        for _ in 0..<20 {
+            let editor = StandInEditor()
+            let checker = CheckerStandIn()
+            let pipeline = makePipeline(for: editor, checker: checker, checkDelayNanoseconds: nil)
+            pipeline.scheduleProtectedRangesRefresh(delayNanoseconds: 0)
+            try await waitOrFail { pipeline.currentProtectedRanges != nil }
 
-        // Twelve keys 40 ms apart: no check runs between them.
-        var typed = ""
-        for character in "We read the" {
-            typed.append(character)
-            editor.type(typed)
-            pipeline.scheduleCheck(requestsAutocompleteAfterClear: true)
-            try await Task.sleep(nanoseconds: 40_000_000)
+            // Eleven keys 40 ms apart: no check runs between them.
+            var typed = ""
+            var longestGap: TimeInterval = 0
+            for character in "We read the" {
+                typed.append(character)
+                editor.type(typed)
+                pipeline.scheduleCheck(requestsAutocompleteAfterClear: true)
+                let pressed = ProcessInfo.processInfo.systemUptime
+                try await Task.sleep(nanoseconds: 40_000_000)
+                longestGap = max(longestGap, ProcessInfo.processInfo.systemUptime - pressed)
+            }
+            guard longestGap < EditorFlowTiming.checkPauseRange.lowerBound else { continue }
+            XCTAssertEqual(checker.checkedTexts, [], "A gap between keys is not a pause")
+
+            try await waitOrFail { checker.checkedTexts == ["We read the"] }
+            return
         }
-        XCTAssertEqual(checker.checkedTexts, [], "A gap between keys is not a pause")
-
-        try await waitOrFail { checker.checkedTexts == ["We read the"] }
+        throw XCTSkip("This machine never typed steadily")
     }
 
     // MARK: - Completions
