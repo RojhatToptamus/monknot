@@ -15,6 +15,11 @@ class KeyTestWindow: NSWindow {
     override var isKeyWindow: Bool { true }
     override var isMainWindow: Bool { true }
 
+    /// The size a test asks for, also on a screen smaller than it, such as a CI runner's.
+    override func constrainFrameRect(_ frameRect: NSRect, to screen: NSScreen?) -> NSRect {
+        frameRect
+    }
+
     /// How often the app gave this window keyboard focus back.
     private(set) var makeKeyCount = 0
 

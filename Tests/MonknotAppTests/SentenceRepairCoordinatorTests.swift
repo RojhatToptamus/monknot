@@ -1038,7 +1038,7 @@ final class SentenceRepairCoordinatorTests: FlowEditorTestCase {
         XCTAssertEqual(textView.string, "teh.N")
     }
 
-    func testCompletedListFlowSnapshotRetriesAfterCurrentProtectedRangesFinish() async throws {
+    func testAnAnswerThatComesBeforeTheProtectedRangesIsUsedWhenTheyAreReady() async throws {
         let source = "- teh"
         let box = EditorTextBox(source)
         let provider = BlockingProtectedRangeProvider(blockingCall: 2)
@@ -1092,12 +1092,12 @@ final class SentenceRepairCoordinatorTests: FlowEditorTestCase {
         XCTAssertNil(textView.flowSuggestion)
 
         provider.resumeBlockedCall()
-        let retriedCorrectionSettled = await waitUntil(timeout: 3) {
-            requestCount.value >= 2 && textView.string == "- the\n- "
+        let correctionSettled = await waitUntil(timeout: 3) {
+            textView.string == "- the\n- "
         }
 
-        XCTAssertTrue(retriedCorrectionSettled)
-        XCTAssertEqual(Array(checkedTexts.prefix(2)), ["- teh", "- teh"])
+        XCTAssertTrue(correctionSettled)
+        XCTAssertEqual(checkedTexts.filter { $0 == "- teh" }.count, 1, "The sentence is asked about once")
         XCTAssertNil(textView.flowSuggestion)
     }
 

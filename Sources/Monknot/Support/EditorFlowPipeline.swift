@@ -139,9 +139,13 @@ final class EditorFlowPipeline {
         var modelChoiceTimeoutNanoseconds = EditorFlowTiming.modelChoiceTimeoutNanoseconds
     }
 
+    /// The checker's answer for a text whose protected ranges are still being scanned.
     private struct PendingProtectedRangesRetry {
         let snapshot: EditorFlowCheckSnapshot
         let token: Int
+        let results: [NSTextCheckingResult]
+        let orthography: NSOrthography?
+        let documentTag: Int
     }
 
     private struct ProtectedRangesSnapshot {
@@ -495,8 +499,14 @@ final class EditorFlowPipeline {
             return
         }
         guard let ranges = currentProtectedRanges else {
-            // The scan for this text is still running; it retries with the same token.
-            pendingProtectedRangesRetry = PendingProtectedRangesRetry(snapshot: snapshot, token: token)
+            // The scan for this text is still running; this answer is used when it ends.
+            pendingProtectedRangesRetry = PendingProtectedRangesRetry(
+                snapshot: snapshot,
+                token: token,
+                results: results,
+                orthography: orthography,
+                documentTag: documentTag
+            )
             return
         }
         checkTask?.cancel()
@@ -2048,7 +2058,13 @@ final class EditorFlowPipeline {
                    retry.snapshot.revision == stamp.revision,
                    self.isCurrent(retry.snapshot, token: retry.token) {
                     self.pendingProtectedRangesRetry = nil
-                    self.requestCorrection(for: retry.snapshot, token: retry.token)
+                    self.receiveResults(
+                        retry.results,
+                        orthography: retry.orthography,
+                        snapshot: retry.snapshot,
+                        token: retry.token,
+                        documentTag: retry.documentTag
+                    )
                 } else if self.gate.allowsAutocomplete {
                     self.resumePendingProseCompletionIfReady()
                 }
