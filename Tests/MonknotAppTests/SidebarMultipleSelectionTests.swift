@@ -239,8 +239,10 @@ final class SidebarMultipleSelectionTests: FileOperationsTestCase {
         XCTAssertEqual(f.selected, ["b copy.md", "c copy.md"], "The copies are selected")
         XCTAssertEqual(f.store.fileOperationUndo.undoActionName, "Duplicate 2 Items")
 
+        // ⌘⌫ acts on items the rows show selected, so the copies' rows come first.
+        let shown = await waitUntil { Set(f.rowPaths).isSuperset(of: ["b copy.md", "c copy.md"]) }
+        XCTAssertTrue(shown, "\(f.rowPaths)")
         await f.press(Key.delete.0, keyCode: Key.delete.1, modifiers: .command)
-        // The move starts a moment after the key.
         let trashed = await waitUntil {
             names("", in: f.root).isDisjoint(with: ["b copy.md", "c copy.md"]) && !f.store.isBusy
         }
