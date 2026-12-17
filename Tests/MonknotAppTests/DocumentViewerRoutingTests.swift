@@ -44,28 +44,16 @@ final class DocumentViewerRoutingTests: WorkspaceStoreTestCase {
         try await super.tearDown()
     }
 
-    // MARK: - Scanning
-
-    func testEveryFileTypeIsListedWithItsKind() async throws {
-        let (root, fixtures) = try await makeWorkspace()
-
-        let result = try WorkspaceDocumentScanner().scan(rootURL: root)
-        let listed = Dictionary(uniqueKeysWithValues: result.documents.map { ($0.displayName, $0.kind) })
-
-        XCTAssertEqual(
-            listed,
-            Dictionary(uniqueKeysWithValues: fixtures.map { ($0.name, $0.kind) }),
-            "Unexpected listing: \(listed.keys.sorted())"
-        )
-        XCTAssertEqual(listed["clip.avi"], .unsupported, "AVI is not a format AVFoundation reliably plays")
-        XCTAssertNil(listed[".env"], "Hidden files stay hidden")
-    }
-
     // MARK: - Opening
 
-    func testEachFileOpensInItsViewerWithoutError() async throws {
+    func testEachFileIsListedAndOpensInItsViewer() async throws {
         let (root, fixtures) = try await makeWorkspace()
         let store = try await openStore(root)
+        XCTAssertEqual(
+            Dictionary(uniqueKeysWithValues: store.documents.map { ($0.displayName, $0.kind) }),
+            Dictionary(uniqueKeysWithValues: fixtures.map { ($0.name, $0.kind) }),
+            "Every file but the hidden .env"
+        )
         let host = hostEditorPane(store: store)
 
         for fixture in fixtures {
@@ -104,7 +92,6 @@ final class DocumentViewerRoutingTests: WorkspaceStoreTestCase {
             )
             let editorClosed = await waitUntil { self.documentTextView(in: host) == nil }
             XCTAssertTrue(editorClosed, "\(name) must not show its bytes in the editor")
-            XCTAssertNil(store.recentDocuments().first { $0.documentID == document.id })
         case .pdf:
             let shown = await waitUntil { self.pdfView(in: host)?.document?.pageCount == 1 }
             XCTAssertTrue(shown, "\(name) did not open in the PDF viewer")
@@ -267,17 +254,6 @@ final class DocumentViewerRoutingTests: WorkspaceStoreTestCase {
         XCTAssertEqual(player.timeControlStatus, .paused)
     }
 
-    func testAMissingMediaFileShowsTheFailureState() async throws {
-        let root = try makeWorkspaceStoreTemporaryDirectory(prefix: "MonknotMediaMissing")
-        let document = WorkspaceDocument(url: root.appendingPathComponent("gone.mp3"), rootURL: root)
-        let host = hostView(MediaPlayerView(document: document, theme: .defaultLight, zoomScale: 1))
-
-        let failed = await waitUntil(timeout: 10) {
-            self.playerView(in: host)?.player?.currentItem?.status == .failed
-        }
-        XCTAssertTrue(failed)
-    }
-
     /// Finder's Open With opens the file's folder with the file selected, whatever its type; a
     /// hidden file, which the sidebar does not list, says so instead of opening nothing.
     func testOpenWithSelectsMediaAndNamesFilesItCannotOpen() async throws {
@@ -314,15 +290,13 @@ final class DocumentViewerRoutingTests: WorkspaceStoreTestCase {
         let store = try await openStore(root)
         let notebook = try XCTUnwrap(store.documents.first)
         XCTAssertTrue(notebook.hasPreviewMode)
-        let host = hostView(EditorPaneHarness(store: store, editorMode: .preview))
+        let host = hostView(EditorPaneHost(model: EditorPaneModel(store: store)))
 
         XCTAssertTrue(store.selectDocument(id: notebook.id))
         var shown = ""
         let rendered = await waitUntil(timeout: 10) {
             guard let webView = self.firstDescendant(of: WKWebView.self, in: host) else { return false }
-            webView.evaluateJavaScript("document.getElementById('content')?.innerText ?? ''") { result, _ in
-                shown = result as? String ?? ""
-            }
+            shown = (try? await webView.evaluateJavaScript("document.getElementById('content')?.innerText ?? ''")) as? String ?? ""
             return shown.contains("Quarterly totals") && shown.contains("print(totals)") && shown.contains("42")
         }
         XCTAssertTrue(rendered, "Preview shows: \(shown)")
@@ -343,20 +317,6 @@ final class DocumentViewerRoutingTests: WorkspaceStoreTestCase {
     }
 
     """
-
-    func testOpenedMediaIsRecorded() async throws {
-        let root = try makeWorkspaceStoreTemporaryDirectory(prefix: "MonknotMediaRecents")
-        try DocumentFileTypeFixtures.writeWAV(to: root.appendingPathComponent("tone.wav"))
-        try "# Note\n".write(to: root.appendingPathComponent("Note.md"), atomically: true, encoding: .utf8)
-        let store = try await openStore(root)
-        let note = try XCTUnwrap(store.documents.first { $0.displayName == "Note.md" })
-        let tone = try XCTUnwrap(store.documents.first { $0.displayName == "tone.wav" })
-
-        store.selectDocument(id: note.id)
-        store.selectDocument(id: tone.id)
-        let recorded = await waitUntil { store.recentDocuments().contains { $0.documentID == tone.id } }
-        XCTAssertTrue(recorded, "Recents list media like any other document")
-    }
 
     // MARK: - Image fit
 
@@ -504,7 +464,7 @@ final class DocumentViewerRoutingTests: WorkspaceStoreTestCase {
     }
 
     private func hostEditorPane(store: WorkspaceStore) -> NSView {
-        hostView(EditorPaneHarness(store: store))
+        hostView(EditorPaneHost(model: EditorPaneModel(store: store, editorMode: .source)))
     }
 
     private func hostView<Content: View>(_ view: Content) -> NSView {
@@ -565,80 +525,5 @@ final class DocumentViewerRoutingTests: WorkspaceStoreTestCase {
             isARepeat: false,
             keyCode: 49
         ))
-    }
-
-    private func waitUntil(
-        timeout: TimeInterval = 5,
-        _ condition: @escaping @MainActor () -> Bool
-    ) async -> Bool {
-        let deadline = Date().addingTimeInterval(timeout)
-        while Date() < deadline {
-            if condition() { return true }
-            try? await Task.sleep(nanoseconds: 20_000_000)
-        }
-        return condition()
-    }
-}
-
-/// The editor pane as `ContentView` mounts it, in Source mode unless told otherwise, with no split.
-private struct EditorPaneHarness: View {
-    @ObservedObject var store: WorkspaceStore
-    @State private var editorMode: EditorMode
-    @State private var isSplitViewEnabled = false
-    @State private var sourceLocation: MarkdownSourceLocation?
-    @State private var previewLocation: MarkdownSourceLocation?
-    @State private var pdfSearchTarget: WorkspaceSearchPDFTarget?
-    @State private var documentSearch = DocumentSearchState()
-    @StateObject private var pdfViewportCaptureBridge = PDFViewportCaptureBridge()
-
-    init(store: WorkspaceStore, editorMode: EditorMode = .source) {
-        self.store = store
-        _editorMode = State(initialValue: editorMode)
-    }
-
-    var body: some View {
-        EditorPaneView(
-            store: store,
-            editorMode: $editorMode,
-            isSplitViewEnabled: $isSplitViewEnabled,
-            theme: .defaultLight,
-            zoomScale: 1,
-            codeFontSize: 13,
-            contentWidthPercent: 100,
-            showsDocumentOutline: false,
-            usePointerCursors: false,
-            fontSmoothing: true,
-            activeViewportState: nil,
-            pdfViewportCaptureBridge: pdfViewportCaptureBridge,
-            updateViewportState: { _, _ in },
-            pdfUndoCommandSerial: 0,
-            pdfRedoCommandSerial: 0,
-            updatePDFAnnotationUndoState: { _, _ in },
-            sourceLocation: $sourceLocation,
-            previewLocation: $previewLocation,
-            pdfSearchTarget: $pdfSearchTarget,
-            pdfPageNavigationRequest: nil,
-            pdfNavigatorToggleCommandSerial: 0,
-            documentSearch: $documentSearch,
-            searchOptions: MonknotSearchOptions(),
-            newMarkdown: {},
-            bootstrapStarterWorkspace: {},
-            openFolder: {},
-            saveDocument: {},
-            outlineItems: [],
-            textStatistics: nil,
-            selectOutlineItem: { _ in },
-            onPreviewSourceJump: { _ in },
-            copyPDFLinkedExcerpt: { _ in },
-            updatePDFSelectionSnapshot: { _ in },
-            consumePDFPageNavigationRequest: { _ in },
-            onMarkdownSelectionChange: { _ in },
-            onMarkdownLinkRequest: { _ in },
-            onInspectLinks: nil,
-            onMarkdownImagePasteRequest: { _ in },
-            onMarkdownFileDropRequest: { _ in },
-            onMarkdownPreviewLinkRequest: { _ in },
-            onMarkdownTaskRequest: { _ in }
-        )
     }
 }

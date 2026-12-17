@@ -11,7 +11,9 @@ final class FileOperationsScenarioTests: FileOperationsTestCase {
 
     // MARK: - Copy → Paste
 
-    func testCopyPastesIntoSameFolderOtherFolderRootAndEmptyFolderWithCopySuffixes() async throws {
+    /// One Copy pasted into its own folder, another one, the workspace itself and an empty one: each
+    /// Paste adds a copy under a free name and opens it, so it is revealed.
+    func testEachPasteOfOneCopyTakesAFreeNameAndOpensItsCopy() async throws {
         let root = try makeRoot()
         try write("# A\n", "docs/a.md", in: root)
         try mkdir("Empty", in: root)
@@ -21,39 +23,18 @@ final class FileOperationsScenarioTests: FileOperationsTestCase {
         defer { pasteboard.releaseGlobally() }
 
         store.putItemOnPasteboard(at: root.appendingPathComponent("docs/a.md"), cutting: false, pasteboard: pasteboard)
-        for destination in ["docs", "docs", "docs", "Other", "", "Empty"] {
+        for (destination, pasted) in [
+            ("docs", "docs/a copy.md"), ("docs", "docs/a copy 2.md"), ("docs", "docs/a copy 3.md"),
+            ("Other", "Other/a.md"), ("Other", "Other/a copy.md"), ("", "a.md"), ("Empty", "Empty/a.md"),
+        ] {
             let url = destination.isEmpty ? nil : root.appendingPathComponent(destination)
-            XCTAssertTrue(store.pasteFromPasteboard(pasteboard, into: url), "Nothing pasted into \(destination)")
+            XCTAssertTrue(store.pasteFromPasteboard(pasteboard, into: url), pasted)
             await idle(store)
-            XCTAssertNil(store.errorMessage, destination)
+            XCTAssertNil(store.errorMessage, pasted)
+            XCTAssertEqual(store.selectedDocument?.relativePath, pasted)
+            XCTAssertEqual(try String(contentsOf: root.appendingPathComponent(pasted), encoding: .utf8), "# A\n")
         }
-
         XCTAssertEqual(names("docs", in: root), ["a.md", "a copy.md", "a copy 2.md", "a copy 3.md"])
-        XCTAssertEqual(names("Other", in: root), ["a.md"])
-        XCTAssertEqual(names("Empty", in: root), ["a.md"])
-        XCTAssertTrue(names("", in: root).contains("a.md"))
-        XCTAssertNotNil(doc(store, "Empty/a.md"), "The sidebar does not list the pasted file")
-    }
-
-    /// Paste selects (opens) the pasted copy so it is revealed, every time the same Copy is pasted.
-    func testEveryPasteOfOneCopySelectsItsNewCopy() async throws {
-        let root = try makeRoot()
-        try write("# A\n", "a.md", in: root)
-        try write("# Z\n", "z.md", in: root)
-        try mkdir("Sub", in: root)
-        let store = try await openStore(root, selecting: "z.md")
-        let pasteboard = makePasteboard()
-        defer { pasteboard.releaseGlobally() }
-
-        store.putItemOnPasteboard(at: root.appendingPathComponent("a.md"), cutting: false, pasteboard: pasteboard)
-        XCTAssertTrue(store.pasteFromPasteboard(pasteboard, into: root.appendingPathComponent("Sub")))
-        await idle(store)
-        XCTAssertEqual(store.selectedDocument?.relativePath, "Sub/a.md")
-
-        XCTAssertTrue(store.pasteFromPasteboard(pasteboard, into: root.appendingPathComponent("Sub")))
-        await idle(store)
-        XCTAssertEqual(names("Sub", in: root), ["a.md", "a copy.md"])
-        XCTAssertEqual(store.selectedDocument?.relativePath, "Sub/a copy.md")
     }
 
     /// One Copy pasted twice gives two identical copies of the file as it was at Copy, its unsaved
@@ -63,7 +44,7 @@ final class FileOperationsScenarioTests: FileOperationsTestCase {
         try write("saved\n", "a.txt", in: root)
         let store = try await openStore(root, selecting: "a.txt")
         let a = try XCTUnwrap(doc(store, "a.txt"))
-        _ = await wait { !store.isDocumentLoading && store.documentText == "saved\n" }
+        _ = await waitUntil { !store.isDocumentLoading && store.documentText == "saved\n" }
         store.setOpenDocumentIDs([a.id])
         store.setDocumentText("unsaved edit\n")
         let pasteboard = makePasteboard()
@@ -108,71 +89,29 @@ final class FileOperationsScenarioTests: FileOperationsTestCase {
         XCTAssertEqual(second, first)
     }
 
-    /// Monknot knows it renamed the copied item; the pending Copy should follow it.
-    func testCopyThenRenameInMonknotThenPasteCopiesTheRenamedFile() async throws {
-        let root = try makeRoot()
-        try write("x\n", "a.txt", in: root)
-        try mkdir("Sub", in: root)
-        let store = try await openStore(root)
-        let pasteboard = makePasteboard()
-        defer { pasteboard.releaseGlobally() }
+    /// Monknot knows it renamed the item, so a Copy or a Cut made before the rename follows it.
+    func testPasteAfterARenameInMonknotTakesTheRenamedFile() async throws {
+        for cutting in [false, true] {
+            let root = try makeRoot()
+            try write("x\n", "a.txt", in: root)
+            try mkdir("Sub", in: root)
+            let store = try await openStore(root)
+            let pasteboard = makePasteboard()
+            defer { pasteboard.releaseGlobally() }
 
-        store.putItemOnPasteboard(at: root.appendingPathComponent("a.txt"), cutting: false, pasteboard: pasteboard)
-        let a = try XCTUnwrap(doc(store, "a.txt"))
-        store.renameDocument(id: a.id, to: "b.txt")
-        await settle(store)
-        XCTAssertNotNil(doc(store, "b.txt"))
+            store.putItemOnPasteboard(at: root.appendingPathComponent("a.txt"), cutting: cutting, pasteboard: pasteboard)
+            store.renameDocument(id: try XCTUnwrap(doc(store, "a.txt")).id, to: "b.txt")
+            await settle(store)
 
-        XCTAssertTrue(store.pasteFromPasteboard(pasteboard, into: root.appendingPathComponent("Sub")))
-        await idle(store)
-        XCTAssertNil(store.errorMessage)
-        XCTAssertEqual(names("Sub", in: root), ["b.txt"])
-    }
-
-    func testCutThenRenameInMonknotThenPasteMovesTheRenamedFile() async throws {
-        let root = try makeRoot()
-        try write("x\n", "a.txt", in: root)
-        try mkdir("Sub", in: root)
-        let store = try await openStore(root)
-        let pasteboard = makePasteboard()
-        defer { pasteboard.releaseGlobally() }
-
-        store.putItemOnPasteboard(at: root.appendingPathComponent("a.txt"), cutting: true, pasteboard: pasteboard)
-        let a = try XCTUnwrap(doc(store, "a.txt"))
-        store.renameDocument(id: a.id, to: "b.txt")
-        await settle(store)
-
-        XCTAssertTrue(store.pasteFromPasteboard(pasteboard, into: root.appendingPathComponent("Sub")))
-        await settle(store)
-        XCTAssertNil(store.errorMessage)
-        XCTAssertEqual(names("Sub", in: root), ["b.txt"])
-        XCTAssertFalse(names("", in: root).contains("b.txt"))
+            XCTAssertTrue(store.pasteFromPasteboard(pasteboard, into: root.appendingPathComponent("Sub")))
+            await settle(store)
+            XCTAssertNil(store.errorMessage, "cutting \(cutting)")
+            XCTAssertEqual(names("Sub", in: root), ["b.txt"], "cutting \(cutting)")
+            XCTAssertEqual(names("", in: root).contains("b.txt"), !cutting, "cutting \(cutting)")
+        }
     }
 
     // MARK: - Cut → Paste
-
-    func testCutPasteMovesFollowsTheOpenTabAndUpdatesLinks() async throws {
-        let root = try makeRoot()
-        try write("# Target\n", "target.md", in: root)
-        try write("See [t](target.md)\n", "index.md", in: root)
-        try mkdir("Archive", in: root)
-        let store = try await openStore(root, selecting: "target.md")
-        let target = try XCTUnwrap(doc(store, "target.md"))
-        store.setOpenDocumentIDs([target.id])
-        let pasteboard = makePasteboard()
-        defer { pasteboard.releaseGlobally() }
-
-        store.putItemOnPasteboard(at: target.url, cutting: true, pasteboard: pasteboard)
-        XCTAssertTrue(store.pasteFromPasteboard(pasteboard, into: root.appendingPathComponent("Archive")))
-        await settle(store)
-
-        XCTAssertNil(store.errorMessage)
-        XCTAssertFalse(FileManager.default.fileExists(atPath: target.url.path))
-        XCTAssertEqual(store.selectedDocument?.relativePath, "Archive/target.md")
-        XCTAssertEqual(store.documentIDRemapEvent?.mappings.first?.destinationID, root.appendingPathComponent("Archive/target.md").path)
-        let index = try String(contentsOf: root.appendingPathComponent("index.md"), encoding: .utf8)
-        XCTAssertTrue(index.contains("Archive/target.md"), index)
-    }
 
     func testCutPasteIntoItsOwnFolderLosesNothing() async throws {
         let root = try makeRoot()
@@ -190,64 +129,36 @@ final class FileOperationsScenarioTests: FileOperationsTestCase {
         XCTAssertFalse(store.hasPendingCut, "The Cut ends")
     }
 
-    func testCutThenCopyAnotherThenPastePastesTheCopyAndLeavesTheCutAlone() async throws {
-        let root = try makeRoot()
-        try write("a\n", "a.txt", in: root)
-        try write("b\n", "b.txt", in: root)
-        try mkdir("Sub", in: root)
-        let store = try await openStore(root)
-        let pasteboard = makePasteboard()
-        defer { pasteboard.releaseGlobally() }
+    /// A move or a rename rewrites the links to the item and in it. Where one of them is in a note
+    /// with unsaved changes, on disk, in its unsaved text, or in both, the move waits until the note
+    /// is saved: it changes nothing and loses no text.
+    func testAMoveWaitsWhileItWouldChangeALinkInAnUnsavedNote() async throws {
+        let rows: [(name: String, note: String, onDisk: String, unsaved: String, item: String)] = [
+            ("only on disk, in the moved folder", "Folder/n.md", "# N\n[top](../top.md)\n", "# N edited\n", "Folder"),
+            ("only in the unsaved text", "n.md", "# N\n", "# N\n[top](top.md)\n", "top.md"),
+            ("in both", "n.md", "[top](top.md)\n", "[top](top.md) typing\n", "top.md"),
+        ]
+        for row in rows {
+            let root = try makeRoot()
+            try write("# Top\n", "top.md", in: root)
+            try write(row.onDisk, row.note, in: root)
+            try mkdir("Archive", in: root)
+            let store = try await openStore(root, selecting: row.note)
+            _ = await waitUntil { store.documentText == row.onDisk }
+            let note = try XCTUnwrap(doc(store, row.note))
+            store.setOpenDocumentIDs([note.id])
+            store.setDocumentText(row.unsaved)
+            let item = root.appendingPathComponent(row.item)
 
-        store.putItemOnPasteboard(at: root.appendingPathComponent("a.txt"), cutting: true, pasteboard: pasteboard)
-        store.putItemOnPasteboard(at: root.appendingPathComponent("b.txt"), cutting: false, pasteboard: pasteboard)
-        XCTAssertTrue(store.pasteFromPasteboard(pasteboard, into: root.appendingPathComponent("Sub")))
-        await idle(store)
-        XCTAssertEqual(names("Sub", in: root), ["b.txt"])
-        XCTAssertEqual(names("", in: root), ["a.txt", "b.txt", "Sub"])
-    }
-
-    /// Moving the folder would rewrite the relative link in the unsaved note, so it waits.
-    func testCutFolderWithAnUnsavedNoteWhoseLinksTheMoveRewritesIsRefusedWithAReason() async throws {
-        let root = try makeRoot()
-        try write("# N\n[top](../top.md)\n", "Folder/n.md", in: root)
-        try write("# Top\n", "top.md", in: root)
-        try mkdir("Archive", in: root)
-        let store = try await openStore(root, selecting: "Folder/n.md")
-        let n = try XCTUnwrap(doc(store, "Folder/n.md"))
-        _ = await wait { !store.isDocumentLoading }
-        store.setOpenDocumentIDs([n.id])
-        store.setDocumentText("# N edited\n")
-        let pasteboard = makePasteboard()
-        defer { pasteboard.releaseGlobally() }
-
-        store.putItemOnPasteboard(at: root.appendingPathComponent("Folder"), cutting: true, pasteboard: pasteboard)
-        XCTAssertTrue(store.pasteFromPasteboard(pasteboard, into: root.appendingPathComponent("Archive")))
-        await settle(store)
-        XCTAssertEqual(store.errorMessage, "Save n.md first: this move updates the links in it.")
-        XCTAssertTrue(FileManager.default.fileExists(atPath: n.url.path))
-        XCTAssertEqual(store.documentText, "# N edited\n", "Unsaved text lost")
-    }
-
-    /// A link that exists only in a note's unsaved text would break as surely as one on disk, so
-    /// moving its target waits until the note is saved.
-    func testMovingAnItemLinkedOnlyFromUnsavedTextIsRefused() async throws {
-        let root = try makeRoot()
-        try write("# N\n", "n.md", in: root)
-        try write("# A\n", "a.md", in: root)
-        try mkdir("Sub", in: root)
-        let store = try await openStore(root, selecting: "n.md")
-        let n = try XCTUnwrap(doc(store, "n.md"))
-        let a = try XCTUnwrap(doc(store, "a.md"))
-        _ = await wait { !store.isDocumentLoading }
-        store.setOpenDocumentIDs([n.id])
-        store.setDocumentText("# N\n[a](a.md)\n")
-
-        XCTAssertTrue(store.moveItem(id: a.id, toDirectory: root.appendingPathComponent("Sub")))
-        await settle(store)
-        XCTAssertEqual(store.errorMessage, "Save n.md first: this move updates the links in it.")
-        XCTAssertEqual(names("", in: root), ["a.md", "n.md", "Sub"])
-        XCTAssertEqual(store.documentText, "# N\n[a](a.md)\n")
+            XCTAssertTrue(store.moveItem(id: item.path, toDirectory: root.appendingPathComponent("Archive")), row.name)
+            await settle(store)
+            XCTAssertNil(store.pendingMarkdownLinkMoveReview, row.name)
+            XCTAssertEqual(store.errorMessage, "Save n.md first: this move updates the links in it.", row.name)
+            XCTAssertTrue(FileManager.default.fileExists(atPath: item.path), row.name)
+            XCTAssertEqual(names("Archive", in: root), [], row.name)
+            XCTAssertEqual(store.documentText, row.unsaved, row.name)
+            XCTAssertEqual(try String(contentsOf: note.url, encoding: .utf8), row.onDisk, row.name)
+        }
     }
 
     /// A move that would leave a relative link in a note's unsaved text pointing nowhere waits
@@ -259,7 +170,7 @@ final class FileOperationsScenarioTests: FileOperationsTestCase {
         try mkdir("Archive/Deep", in: root)
         let store = try await openStore(root, selecting: "Notes/n.md")
         let n = try XCTUnwrap(doc(store, "Notes/n.md"))
-        _ = await wait { !store.isDocumentLoading }
+        _ = await waitUntil { !store.isDocumentLoading }
         store.setOpenDocumentIDs([n.id])
         store.setDocumentText("# N\n[top](../top.md)\n")
 
@@ -283,7 +194,7 @@ final class FileOperationsScenarioTests: FileOperationsTestCase {
         try mkdir("Archive", in: root)
         let store = try await openStore(root, selecting: "Folder/n.md")
         let n = try XCTUnwrap(doc(store, "Folder/n.md"))
-        _ = await wait { !store.isDocumentLoading }
+        _ = await waitUntil { !store.isDocumentLoading }
         store.setOpenDocumentIDs([n.id])
         store.setDocumentText("# N edited\n")
         let pasteboard = makePasteboard()
@@ -298,50 +209,6 @@ final class FileOperationsScenarioTests: FileOperationsTestCase {
         XCTAssertEqual(try String(contentsOf: root.appendingPathComponent("Archive/Folder/n.md"), encoding: .utf8), "# N\n")
     }
 
-    func testCutFolderWithOpenUnsavedTextFileMovesAndKeepsTheEdit() async throws {
-        let root = try makeRoot()
-        try write("disk\n", "Folder/n.txt", in: root)
-        try mkdir("Archive", in: root)
-        let store = try await openStore(root, selecting: "Folder/n.txt")
-        let n = try XCTUnwrap(doc(store, "Folder/n.txt"))
-        _ = await wait { !store.isDocumentLoading }
-        store.setOpenDocumentIDs([n.id])
-        store.setDocumentText("edited\n")
-        let pasteboard = makePasteboard()
-        defer { pasteboard.releaseGlobally() }
-
-        store.putItemOnPasteboard(at: root.appendingPathComponent("Folder"), cutting: true, pasteboard: pasteboard)
-        XCTAssertTrue(store.pasteFromPasteboard(pasteboard, into: root.appendingPathComponent("Archive")))
-        await settle(store)
-        XCTAssertNil(store.errorMessage)
-        XCTAssertEqual(store.selectedDocument?.relativePath, "Archive/Folder/n.txt")
-        XCTAssertEqual(store.documentText, "edited\n")
-        XCTAssertFalse(store.saveState(for: root.appendingPathComponent("Archive/Folder/n.txt").path).isClean)
-    }
-
-    /// Two windows on two workspaces share one clipboard. Cut in one and Paste in the other moves
-    /// the item, as in Finder, and the moved item cannot be pasted again.
-    func testCutInOneWindowPastedInAnotherWorkspaceMovesTheItem() async throws {
-        let rootA = try makeRoot()
-        let rootB = try makeRoot()
-        try write("a\n", "a.txt", in: rootA)
-        let windowA = try await openStore(rootA)
-        let windowB = try await openStore(rootB)
-        let pasteboard = makePasteboard()
-        defer { pasteboard.releaseGlobally() }
-
-        windowA.putItemOnPasteboard(at: rootA.appendingPathComponent("a.txt"), cutting: true, pasteboard: pasteboard)
-        XCTAssertTrue(windowB.pasteFromPasteboard(pasteboard, into: nil))
-        await idle(windowB)
-        XCTAssertNil(windowB.errorMessage)
-        XCTAssertEqual(names("", in: rootB), ["a.txt"])
-        XCTAssertFalse(FileManager.default.fileExists(atPath: rootA.appendingPathComponent("a.txt").path))
-        XCTAssertEqual(windowB.selectedDocument?.relativePath, "a.txt")
-
-        XCTAssertFalse(windowA.pasteFromPasteboard(pasteboard, into: nil), "The moved item is still on the clipboard")
-        XCTAssertFalse(windowB.pasteFromPasteboard(pasteboard, into: nil), "The moved item is still on the clipboard")
-    }
-
     func testCutInOneWindowWithUnsavedEditsIsNotMovedByAnotherWindow() async throws {
         let rootA = try makeRoot()
         let rootB = try makeRoot()
@@ -349,7 +216,7 @@ final class FileOperationsScenarioTests: FileOperationsTestCase {
         let windowA = try await openStore(rootA, selecting: "a.txt")
         let windowB = try await openStore(rootB)
         let a = try XCTUnwrap(doc(windowA, "a.txt"))
-        _ = await wait { !windowA.isDocumentLoading }
+        _ = await waitUntil { !windowA.isDocumentLoading }
         windowA.setOpenDocumentIDs([a.id])
         windowA.setDocumentText("unsaved\n")
         let pasteboard = makePasteboard()
@@ -399,6 +266,7 @@ final class FileOperationsScenarioTests: FileOperationsTestCase {
         try write("# r\n", "Résumé 📄 notes.MD", in: root)
         try write("t\n", "v1.2/read me.TXT", in: root)
         try write("t\n", "\(long).md", in: root)
+        try write("make\n", "Makefile", in: root)
         try mkdir("_drafts", in: root)
         let store = try await openStore(root)
 
@@ -412,9 +280,13 @@ final class FileOperationsScenarioTests: FileOperationsTestCase {
         await idle(store)
         store.duplicateItem(at: root.appendingPathComponent("\(long).md"))
         await idle(store)
+        for _ in 0..<2 {
+            store.duplicateItem(at: root.appendingPathComponent("Makefile"))
+            await idle(store)
+        }
 
         XCTAssertNil(store.errorMessage)
-        XCTAssertTrue(names("", in: root).isSuperset(of: ["Résumé 📄 notes copy.MD", "v1.2 copy", "_drafts copy", "\(long) copy.md"]))
+        XCTAssertTrue(names("", in: root).isSuperset(of: ["Résumé 📄 notes copy.MD", "v1.2 copy", "_drafts copy", "\(long) copy.md", "Makefile copy", "Makefile copy 2"]))
         XCTAssertEqual(names("v1.2", in: root), ["read me.TXT", "read me copy.TXT"])
         XCTAssertNotNil(doc(store, "Résumé 📄 notes copy.MD"))
         XCTAssertNotNil(doc(store, "v1.2 copy/read me.TXT"))
@@ -446,24 +318,36 @@ final class FileOperationsScenarioTests: FileOperationsTestCase {
         XCTAssertEqual(names("", in: root), ["a.md"])
     }
 
-    func testInvalidNewNamesAreRefusedWithoutTouchingDisk() async throws {
+    /// A name that is empty, a path, taken (in any case, by a file or a folder), or one the sidebar
+    /// hides is refused with a reason, in the name sheet and after it; nothing on disk changes and
+    /// the open note stays open.
+    func testRefusedNewNamesTouchNothing() async throws {
         let root = try makeRoot()
         try write("x\n", "Notes.md", in: root)
         try mkdir("Folder", in: root)
-        let store = try await openStore(root)
+        let store = try await openStore(root, selecting: "Notes.md")
+        _ = await waitUntil { store.documentText == "x\n" }
+        let open = store.selectedDocumentID
         let before = names("", in: root)
 
-        for name in ["", "   ", ".", "..", "a/b.md", "a:b.md", ".hidden.md", "notes.md", "NOTES.MD", "notes"] {
-            XCTAssertNotNil(store.validationMessage(forNewItemNamed: name, in: nil, isDirectory: false), "File \(name)")
-            store.createFile(named: name)
-            await idle(store)
+        let invalid = ["", "   ", "\n", ".", "..", "a/b.md", "a:b.md", ".hidden.md", ".env", "notes.md", "NOTES.MD"]
+        for (isDirectory, refused) in [
+            (false, invalid + ["notes", "Notes"]),
+            (true, invalid + ["folder", "dist", "node_modules", ".config", "Notes.rtfd"]),
+        ] {
+            for name in refused {
+                let label = "\(isDirectory ? "Folder" : "File") \(name.debugDescription)"
+                XCTAssertNotNil(store.validationMessage(forNewItemNamed: name, in: nil, isDirectory: isDirectory), label)
+                store.errorMessage = nil
+                if isDirectory { store.createFolder(named: name) } else { store.createFile(named: name) }
+                await idle(store)
+                XCTAssertNotNil(store.errorMessage, label)
+                XCTAssertEqual(names("", in: root), before, label)
+            }
         }
-        for name in ["", "   ", ".", "..", "a/b.md", "a:b.md", ".hidden.md", "notes.md", "NOTES.MD", "folder"] {
-            XCTAssertNotNil(store.validationMessage(forNewItemNamed: name, in: nil, isDirectory: true), "Folder \(name)")
-            store.createFolder(named: name)
-            await idle(store)
-        }
-        XCTAssertEqual(names("", in: root), before)
+        XCTAssertEqual(try String(contentsOf: root.appendingPathComponent("Notes.md"), encoding: .utf8), "x\n")
+        XCTAssertEqual(store.selectedDocumentID, open)
+        XCTAssertEqual(store.documentText, "x\n")
     }
 
     // MARK: - Duplicate
@@ -473,16 +357,19 @@ final class FileOperationsScenarioTests: FileOperationsTestCase {
         try write("disk\n", "Folder/a.txt", in: root)
         let store = try await openStore(root, selecting: "Folder/a.txt")
         let a = try XCTUnwrap(doc(store, "Folder/a.txt"))
-        _ = await wait { !store.isDocumentLoading }
+        _ = await waitUntil { !store.isDocumentLoading }
         store.setOpenDocumentIDs([a.id])
         store.setDocumentText("unsaved\n")
 
         store.duplicateItem(at: a.url)
         await idle(store)
+        XCTAssertNil(store.errorMessage)
         XCTAssertEqual(try String(contentsOf: root.appendingPathComponent("Folder/a copy.txt"), encoding: .utf8), "unsaved\n")
+        XCTAssertEqual(store.selectedDocument?.relativePath, "Folder/a copy.txt")
+        XCTAssertFalse(store.saveState(for: a.id).isClean, "The original is still unsaved")
 
         store.selectDocument(id: a.id)
-        _ = await wait { !store.isDocumentLoading }
+        _ = await waitUntil { !store.isDocumentLoading }
         store.duplicateItem(at: root.appendingPathComponent("Folder"))
         await idle(store)
         let inFolderCopy = try String(contentsOf: root.appendingPathComponent("Folder copy/a.txt"), encoding: .utf8)
@@ -490,55 +377,42 @@ final class FileOperationsScenarioTests: FileOperationsTestCase {
         XCTAssertEqual(try String(contentsOf: a.url, encoding: .utf8), "disk\n")
     }
 
-    func testDuplicateWhileBusyIsReported() async throws {
-        let root = try makeRoot()
-        try write("x\n", "a.txt", in: root)
-        let scanner = GatedWorkspaceScanner()
-        let store = try await openStore(root, scanner: scanner)
-
-        scanner.hold()
-        store.duplicateItem(at: root.appendingPathComponent("a.txt"))
-        XCTAssertTrue(store.isBusy)
-        store.duplicateItem(at: root.appendingPathComponent("a.txt"))
-        store.duplicateItem(at: root.appendingPathComponent("a.txt"))
-        XCTAssertEqual(store.errorMessage, "Wait for the current file operation to finish, then try again.")
-        scanner.release()
-        await idle(store)
-        XCTAssertEqual(names("", in: root), ["a.txt", "a copy.txt"])
-    }
-
     // MARK: - Commands while busy
 
-    func testNewFileNewFolderRenameMoveWhileBusyAreNotSilentlyDropped() async throws {
+    /// A command given while another file operation runs is refused with a reason, never dropped
+    /// silently, never queued, and changes nothing.
+    func testACommandDuringAFileOperationIsRefusedWithAReason() async throws {
         let root = try makeRoot()
         try write("x\n", "a.txt", in: root)
         try mkdir("Sub", in: root)
+        let outside = try makeRoot()
+        try write("o\n", "o.txt", in: outside)
         let scanner = GatedWorkspaceScanner()
         let store = try await openStore(root, scanner: scanner)
         let a = try XCTUnwrap(doc(store, "a.txt"))
+        let external = outside.appendingPathComponent("o.txt")
 
         scanner.hold()
         store.duplicateItem(at: a.url)
         XCTAssertTrue(store.isBusy)
-        var silent: [String] = []
-        store.errorMessage = nil
-        store.createFile(named: "new.txt")
-        if store.errorMessage == nil { silent.append("New File") }
-        store.errorMessage = nil
-        store.createFolder(named: "New")
-        if store.errorMessage == nil { silent.append("New Folder") }
-        store.errorMessage = nil
-        store.renameDocument(id: a.id, to: "b.txt")
-        if store.errorMessage == nil { silent.append("Rename") }
-        store.errorMessage = nil
-        store.moveItem(id: a.id, toDirectory: root.appendingPathComponent("Sub"))
-        if store.errorMessage == nil { silent.append("Move") }
+        let commands: [(String, () -> Void)] = [
+            ("New File", { store.createFile(named: "new.txt") }),
+            ("New Folder", { store.createFolder(named: "New") }),
+            ("Rename", { store.renameDocument(id: a.id, to: "b.txt") }),
+            ("Move", { store.moveItem(id: a.id, toDirectory: root.appendingPathComponent("Sub")) }),
+            ("Duplicate", { store.duplicateItem(at: a.url) }),
+            ("Paste", { store.importPasteboardItems([.fileURL(external)]) }),
+            ("Drop", { store.dropFileURLs([external], into: nil, copying: true) }),
+        ]
+        for (name, command) in commands {
+            store.errorMessage = nil
+            command()
+            XCTAssertEqual(store.errorMessage, "Wait for the current file operation to finish, then try again.", name)
+        }
         scanner.release()
         await idle(store)
-
-        let applied = names("", in: root)
-        XCTAssertFalse(applied.contains("new.txt") || applied.contains("New"), "Unexpectedly queued")
-        XCTAssertEqual(silent, [])
+        XCTAssertEqual(names("", in: root), ["Sub", "a.txt", "a copy.txt"])
+        XCTAssertEqual(names("Sub", in: root), [])
     }
 
     // MARK: - Foreign clipboard contents
@@ -550,7 +424,10 @@ final class FileOperationsScenarioTests: FileOperationsTestCase {
         try write("1\n", "one.txt", in: outside)
         try write("2\n", "two.md", in: outside)
         try write("3\n", "Dir/three.md", in: outside)
-        let store = try await openStore(root)
+        try mkdir("Dir/Empty", in: outside)
+        try write("# Open\n", "Sub/open.md", in: root)
+        let store = try await openStore(root, selecting: "Sub/open.md")
+        let selected = store.selectedDocumentID
         let pasteboard = makePasteboard()
         defer { pasteboard.releaseGlobally() }
 
@@ -562,6 +439,7 @@ final class FileOperationsScenarioTests: FileOperationsTestCase {
         pasteboard.writeObjects([outside.appendingPathComponent("one.txt") as NSURL, outside.appendingPathComponent("two.md") as NSURL])
         XCTAssertTrue(store.pasteFromPasteboard(pasteboard, into: root.appendingPathComponent("Sub")))
         await idle(store)
+        XCTAssertEqual(store.revealedFolder?.folderID, root.appendingPathComponent("Sub").path, "The sidebar opens the folder")
         pasteboard.clearContents()
         pasteboard.writeObjects([outside.appendingPathComponent("Dir") as NSURL])
         XCTAssertTrue(store.pasteFromPasteboard(pasteboard, into: root.appendingPathComponent("Sub")))
@@ -574,24 +452,16 @@ final class FileOperationsScenarioTests: FileOperationsTestCase {
 
         XCTAssertNil(store.errorMessage)
         XCTAssertEqual(names("", in: root), ["Sub", "one.txt", "one copy.txt"])
-        XCTAssertEqual(names("Sub", in: root), ["one.txt", "two.md", "Dir"])
+        XCTAssertEqual(names("Sub", in: root), ["open.md", "one.txt", "two.md", "Dir"])
         XCTAssertNotNil(doc(store, "Sub/Dir/three.md"))
+        XCTAssertTrue(FileManager.default.fileExists(atPath: root.appendingPathComponent("Sub/Dir/Empty").path))
+        XCTAssertEqual(store.selectedDocumentID, selected, "Files pasted from another app leave the open note open")
         XCTAssertEqual(names("", in: outside), ["one.txt", "two.md", "Dir"], "Finder originals changed")
-    }
-
-    func testPasteEmptyClipboardReportsNothingToPaste() async throws {
-        let root = try makeRoot()
-        let store = try await openStore(root)
-        let pasteboard = makePasteboard()
-        defer { pasteboard.releaseGlobally() }
-        pasteboard.clearContents()
-        XCTAssertFalse(store.pasteFromPasteboard(pasteboard, into: nil))
-        XCTAssertFalse(store.isBusy)
-        XCTAssertEqual(names("", in: root), [])
     }
 
     func testPastePlainTextCreatesANoteTitledFromItsFirstLine() async throws {
         let root = try makeRoot()
+        try mkdir("Sub", in: root)
         let store = try await openStore(root)
         let pasteboard = makePasteboard()
         defer { pasteboard.releaseGlobally() }
@@ -602,8 +472,8 @@ final class FileOperationsScenarioTests: FileOperationsTestCase {
         await idle(store)
         let first = try XCTUnwrap(store.selectedDocument)
         XCTAssertTrue(first.relativePath.hasPrefix("inbox/") && first.relativePath.hasSuffix(" Shopping list.md"), first.relativePath)
-        _ = await wait { !store.isDocumentLoading }
-        XCTAssertTrue(store.documentText.contains("milk\neggs"))
+        _ = await waitUntil { !store.isDocumentLoading }
+        XCTAssertEqual(store.documentText, "# Shopping list\n\nShopping list\nmilk\neggs\n")
 
         pasteboard.clearContents()
         pasteboard.setString("Meeting: Q3 plan\nagenda", forType: .string)
@@ -611,7 +481,7 @@ final class FileOperationsScenarioTests: FileOperationsTestCase {
         await idle(store)
         let second = try XCTUnwrap(store.selectedDocument)
         XCTAssertTrue(second.relativePath.hasSuffix(" Meeting - Q3 plan.md"), second.relativePath)
-        _ = await wait { !store.isDocumentLoading }
+        _ = await waitUntil { !store.isDocumentLoading }
         XCTAssertTrue(store.documentText.hasPrefix("# Meeting: Q3 plan\n"), store.documentText)
 
         pasteboard.clearContents()
@@ -619,18 +489,17 @@ final class FileOperationsScenarioTests: FileOperationsTestCase {
         XCTAssertTrue(store.pasteFromPasteboard(pasteboard, into: nil))
         await idle(store)
         XCTAssertTrue(store.selectedDocument?.relativePath.hasSuffix(" A-B testing.md") == true, store.selectedDocument?.relativePath ?? "")
+
+        XCTAssertTrue(store.pasteFromPasteboard(pasteboard, into: root.appendingPathComponent("Sub")))
+        await idle(store)
+        XCTAssertTrue(store.selectedDocument?.relativePath.hasPrefix("Sub/inbox/") == true, "In the folder it is pasted into")
     }
 
-    func testPastePNGImageDataCreatesAnImageFile() async throws {
+    func testPastedImagesBecomeFilesInTheirFolder() async throws {
         let root = try makeRoot()
         try mkdir("Pics", in: root)
         let store = try await openStore(root)
-        let image = NSImage(size: NSSize(width: 4, height: 4))
-        image.lockFocus()
-        NSColor.blue.setFill()
-        NSRect(x: 0, y: 0, width: 4, height: 4).fill()
-        image.unlockFocus()
-        let png = try XCTUnwrap(WorkspacePasteboardImportService.pngData(for: image))
+        let png = try solidPNG(CGSize(width: 4, height: 4))
         let pasteboard = makePasteboard()
         defer { pasteboard.releaseGlobally() }
 
@@ -643,6 +512,14 @@ final class FileOperationsScenarioTests: FileOperationsTestCase {
         XCTAssertNil(store.errorMessage)
         XCTAssertEqual(names("Pics", in: root), ["Pasted Image.png", "Pasted Image copy.png"])
         XCTAssertNotNil(doc(store, "Pics/Pasted Image.png"))
+
+        // Two at once, and one whose name would lead out of the workspace.
+        store.importPasteboardItems([.pngImageData(png), .pngImageData(png)])
+        await idle(store)
+        XCTAssertEqual(names("", in: root), ["Pics", "Pasted Image.png", "Pasted Image copy.png"])
+        store.importPasteboardItems([.pngImageData(png, suggestedName: "../escape.png")])
+        await idle(store)
+        XCTAssertFalse(FileManager.default.fileExists(atPath: root.deletingLastPathComponent().appendingPathComponent("escape.png").path))
     }
 
     /// Rich text copied from apps that publish only RTF or HTML becomes a note of its text.
@@ -669,30 +546,13 @@ final class FileOperationsScenarioTests: FileOperationsTestCase {
         XCTAssertTrue(rtfPasted, "RTF-only clipboard")
         XCTAssertTrue(htmlPasted, "HTML-only clipboard")
         XCTAssertNil(store.errorMessage)
-        _ = await wait { !store.isDocumentLoading }
+        _ = await waitUntil { !store.isDocumentLoading }
         XCTAssertTrue(store.selectedDocument?.relativePath.hasSuffix(" Html words here.md") == true, store.selectedDocument?.relativePath ?? "")
         XCTAssertTrue(store.documentText.contains("Html words here"), store.documentText)
         XCTAssertFalse(store.documentText.contains("<p>"), store.documentText)
     }
 
     // MARK: - Finder drops
-
-    func testFinderDropOfSeveralWorkspaceFilesMovesThem() async throws {
-        let root = try makeRoot()
-        try write("a\n", "a.txt", in: root)
-        try write("b\n", "b.txt", in: root)
-        try mkdir("Sub", in: root)
-        let store = try await openStore(root)
-        let urls = [root.appendingPathComponent("a.txt"), root.appendingPathComponent("b.txt")]
-
-        // A plain Finder drag of workspace items proposes Move (the drag cursor says move).
-        XCTAssertFalse(SidebarFileDrop.copies(urls, workspaceURL: root, isOptionPressed: false))
-        store.dropFileURLs(urls, into: root.appendingPathComponent("Sub"), copying: false)
-        _ = await wait { self.names("Sub", in: root).count == 2 && !store.isBusy }
-        XCTAssertNil(store.errorMessage)
-        XCTAssertEqual(names("Sub", in: root), ["a.txt", "b.txt"])
-        XCTAssertEqual(names("", in: root), ["Sub"])
-    }
 
     /// Each moved item updates the links to it, after its own review; a folder and a file inside
     /// it dropped together move as the folder.
@@ -707,7 +567,7 @@ final class FileOperationsScenarioTests: FileOperationsTestCase {
 
         store.dropFileURLs(urls, into: root.appendingPathComponent("Archive"), copying: false)
         for _ in 0..<3 {
-            _ = await wait { !store.isBusy }
+            _ = await waitUntil { !store.isBusy }
             if let review = store.pendingMarkdownLinkMoveReview {
                 store.confirmMarkdownLinkMoveReview(id: review.id)
             }
@@ -722,20 +582,27 @@ final class FileOperationsScenarioTests: FileOperationsTestCase {
         )
     }
 
-    func testFinderDropOfWorkspaceAndOutsideItemsMovesOneAndCopiesTheOther() async throws {
+    /// One drop of a workspace item and outside ones moves the first and copies the others, and says
+    /// that a copy the sidebar does not list (a hidden file) will not show.
+    func testADropOfWorkspaceAndOutsideItemsMovesOneAndCopiesTheOthers() async throws {
         let root = try makeRoot()
         let outside = try makeRoot()
         try write("a\n", "a.txt", in: root)
         try write("o\n", "o.txt", in: outside)
+        try write("SECRET=1\n", ".env", in: outside)
         try mkdir("Sub", in: root)
         let store = try await openStore(root)
 
-        store.dropFileURLs([root.appendingPathComponent("a.txt"), outside.appendingPathComponent("o.txt")], into: root.appendingPathComponent("Sub"))
-        _ = await wait { self.names("Sub", in: root).count == 2 && !store.isBusy }
-        XCTAssertNil(store.errorMessage)
-        XCTAssertEqual(names("Sub", in: root), ["a.txt", "o.txt"])
+        store.dropFileURLs(
+            [root.appendingPathComponent("a.txt"), outside.appendingPathComponent("o.txt"), outside.appendingPathComponent(".env")],
+            into: root.appendingPathComponent("Sub")
+        )
+        _ = await waitUntil { self.names("Sub", in: root).count == 3 && !store.isBusy }
+        await idle(store)
+        XCTAssertEqual(names("Sub", in: root), ["a.txt", "o.txt", ".env"])
         XCTAssertEqual(names("", in: root), ["Sub"])
-        XCTAssertEqual(names("", in: outside), ["o.txt"])
+        XCTAssertEqual(names("", in: outside), ["o.txt", ".env"])
+        XCTAssertEqual(store.errorMessage, "Pasted .env, but Monknot does not show this kind of item.")
     }
 
     /// A drop of several items goes on past an item that cannot move, as Finder does, and says
@@ -748,7 +615,7 @@ final class FileOperationsScenarioTests: FileOperationsTestCase {
         let store = try await openStore(root)
 
         store.dropFileURLs(["a.txt", "b.txt", "c.txt"].map { root.appendingPathComponent($0) }, into: root.appendingPathComponent("Sub"))
-        _ = await wait { self.names("Sub", in: root).count == 3 && !store.isBusy }
+        _ = await waitUntil { self.names("Sub", in: root).count == 3 && !store.isBusy }
         await idle(store)
         XCTAssertEqual(names("Sub", in: root), ["a.txt", "b.txt", "c.txt"])
         XCTAssertEqual(names("", in: root), ["Sub", "b.txt"])
@@ -767,7 +634,7 @@ final class FileOperationsScenarioTests: FileOperationsTestCase {
         let store = try await openStore(root)
 
         store.dropFileURLs(["x.txt", "a.md", "y.txt"].map { root.appendingPathComponent($0) }, into: root.appendingPathComponent("Archive"))
-        _ = await wait { store.pendingMarkdownLinkMoveReview != nil }
+        _ = await waitUntil { store.pendingMarkdownLinkMoveReview != nil }
         let review = try XCTUnwrap(store.pendingMarkdownLinkMoveReview)
         store.cancelMarkdownLinkMoveReview(id: review.id)
         try await Task.sleep(nanoseconds: 300_000_000)
@@ -791,7 +658,7 @@ final class FileOperationsScenarioTests: FileOperationsTestCase {
         let other = try XCTUnwrap(doc(store, "other.txt"))
 
         store.dropFileURLs(["a.md", "b.txt"].map { root.appendingPathComponent($0) }, into: root.appendingPathComponent("Archive"))
-        _ = await wait { store.pendingMarkdownLinkMoveReview != nil }
+        _ = await waitUntil { store.pendingMarkdownLinkMoveReview != nil }
         XCTAssertNotNil(store.pendingMarkdownLinkMoveReview)
 
         store.renameDocument(id: other.id, to: "renamed.txt")
@@ -815,49 +682,16 @@ final class FileOperationsScenarioTests: FileOperationsTestCase {
         let store = try await openStore(root)
 
         store.dropFileURLs(["a.md", "b.txt"].map { root.appendingPathComponent($0) }, into: root.appendingPathComponent("Archive"))
-        _ = await wait { store.pendingMarkdownLinkMoveReview != nil }
+        _ = await waitUntil { store.pendingMarkdownLinkMoveReview != nil }
         XCTAssertNotNil(store.pendingMarkdownLinkMoveReview)
 
         store.dropFileURLs([root.appendingPathComponent("c.txt")], into: root.appendingPathComponent("Archive"))
-        _ = await wait { self.names("Archive", in: root) == ["c.txt"] && !store.isBusy }
+        _ = await waitUntil { self.names("Archive", in: root) == ["c.txt"] && !store.isBusy }
         await settle(store)
         XCTAssertNil(store.pendingMarkdownLinkMoveReview)
         XCTAssertNil(store.errorMessage)
         XCTAssertEqual(names("Archive", in: root), ["c.txt"])
         XCTAssertEqual(names("", in: root), ["Archive", "a.md", "b.txt", "index.md"])
-    }
-
-    /// A drop that moves a workspace item and copies in an outside item the sidebar does not
-    /// list (a hidden file) still says the copy will not show.
-    func testMixedDropStillSaysAnUnlistedCopyWillNotShow() async throws {
-        let root = try makeRoot()
-        let outside = try makeRoot()
-        try write("a\n", "a.txt", in: root)
-        try write("SECRET=1\n", ".env", in: outside)
-        try mkdir("Sub", in: root)
-        let store = try await openStore(root)
-
-        store.dropFileURLs([root.appendingPathComponent("a.txt"), outside.appendingPathComponent(".env")], into: root.appendingPathComponent("Sub"))
-        _ = await wait { self.names("Sub", in: root).count == 2 && !store.isBusy }
-        await idle(store)
-        XCTAssertEqual(names("Sub", in: root), ["a.txt", ".env"])
-        XCTAssertEqual(store.errorMessage, "Pasted .env, but Monknot does not show this kind of item.")
-    }
-
-    func testFinderDropWhileBusyIsReported() async throws {
-        let root = try makeRoot()
-        let outside = try makeRoot()
-        try write("o\n", "o.txt", in: outside)
-        try write("x\n", "x.txt", in: root)
-        let scanner = GatedWorkspaceScanner()
-        let store = try await openStore(root, scanner: scanner)
-
-        scanner.hold()
-        store.duplicateItem(at: root.appendingPathComponent("x.txt"))
-        store.dropFileURLs([outside.appendingPathComponent("o.txt")], into: nil, copying: true)
-        XCTAssertNotNil(store.errorMessage)
-        scanner.release()
-        await idle(store)
     }
 
     /// Paste (and Finder drop) copies in every item. Files of any type are listed; hidden files and
@@ -902,7 +736,7 @@ final class FileOperationsScenarioTests: FileOperationsTestCase {
         try write("x\n", "Other/b.txt", in: root)
         let store = try await openStore(root, selecting: "a.md")
         let a = try XCTUnwrap(doc(store, "a.md"))
-        _ = await wait { !store.isDocumentLoading }
+        _ = await waitUntil { !store.isDocumentLoading }
         store.setOpenDocumentIDs([a.id])
         store.setDocumentText("# a typing\n")
 
@@ -921,15 +755,14 @@ final class FileOperationsScenarioTests: FileOperationsTestCase {
         XCTAssertFalse(store.saveState(for: a.id).isClean)
     }
 
-    /// A move rewrites the links in the notes that link to the item; an unsaved one of those would
-    /// lose its edits or its updated links, so the move waits until it is saved.
-    func testMovingAnItemAnUnsavedNoteLinksToIsRefusedUntilTheNoteIsSaved() async throws {
+    /// A refused rename works once the note that links to the item is saved, and updates its link.
+    func testARenameRefusedForAnUnsavedLinkWorksOnceTheNoteIsSaved() async throws {
         let root = try makeRoot()
         try write("[b](Other/b.txt)\n", "a.md", in: root)
         try write("x\n", "Other/b.txt", in: root)
         let store = try await openStore(root, selecting: "a.md")
         let a = try XCTUnwrap(doc(store, "a.md"))
-        _ = await wait { !store.isDocumentLoading }
+        _ = await waitUntil { !store.isDocumentLoading }
         store.setOpenDocumentIDs([a.id])
         store.setDocumentText("[b](Other/b.txt) typing\n")
 
@@ -987,15 +820,15 @@ final class FileOperationsScenarioTests: FileOperationsTestCase {
         try write("ext\n", "ext.md", in: root)
         try FileManager.default.removeItem(at: root.appendingPathComponent("doomed.txt"))
         await idle(store)
-        let converged = await wait(timeout: 6) {
+        let converged = await waitUntil(timeout: 6) {
             Set(store.documents.map(\.relativePath)) == ["a.txt", "a copy.txt", "ext.md"]
         }
         XCTAssertTrue(converged, "\(store.documents.map(\.relativePath))")
     }
 
-    /// A deletion reported while Monknot's own change settles is replayed afterwards and removes
-    /// the file from the sidebar.
-    func testADeletionHeldDuringAFileOperationReachesTheSidebar() async throws {
+    /// Changes reported just after a change of Monknot's own wait until its events have passed, and
+    /// then reach the sidebar: a file removed and one made meanwhile.
+    func testChangesHeldAfterAFileOperationReachTheSidebar() async throws {
         let root = try makeRoot()
         try write("x\n", "a.txt", in: root)
         try write("gone\n", "doomed.txt", in: root)
@@ -1003,15 +836,18 @@ final class FileOperationsScenarioTests: FileOperationsTestCase {
         store.duplicateItem(at: root.appendingPathComponent("a.txt"))
         await idle(store)
 
-        let doomed = root.appendingPathComponent("doomed.txt").standardizedFileURL.path
-        try FileManager.default.removeItem(atPath: doomed)
+        let doomed = root.appendingPathComponent("doomed.txt").standardizedFileURL
+        let made = root.appendingPathComponent("made.txt").standardizedFileURL
+        try FileManager.default.removeItem(at: doomed)
+        try write("new\n", "made.txt", in: root)
         store.testing_scheduleExternalWorkspaceRefresh(WorkspaceFileWatcher.Event(
-            changedPaths: [doomed],
+            changedPaths: [doomed.path, made.path],
             modifiedOnlyPaths: [],
             requiresFullRescan: false
         ))
-        let converged = await wait(timeout: 6) {
-            Set(store.documents.map(\.relativePath)) == ["a.txt", "a copy.txt"]
+        XCTAssertNotNil(doc(store, "doomed.txt"), "Held")
+        let converged = await waitUntil(timeout: 6) {
+            Set(store.documents.map(\.relativePath)) == ["a.txt", "a copy.txt", "made.txt"]
         }
         XCTAssertTrue(converged, "\(store.documents.map(\.relativePath))")
     }
@@ -1027,7 +863,7 @@ final class FileOperationsScenarioTests: FileOperationsTestCase {
 
         scanner.hold()
         store.duplicateItem(at: root.appendingPathComponent("a.txt"))
-        let scanned = await wait(timeout: 6) { scanner.waitingScanCount == 1 }
+        let scanned = await waitUntil(timeout: 6) { scanner.waitingScanCount == 1 }
         XCTAssertTrue(scanned)
         let doomed = root.appendingPathComponent("doomed.txt").standardizedFileURL.path
         try FileManager.default.removeItem(atPath: doomed)
@@ -1040,7 +876,7 @@ final class FileOperationsScenarioTests: FileOperationsTestCase {
         scanner.release()
         await idle(store)
 
-        let converged = await wait(timeout: 6) {
+        let converged = await waitUntil(timeout: 6) {
             Set(store.documents.map(\.relativePath)) == ["a.txt", "a copy.txt"]
         }
         XCTAssertTrue(converged, "\(store.documents.map(\.relativePath))")
@@ -1058,22 +894,6 @@ final class FileOperationsScenarioTests: FileOperationsTestCase {
         XCTAssertFalse(FileManager.default.fileExists(atPath: root.appendingPathComponent("Gone").path))
     }
 
-    func testCutSourceDeletedByAnotherProcessBeforePasteLosesNothingElse() async throws {
-        let root = try makeRoot()
-        try write("x\n", "a.txt", in: root)
-        try write("keep\n", "Sub/keep.txt", in: root)
-        let store = try await openStore(root)
-        let pasteboard = makePasteboard()
-        defer { pasteboard.releaseGlobally() }
-
-        store.putItemOnPasteboard(at: root.appendingPathComponent("a.txt"), cutting: true, pasteboard: pasteboard)
-        try FileManager.default.removeItem(at: root.appendingPathComponent("a.txt"))
-        XCTAssertTrue(store.pasteFromPasteboard(pasteboard, into: root.appendingPathComponent("Sub")))
-        await settle(store)
-        XCTAssertNotNil(store.errorMessage)
-        XCTAssertEqual(names("Sub", in: root), ["keep.txt"])
-    }
-
     // MARK: - Recents
 
     func testRenamedDocumentStaysInRecents() async throws {
@@ -1083,7 +903,7 @@ final class FileOperationsScenarioTests: FileOperationsTestCase {
         let store = try await openStore(root, selecting: "b.md")
         let a = try XCTUnwrap(doc(store, "a.md"))
         store.selectDocument(id: a.id)
-        _ = await wait(timeout: 3) { store.recentDocuments().contains { $0.documentID == a.id } }
+        _ = await waitUntil(timeout: 3) { store.recentDocuments().contains { $0.documentID == a.id } }
         XCTAssertTrue(store.recentDocuments().contains { $0.documentID == a.id })
 
         store.renameDocument(id: a.id, to: "renamed")

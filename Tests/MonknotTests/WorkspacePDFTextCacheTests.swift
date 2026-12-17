@@ -7,7 +7,6 @@ import XCTest
 final class WorkspacePDFTextCacheTests: WorkspaceSearchServiceTestCase {
     func testPDFSearchCacheEvictsLeastRecentlyUsedEntryWhenBounded() throws {
         let root = try makeTemporaryDirectory()
-        defer { try? FileManager.default.removeItem(at: root) }
         let firstPDF = root.appendingPathComponent("first.pdf")
         let secondPDF = root.appendingPathComponent("second.pdf")
         try writeSearchablePDF("First needle", to: firstPDF)

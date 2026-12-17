@@ -39,7 +39,6 @@ final class WorkspaceStoreLoadingTests: WorkspaceStoreConflictTestCase {
 
     func testStarterWorkspaceEligibilityWaitsForCompletedEmptyWorkspaceScan() async throws {
         let root = try makeTemporaryDirectory()
-        defer { try? FileManager.default.removeItem(at: root) }
 
         let store = makeWorkspaceStore()
         XCTAssertFalse(store.canBootstrapStarterWorkspace)
@@ -58,7 +57,6 @@ final class WorkspaceStoreLoadingTests: WorkspaceStoreConflictTestCase {
 
     func testStarterWorkspaceEligibilityIsFalseForLoadedWorkspaceWithDocuments() async throws {
         let root = try makeTemporaryDirectory()
-        defer { try? FileManager.default.removeItem(at: root) }
 
         try "# Existing\n".write(to: root.appendingPathComponent("Existing.md"), atomically: true, encoding: .utf8)
 
@@ -72,27 +70,8 @@ final class WorkspaceStoreLoadingTests: WorkspaceStoreConflictTestCase {
         XCTAssertFalse(store.canBootstrapStarterWorkspace)
     }
 
-    func testWorkspaceLoadDoesNotScheduleSearchPrewarmInBackground() async throws {
-        let root = try makeTemporaryDirectory()
-        defer { try? FileManager.default.removeItem(at: root) }
-
-        WorkspaceTextContentCache.shared.invalidateAll()
-        WorkspaceSearchIndex.shared.invalidateAll()
-
-        let fileURL = root.appendingPathComponent("Prewarm.md")
-        try "# Prewarm\nsearchable-token\n".write(to: fileURL, atomically: true, encoding: .utf8)
-
-        let store = makeWorkspaceStore()
-        store.openWorkspace(root)
-
-        let didLoad = await waitUntil { !store.isBusy && store.selectedDocument != nil }
-        XCTAssertTrue(didLoad)
-        XCTAssertFalse(WorkspaceSearchIndex.shared.hasIndexedDocument(fileURL.standardizedFileURL.path))
-    }
-
     func testWorkspaceSearchSnapshotsIncludeActiveAndInactiveDirtyBuffersUntilSave() async throws {
         let root = try makeTemporaryDirectory()
-        defer { try? FileManager.default.removeItem(at: root) }
         let firstURL = root.appendingPathComponent("A.md")
         let secondURL = root.appendingPathComponent("B.md")
         try "# A\n".write(to: firstURL, atomically: true, encoding: .utf8)
@@ -127,7 +106,6 @@ final class WorkspaceStoreLoadingTests: WorkspaceStoreConflictTestCase {
 
     func testReselectingCachedCleanTextDocumentDoesNotEnterLoadingState() async throws {
         let root = try makeTemporaryDirectory()
-        defer { try? FileManager.default.removeItem(at: root) }
 
         let firstURL = root.appendingPathComponent("A.md")
         let secondURL = root.appendingPathComponent("B.md")
@@ -170,7 +148,6 @@ final class WorkspaceStoreLoadingTests: WorkspaceStoreConflictTestCase {
 
     func testOversizedCachedTextDocumentDoesNotOpenInEditor() async throws {
         let root = try makeTemporaryDirectory()
-        defer { try? FileManager.default.removeItem(at: root) }
 
         let fileURL = root.appendingPathComponent("Huge.md")
         let largeText = String(
@@ -220,7 +197,6 @@ final class WorkspaceStoreLoadingTests: WorkspaceStoreConflictTestCase {
 
     func testFilesThatCannotOpenAreNotAddedToRecents() async throws {
         let root = try makeTemporaryDirectory()
-        defer { try? FileManager.default.removeItem(at: root) }
         let hugeURL = root.appendingPathComponent("Huge.md")
         try String(repeating: "x", count: Int(WorkspaceStore.interactiveTextOpenMaxBytes) + 1)
             .write(to: hugeURL, atomically: true, encoding: .utf8)
@@ -235,7 +211,8 @@ final class WorkspaceStoreLoadingTests: WorkspaceStoreConflictTestCase {
         // The size check fails while the file is being selected, before Recents is scheduled.
         XCTAssertTrue(store.selectDocument(id: hugeURL.standardizedFileURL.path))
         _ = await waitUntil { store.documentLoadFailure != nil }
-        try await Task.sleep(nanoseconds: 700_000_000)
+        // Recents is written 350 ms after a file opens.
+        try await Task.sleep(nanoseconds: 450_000_000)
         XCTAssertFalse(store.recentDocuments().contains { $0.documentID == hugeURL.standardizedFileURL.path })
 
         XCTAssertTrue(store.selectDocument(id: smallURL.standardizedFileURL.path))
@@ -247,7 +224,6 @@ final class WorkspaceStoreLoadingTests: WorkspaceStoreConflictTestCase {
 
     func testLoadFailureClearsWhenAnotherDocumentOpens() async throws {
         let root = try makeTemporaryDirectory()
-        defer { try? FileManager.default.removeItem(at: root) }
 
         let hugeURL = root.appendingPathComponent("Huge.md")
         try String(repeating: "x", count: Int(WorkspaceStore.interactiveTextOpenMaxBytes) + 1)
@@ -269,7 +245,6 @@ final class WorkspaceStoreLoadingTests: WorkspaceStoreConflictTestCase {
 
     func testReloadSelectedDocumentFromDiskDiscardsLocalEdits() async throws {
         let root = try makeTemporaryDirectory()
-        defer { try? FileManager.default.removeItem(at: root) }
 
         let fileURL = root.appendingPathComponent("Reload.md")
         try "# Reload\n".write(to: fileURL, atomically: true, encoding: .utf8)

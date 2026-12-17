@@ -46,13 +46,13 @@ struct GeneralSettingsView: View {
     let uiTheme: AppTheme
     let zoomScale: Double
     @StateObject private var updateSettings: SparkleUpdateSettings
-    @AppStorage("Monknot.usePointerCursors") private var usePointerCursors = false
-    @AppStorage("Monknot.reopenLastWorkspace") private var reopenLastWorkspace = true
-    @AppStorage(VisualExternalChangeReviewPreference.key)
+    @StoredPreference("Monknot.usePointerCursors") private var usePointerCursors = false
+    @StoredPreference("Monknot.reopenLastWorkspace") private var reopenLastWorkspace = true
+    @StoredPreference(VisualExternalChangeReviewPreference.key)
     private var visualExternalChangeReviewEnabled = VisualExternalChangeReviewPreference.defaultValue
-    @AppStorage("Monknot.fontSmoothing") private var fontSmoothing = true
-    @AppStorage(ContentWidthPreference.key) private var contentWidthPercent = ContentWidthPreference.initialValue()
-    @AppStorage(TerminalWorkingDirectoryPreference.key)
+    @StoredPreference("Monknot.fontSmoothing") private var fontSmoothing = true
+    @StoredPreference(ContentWidthPreference.key) private var contentWidthPercent = ContentWidthPreference.initialValue()
+    @StoredPreference(TerminalWorkingDirectoryPreference.key)
     private var terminalWorkingDirectory = TerminalWorkingDirectoryPreference.defaultValue.rawValue
 
     @MainActor
@@ -66,28 +66,26 @@ struct GeneralSettingsView: View {
 
     var body: some View {
         SettingsPage(theme: uiTheme, zoomScale: zoomScale) {
-            SettingsSectionHeader(theme: uiTheme, zoomScale: zoomScale, title: "Behavior", isFirst: true)
             SettingsGroupCard(theme: uiTheme, zoomScale: zoomScale) {
                 SettingsToggleRow(
                     theme: uiTheme,
                     zoomScale: zoomScale,
-                    title: "Pointer cursor on controls",
-                    detail: "Non-standard on macOS; off by default",
+                    title: "Pointing hand over buttons",
                     isOn: $usePointerCursors
                 )
 
                 SettingsToggleRow(
                     theme: uiTheme,
                     zoomScale: zoomScale,
-                    title: "Reopen last workspace on launch",
+                    title: "Reopen last workspace",
                     isOn: $reopenLastWorkspace
                 )
 
                 SettingsToggleRow(
                     theme: uiTheme,
                     zoomScale: zoomScale,
-                    title: "Visual external change review",
-                    detail: "Show a readable diff before reconciling text changed on disk",
+                    title: "Review changes made outside Monknot",
+                    detail: "Compare both versions before you keep one",
                     isOn: $visualExternalChangeReviewEnabled
                 )
 
@@ -95,13 +93,12 @@ struct GeneralSettingsView: View {
                     theme: uiTheme,
                     zoomScale: zoomScale,
                     title: "Font smoothing",
-                    detail: "Use native macOS anti-aliasing",
                     showsDivider: false,
                     isOn: $fontSmoothing
                 )
             }
 
-            SettingsSectionHeader(theme: uiTheme, zoomScale: zoomScale, title: "Updates")
+            SettingsGroupGap(theme: uiTheme, zoomScale: zoomScale)
             SettingsGroupCard(theme: uiTheme, zoomScale: zoomScale) {
                 SettingsToggleRow(
                     theme: uiTheme,
@@ -126,13 +123,12 @@ struct GeneralSettingsView: View {
                 )
             }
 
-            SettingsSectionHeader(theme: uiTheme, zoomScale: zoomScale, title: "Reading")
+            SettingsGroupGap(theme: uiTheme, zoomScale: zoomScale)
             SettingsGroupCard(theme: uiTheme, zoomScale: zoomScale) {
                 SettingsSliderRow(
                     theme: uiTheme,
                     zoomScale: zoomScale,
                     title: "Content width",
-                    detail: "Share of the pane, up to a comfortable line length; 100% fills it",
                     value: $contentWidthPercent,
                     range: ContentWidthPreference.allowedRange,
                     suffix: "%"
@@ -141,12 +137,11 @@ struct GeneralSettingsView: View {
                 SettingsRow(
                     theme: uiTheme,
                     zoomScale: zoomScale,
-                    title: "Terminal working directory",
-                    detail: "Used when a new terminal is created",
+                    title: "New terminals start in",
                     showsDivider: false
                 ) {
                     MonknotPopUpButton(
-                        label: "Terminal working directory",
+                        label: "New terminals start in",
                         selection: $terminalWorkingDirectory,
                         items: TerminalWorkingDirectoryPreference.allCases.map {
                             MonknotPopUpItem(id: $0.rawValue, title: $0.title)

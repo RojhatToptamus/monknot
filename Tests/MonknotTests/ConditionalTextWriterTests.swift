@@ -2,12 +2,9 @@ import Foundation
 import XCTest
 @testable import MonknotCore
 
-final class ConditionalTextWriterTests: ExternalDocumentReconciliationTestCase {
+final class ConditionalTextWriterTests: XCTestCase {
     func testConditionalWriterRejectsStaleDiskAndPreservesIt() throws {
-        let directory = FileManager.default.temporaryDirectory
-            .appendingPathComponent(UUID().uuidString, isDirectory: true)
-        try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
-        defer { try? FileManager.default.removeItem(at: directory) }
+        let directory = try makeTemporaryDirectory()
 
         let url = directory.appendingPathComponent("note.md")
         try Data("baseline".utf8).write(to: url)
@@ -28,7 +25,6 @@ final class ConditionalTextWriterTests: ExternalDocumentReconciliationTestCase {
 
     func testConditionalWriterReadRefreshesSignatureAfterAtomicReplacement() throws {
         let directory = try makeTemporaryDirectory()
-        defer { try? FileManager.default.removeItem(at: directory) }
 
         let url = directory.appendingPathComponent("note.md")
         try Data("disk\n".utf8).write(to: url)
@@ -45,7 +41,6 @@ final class ConditionalTextWriterTests: ExternalDocumentReconciliationTestCase {
 
     func testConditionalWriterAcceptsAFileWhoseTextIsUnchanged() throws {
         let directory = try makeTemporaryDirectory()
-        defer { try? FileManager.default.removeItem(at: directory) }
 
         let url = directory.appendingPathComponent("note.md")
         try Data("baseline\n".utf8).write(to: url)
@@ -63,10 +58,7 @@ final class ConditionalTextWriterTests: ExternalDocumentReconciliationTestCase {
     }
 
     func testConditionalWriterCreatesOnlyWhenStillAbsent() throws {
-        let directory = FileManager.default.temporaryDirectory
-            .appendingPathComponent(UUID().uuidString, isDirectory: true)
-        try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
-        defer { try? FileManager.default.removeItem(at: directory) }
+        let directory = try makeTemporaryDirectory()
 
         let url = directory.appendingPathComponent("note.md")
         _ = try WorkspaceConditionalTextWriter.write("created", to: url, expecting: .absent)

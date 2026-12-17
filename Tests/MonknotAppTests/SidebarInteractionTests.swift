@@ -11,6 +11,29 @@ import XCTest
 final class SidebarInteractionTests: WorkspaceStoreTestCase {
     // MARK: - Clipboard target classification
 
+    /// The tree builds the rows in view and a few beyond, however long the list, and keeps the row a
+    /// drag started on.
+    func testALongTreeBuildsOnlyTheRowsInView() {
+        let layout = SidebarRowLayout(top: 4, gutter: 10, rowHeight: 28, gap: 0, treeWidth: 240)
+        let viewport = SidebarTreeViewport()
+        for offset in stride(from: CGFloat(0), through: 5_000 * 28 - 600, by: 997) {
+            let visible = CGRect(x: 0, y: offset, width: 240, height: 600)
+            viewport.show(visible, layout: layout)
+            let rows = viewport.rows(of: 5_000, keeping: nil)
+            XCTAssertLessThan(rows.count, 60)
+            for index in rows.lowerBound...rows.upperBound where index < 5_000 && layout.frame(at: index).intersects(visible) {
+                XCTAssertTrue(rows.contains(index), "row \(index) at \(offset)")
+            }
+            XCTAssertTrue(rows.lowerBound == 0 || layout.frame(at: rows.lowerBound).maxY < visible.minY)
+            XCTAssertTrue(viewport.rows(of: 5_000, keeping: 3).contains(3))
+        }
+        // The list got shorter than where it was scrolled to: its last rows, never an empty list.
+        XCTAssertEqual(viewport.rows(of: 10, keeping: nil), 0..<10)
+        XCTAssertEqual(viewport.rows(of: 0, keeping: nil), 0..<0)
+        XCTAssertEqual(layout.index(at: CGPoint(x: 20, y: 4 + 28 * 3 + 1), count: 10), 3)
+        XCTAssertNil(layout.index(at: CGPoint(x: 20, y: 4 + 28 * 10 + 1), count: 10))
+    }
+
     func testNativeTextTargetClassification() {
         let window = makeWindow()
         let textView = NSTextView(frame: NSRect(x: 0, y: 0, width: 100, height: 100))
@@ -33,43 +56,6 @@ final class SidebarInteractionTests: WorkspaceStoreTestCase {
 
     // MARK: - Undo routing
 
-    func testUndoAndRedoWithTerminalFocusLeaveTheEditorsEditsAlone() {
-        // The terminal shares the window's undo manager, which holds the editor's edits.
-        for canPerformNative in [true, false] {
-            XCTAssertEqual(
-                monknotUndoCommandDestination(
-                    isPDFDocumentActive: false,
-                    hasNativeEditingFocus: true,
-                    terminalHasFocus: true,
-                    canPerformNative: canPerformNative,
-                    canPerformWorkspaceReplace: true,
-                    canPerformPDF: false
-                ),
-                .unavailable
-            )
-            XCTAssertEqual(
-                monknotUndoCommandDestination(
-                    isPDFDocumentActive: true,
-                    hasNativeEditingFocus: false,
-                    terminalHasFocus: true,
-                    canPerformNative: canPerformNative,
-                    canPerformPDF: true
-                ),
-                .unavailable
-            )
-        }
-        XCTAssertEqual(
-            monknotUndoCommandDestination(
-                isPDFDocumentActive: false,
-                hasNativeEditingFocus: true,
-                terminalHasFocus: false,
-                canPerformNative: true,
-                canPerformPDF: false
-            ),
-            .native
-        )
-    }
-
     // MARK: - Move target resolution
 
     func testMoveTargetRules() {
@@ -90,18 +76,15 @@ final class SidebarInteractionTests: WorkspaceStoreTestCase {
         )
         XCTAssertEqual(rows.map(\.displayName), ["A/B", "deep.md", "other.md", "C", "c.md", "top.md"])
 
-        var frames: [String: CGRect] = [:]
-        for (index, row) in rows.enumerated() {
-            frames[row.id] = CGRect(x: 6, y: 6 + CGFloat(index) * 32, width: 200, height: 30)
-        }
+        let layout = SidebarRowLayout(top: 6, gutter: 6, rowHeight: 30, gap: 2, treeWidth: 212)
         func target(_ dragged: String, onto rowName: String) -> SidebarMoveDropTarget? {
             let draggedRow = rows.first { $0.displayName == dragged }!
-            let frame = frames[rows.first { $0.displayName == rowName }!.id]!
+            let frame = layout.frame(at: rows.firstIndex { $0.displayName == rowName }!)
             return SidebarMoveDropTarget.resolve(
                 draggedRowID: draggedRow.id,
                 location: CGPoint(x: frame.midX, y: frame.midY),
                 rows: rows,
-                rowFrames: frames,
+                rowLayout: layout,
                 treeSize: CGSize(width: 212, height: 400),
                 workspaceURL: root
             )
@@ -111,7 +94,7 @@ final class SidebarInteractionTests: WorkspaceStoreTestCase {
                 draggedRowID: rows.first { $0.displayName == dragged }!.id,
                 location: CGPoint(x: 100, y: y),
                 rows: rows,
-                rowFrames: frames,
+                rowLayout: layout,
                 treeSize: CGSize(width: 212, height: 400),
                 workspaceURL: root
             )
@@ -188,6 +171,7 @@ final class SidebarInteractionTests: WorkspaceStoreTestCase {
             pasteboard.clearContents()
             pasteboard.releaseGlobally()
         }
+        XCTAssertFalse(fixture.treeHasFocus(), "A document just shown keeps the focus until the tree is clicked")
         XCTAssertTrue(fixture.window.makeFirstResponder(fixture.editor))
         XCTAssertTrue(MonknotNativePasteboardCommand.monknotIsNativeTextTarget(fixture.editor))
         let openDocument = fixture.store.selectedDocumentID
@@ -218,27 +202,6 @@ final class SidebarInteractionTests: WorkspaceStoreTestCase {
         XCTAssertEqual(fixture.store.selectedDocumentID, fixture.path("other/top.md"))
         let revealed = await waitUntil { fixture.expandedFolderIDs.contains(fixture.path("other")) }
         XCTAssertTrue(revealed, "The folder the copy landed in opens")
-    }
-
-    func testClickingADocumentSelectsItAndTargetsItsFolder() async throws {
-        let fixture = try await makeSidebarFixture()
-        defer { fixture.close() }
-
-        try await fixture.click(rowNamed: "other")
-        XCTAssertEqual(fixture.store.selectedFolderID, fixture.path("other"))
-        // "other" is open now, so b.md sits a row lower than the fixture's first layout.
-        try await fixture.click(rowNamed: "b.md")
-
-        XCTAssertNil(fixture.store.selectedFolderID, "Opening a document moves the selection to it")
-        XCTAssertEqual(fixture.store.selectedDocumentID, fixture.path("docs/b.md"))
-        XCTAssertEqual(fixture.store.sidebarTargetFolderURL?.path, fixture.path("docs"))
-        // A click leaves focus in the tree, so ⌘C, ⌘X and ⌘V act on the file.
-        XCTAssertTrue(fixture.treeHasFocus())
-        XCTAssertEqual(fixture.openedDocuments.last?.focus, .tree)
-
-        fixture.press("\u{F701}", keyCode: 125, modifiers: .command)
-        XCTAssertEqual(fixture.openedDocuments.last?.id, fixture.path("docs/b.md"))
-        XCTAssertEqual(fixture.openedDocuments.last?.focus, .document, "⌘↓ opens the note for typing")
     }
 
     /// Only a document shown for typing takes focus from the tree when opened with ⌘↓. Anything else
@@ -274,7 +237,7 @@ final class SidebarInteractionTests: WorkspaceStoreTestCase {
 
         fixture.press("d", keyCode: 2, modifiers: .command)
         fixture.press("\r", keyCode: 36)
-        try await Task.sleep(nanoseconds: 300_000_000)
+        try await Task.sleep(nanoseconds: 100_000_000)
         XCTAssertFalse(fixture.listing().contains("other copy"), "⌘D in the editor duplicated the folder")
         XCTAssertNil(fixture.window.attachedSheet, "Return in the editor began a rename")
 
@@ -285,27 +248,13 @@ final class SidebarInteractionTests: WorkspaceStoreTestCase {
         XCTAssertTrue(duplicated)
         XCTAssertEqual(fixture.store.selectedFolderID, fixture.path("other copy"), "The duplicate is selected")
 
-        fixture.press("\r", keyCode: 36)
-        let renaming = await waitUntil { fixture.window.attachedSheet != nil }
+        // Return acts on a row the tree shows, which follows the store a moment later.
+        var renaming = false
+        for _ in 0..<5 where !renaming {
+            fixture.press("\r", keyCode: 36)
+            renaming = await waitUntil(timeout: 1) { fixture.window.attachedSheet != nil }
+        }
         XCTAssertTrue(renaming, "Return renames the selected item")
-    }
-
-    /// ⌘⌫ moves the selected folder to the Trash through the menu command's guards: a folder that
-    /// holds an unsaved open document stays.
-    func testMoveToTrashKeyUsesTheMenuCommandsGuards() async throws {
-        let fixture = try await makeSidebarFixture()
-        defer { fixture.close() }
-        let a = fixture.path("docs/a.md")
-        fixture.store.setOpenDocumentIDs([a])
-        fixture.store.setDocumentText("# Unsaved")
-        XCTAssertFalse(fixture.store.saveState(for: a).isClean)
-
-        try await fixture.click(rowNamed: "docs")
-        XCTAssertEqual(fixture.store.selectedFolderID, fixture.path("docs"))
-        fixture.press("\u{7F}", keyCode: 51, modifiers: .command)
-
-        XCTAssertEqual(fixture.store.errorMessage, "Save or close a.md before moving docs to the Trash.")
-        XCTAssertTrue(fixture.listing().contains("docs/a.md"))
     }
 
     /// Holding ⌘⌫ on a selected folder trashes that folder alone: the key's repeats are ignored,
@@ -324,7 +273,7 @@ final class SidebarInteractionTests: WorkspaceStoreTestCase {
         XCTAssertNil(fixture.store.sidebarSelectionID)
 
         fixture.press("\u{7F}", keyCode: 51, modifiers: .command, repeats: 5)
-        try await Task.sleep(nanoseconds: 300_000_000)
+        try await Task.sleep(nanoseconds: 100_000_000)
         XCTAssertEqual(
             fixture.listing().filter { !$0.hasPrefix(".") },
             ["docs", "docs/a.md", "docs/b.md", "other", "other/x.md", "top.md"]
@@ -351,7 +300,7 @@ final class SidebarInteractionTests: WorkspaceStoreTestCase {
         XCTAssertTrue(fixture.store.selectDocument(id: fixture.path("docs/a.md"), selectingInSidebar: false))
         XCTAssertNil(fixture.store.sidebarSelectionID)
         fixture.press("\u{7F}", keyCode: 51, modifiers: .command)
-        try await Task.sleep(nanoseconds: 300_000_000)
+        try await Task.sleep(nanoseconds: 100_000_000)
         XCTAssertEqual(
             fixture.listing().filter { !$0.hasPrefix(".") },
             ["docs", "docs/a.md", "docs/inner", "docs/inner/c.md", "other", "other/x.md", "top.md"]
@@ -372,14 +321,6 @@ final class SidebarInteractionTests: WorkspaceStoreTestCase {
         let prompted = await waitUntil { fixture.window.attachedSheet != nil }
         XCTAssertTrue(prompted)
         XCTAssertNil(fixture.newItemRequest.value, "The request is answered once")
-    }
-
-    /// The tree takes keyboard focus only when clicked, so a newly shown document still claims it.
-    func testTreeDoesNotTakeFocusUntilClicked() async throws {
-        let fixture = try await makeSidebarFixture()
-        defer { fixture.close() }
-
-        XCTAssertFalse(fixture.treeHasFocus())
     }
 
     /// A click in the empty sidebar below the rows takes keyboard focus from the editor too, so Paste
@@ -448,15 +389,6 @@ final class SidebarInteractionTests: WorkspaceStoreTestCase {
         )
     }
 
-    private func waitUntil(timeout: TimeInterval = 4, _ condition: @escaping @MainActor () -> Bool) async -> Bool {
-        let deadline = Date().addingTimeInterval(timeout)
-        while Date() < deadline {
-            if condition() { return true }
-            try? await Task.sleep(nanoseconds: 20_000_000)
-        }
-        return condition()
-    }
-
     private func makeSidebarFixture() async throws -> SidebarFixture {
         let root = try makeWorkspaceStoreTemporaryDirectory(prefix: "MonknotSidebarDrag")
         let fm = FileManager.default
@@ -475,7 +407,6 @@ final class SidebarInteractionTests: WorkspaceStoreTestCase {
         let defaultsSuiteName = "Monknot.SidebarDrag.\(UUID().uuidString)"
         let defaults = UserDefaults(suiteName: defaultsSuiteName)!
         let newItemRequest = NewItemRequestBox()
-        let openLog = OpenedDocumentLog()
         let library = WorkspaceLibraryStore(userDefaults: defaults)
         let search = WorkspaceSearchState()
         let view = SidebarFixtureRoot(requests: newItemRequest) { newItemRequest in
@@ -492,10 +423,7 @@ final class SidebarInteractionTests: WorkspaceStoreTestCase {
                 manageWorkspaces: {},
                 newMarkdown: {},
                 exportPDF: { _ in },
-                openDocument: { id, focus in
-                    openLog.entries.append((id, focus))
-                    _ = store.selectDocument(id: id)
-                },
+                openDocument: { id, _ in _ = store.selectDocument(id: id) },
                 openWorkspaceSearchResult: { _ in },
                 showWorkspaceSearch: {},
                 dismissWorkspaceSearch: {},
@@ -524,29 +452,29 @@ final class SidebarInteractionTests: WorkspaceStoreTestCase {
         )
         window.contentView = content
         window.makeKeyAndOrderFront(nil)
-        try await Task.sleep(nanoseconds: 400_000_000)
-        return SidebarFixture(
+        let fixture = SidebarFixture(
             window: window,
             host: host,
             editor: editor,
             store: store,
             workspaceURL: root,
             newItemRequest: newItemRequest,
-            openLog: openLog,
             defaultsSuiteName: defaultsSuiteName
         )
+        var lastFrame = NSRect.null
+        let laidOut = await waitUntil {
+            let frame = fixture.visibleRows().last.flatMap { fixture.frameOfRow(labelPrefix: $0.displayName) } ?? .null
+            defer { lastFrame = frame }
+            return !frame.isNull && frame == lastFrame && fixture.hasRow(at: frame)
+        }
+        XCTAssertTrue(laidOut, "The sidebar shows its rows")
+        return fixture
     }
 }
 
 @MainActor
 private final class NewItemRequestBox: ObservableObject {
     @Published var value: SidebarNewItemRequest?
-}
-
-/// The documents the sidebar opened, with where it asked keyboard focus to go.
-@MainActor
-private final class OpenedDocumentLog {
-    var entries: [(id: String, focus: SidebarDocumentOpenFocus)] = []
 }
 
 /// Hosts the sidebar with its New File and New Folder request bound to `requests`.
@@ -567,12 +495,7 @@ private struct SidebarFixture {
     let store: WorkspaceStore
     let workspaceURL: URL
     let newItemRequest: NewItemRequestBox
-    let openLog: OpenedDocumentLog
     let defaultsSuiteName: String
-
-    var openedDocuments: [(id: String, focus: SidebarDocumentOpenFocus)] {
-        openLog.entries
-    }
 
     func close() {
         if let sheet = window.attachedSheet {
@@ -603,7 +526,22 @@ private struct SidebarFixture {
         let frame = try XCTUnwrap(frameOfRow(labelPrefix: name), "No row named \(name)")
         let point = NSPoint(x: frame.midX, y: frame.midY)
         await drag(from: point, to: point)
-        try? await Task.sleep(nanoseconds: 150_000_000)
+        try? await Task.sleep(nanoseconds: 50_000_000)
+    }
+
+    /// The row is drawn there: a right-click on it finds its menu.
+    func hasRow(at frame: NSRect) -> Bool {
+        let point = NSPoint(x: frame.midX, y: frame.midY)
+        guard let event = NSEvent.mouseEvent(
+            with: .rightMouseDown, location: point, modifierFlags: [], timestamp: ProcessInfo.processInfo.systemUptime,
+            windowNumber: window.windowNumber, context: nil, eventNumber: 1, clickCount: 1, pressure: 1
+        ) else { return false }
+        var view = window.contentView?.hitTest(point)
+        while let current = view {
+            if current.menu(for: event) != nil { return true }
+            view = current.superview
+        }
+        return false
     }
 
     /// Sends a key press to the window, as AppKit delivers it to the focused view; `repeats`

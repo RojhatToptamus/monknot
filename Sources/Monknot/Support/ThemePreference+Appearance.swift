@@ -39,14 +39,14 @@ extension ThemePreference {
         }
     }
 
-    var systemImage: String {
+    var icon: MonknotIcon {
         switch self {
         case .system:
-            return "macwindow"
+            return .appearance
         case .light:
-            return "sun.max"
+            return .brightPage
         case .dark:
-            return "moon"
+            return .darkPage
         }
     }
 

@@ -102,9 +102,9 @@ struct TerminalDrawerChromeRow: View {
             MonknotBarGroupGap(theme: theme, zoomScale: zoomScale)
 
             MonknotIconButton(
-                systemImage: isFullscreen
-                    ? "arrow.down.right.and.arrow.up.left"
-                    : "arrow.up.left.and.arrow.down.right",
+                icon: isFullscreen
+                    ? .contract
+                    : .expand,
                 label: isFullscreen ? "Restore Terminal Panel" : "Expand Terminal Panel",
                 theme: theme,
                 zoomScale: zoomScale,
@@ -114,7 +114,7 @@ struct TerminalDrawerChromeRow: View {
             .accessibilityValue(isFullscreen ? "Fullscreen" : "Docked")
 
             MonknotIconButton(
-                systemImage: "plus",
+                icon: .plus,
                 label: "New Terminal",
                 theme: theme,
                 zoomScale: zoomScale,
@@ -124,7 +124,7 @@ struct TerminalDrawerChromeRow: View {
             )
 
             MonknotIconButton(
-                systemImage: "xmark",
+                icon: .close,
                 label: "Hide Terminal Panel",
                 theme: theme,
                 zoomScale: zoomScale,
@@ -241,13 +241,11 @@ private struct TerminalDrawerTabGroup: View {
     ) {
         guard let action = revealRequest.consume(
             frames: viewportTabFrames,
-            viewportWidth: viewportWidth
+            viewportWidth: viewportWidth,
+            fade: MonknotMetrics.interfaceDensity(HorizontalTabEdgeShadows.widthBase, theme: theme, zoomScale: zoomScale)
         ) else { return }
         DispatchQueue.main.async {
-            proxy.scrollTo(
-                action.id,
-                anchor: action.edge == .leading ? .leading : .trailing
-            )
+            proxy.scrollTo(action.id, anchor: action.anchor)
         }
     }
 }
@@ -268,7 +266,7 @@ private struct TerminalTabChip: View {
     var body: some View {
         MonknotTab(
             title: "\(index)",
-            systemImage: MonknotWorkspaceIcons.terminal,
+            icon: .terminal,
             isSelected: isSelected,
             placement: .card,
             glyphTint: statusTint,
@@ -333,9 +331,9 @@ private struct TerminalEmptySurface: View {
 
     var body: some View {
         MonknotEmptyState(
-            systemImage: MonknotWorkspaceIcons.terminal,
+            icon: .terminal,
             title: "No terminal session",
-            detail: "Start a shell in this workspace.",
+            detail: nil,
             theme: theme,
             zoomScale: zoomScale
         ) {

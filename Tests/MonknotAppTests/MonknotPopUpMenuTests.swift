@@ -162,13 +162,18 @@ final class MonknotPopUpMenuTests: XCTestCase {
     func testAMenuButtonOpensItsCommandsBelowIt() async throws {
         var undone = 0
         let fixture = try makeFixture(menuCommands: [
-            [MonknotPopUpAction(title: "Undo", systemImage: "arrow.uturn.backward") { undone += 1 }],
-            [MonknotPopUpAction(title: "Highlight Selection", systemImage: "highlighter") {}],
+            [
+                MonknotPopUpAction(title: "Undo", icon: .undo) { undone += 1 },
+                MonknotPopUpAction(title: "Redo", icon: .redo, isEnabled: false) {},
+            ],
+            [MonknotPopUpAction(title: "Highlight Selection", icon: .highlighter) {}],
         ])
         try await fixture.open()
-        XCTAssertEqual(controller.openTitles, ["Undo", "-", "Highlight Selection"])
+        XCTAssertEqual(controller.openTitles, ["Undo", "Redo", "-", "Highlight Selection"])
+        let items = controller.openModel?.entries.compactMap(\.item) ?? []
+        XCTAssertEqual(items.map(\.isEnabled), [true, false, true])
+        XCTAssertTrue(items.allSatisfy { $0.icon != nil && !$0.isChecked && !$0.isValue }, "Commands show glyphs and no check")
         XCTAssertNil(highlightedTitle, "A command menu opens with nothing highlighted")
-        XCTAssertFalse(controller.openModel?.entries.contains { $0.item?.isValue == true } ?? true)
         let surface = try XCTUnwrap(controller.openSurfaceFrame)
         XCTAssertEqual(surface.maxY, fixture.buttonFrameOnScreen.minY - 4, accuracy: 0.5)
         XCTAssertTrue(controller.chooseForTesting("Undo"))
@@ -199,8 +204,7 @@ final class MonknotPopUpMenuTests: XCTestCase {
             window.contentView = nil
         }
         // The popover opens from a window already on screen, as a click on its control opens it.
-        deliverPendingAppKitEvents()
-        try await Task.sleep(nanoseconds: 200_000_000)
+        host.layoutSubtreeIfNeeded()
         deliverPendingAppKitEvents()
         recorder.showsPopover = true
 
@@ -211,7 +215,7 @@ final class MonknotPopUpMenuTests: XCTestCase {
         }
         XCTAssertTrue(shown, "The popover shows")
         let popover = try XCTUnwrap(popoverWindow)
-        try await Task.sleep(nanoseconds: 300_000_000)
+        try await Task.sleep(nanoseconds: 60_000_000)
         let content = try XCTUnwrap(popover.contentView)
         let center = content.convert(NSPoint(x: content.bounds.midX, y: content.bounds.midY), to: nil)
         for type in [NSEvent.EventType.leftMouseDown, .leftMouseUp] {
@@ -232,7 +236,7 @@ final class MonknotPopUpMenuTests: XCTestCase {
             }
             try await Task.sleep(nanoseconds: 30_000_000)
         }
-        try await Task.sleep(nanoseconds: 300_000_000)
+        try await Task.sleep(nanoseconds: 60_000_000)
         XCTAssertTrue(popover.isVisible, "Using the menu leaves the popover open")
 
         if !controller.isOpen {
@@ -243,7 +247,7 @@ final class MonknotPopUpMenuTests: XCTestCase {
         press(36)
         let chosen = await waitUntil { recorder.selection == "Menlo" }
         XCTAssertTrue(chosen, "End and Return choose the last font")
-        try await Task.sleep(nanoseconds: 300_000_000)
+        try await Task.sleep(nanoseconds: 60_000_000)
         XCTAssertTrue(popover.isVisible, "Choosing a font leaves the popover open")
 
         // The menu is the topmost surface: Esc, delivered as the app delivers it, closes the menu
@@ -258,7 +262,7 @@ final class MonknotPopUpMenuTests: XCTestCase {
         NSApp.sendEvent(escape)
         let menuClosed = await waitUntil { !self.controller.isOpen }
         XCTAssertTrue(menuClosed, "Esc closes the menu")
-        try await Task.sleep(nanoseconds: 200_000_000)
+        try await Task.sleep(nanoseconds: 60_000_000)
         XCTAssertTrue(popover.isVisible, "and only the menu")
         XCTAssertEqual(recorder.selection, "Menlo", "Esc chose nothing")
     }
@@ -309,7 +313,7 @@ final class MonknotPopUpMenuTests: XCTestCase {
     // MARK: - Snapshots
 
     /// With `MONKNOT_POPUP_MENU_SNAPSHOT_DIR` set, renders pop-up menus off screen (no window server, so
-    /// it works with the screen locked): the PDF zoom's values, the markup colours with Stroke Width…,
+    /// it works with the screen locked): the PDF zoom's values,
     /// the tools with Add Text Box, and a long font list scrolled with its thumb showing, light and
     /// dark, at zoom 1 and 2.
     func testRenderPopUpMenus() throws {
@@ -318,24 +322,11 @@ final class MonknotPopUpMenuTests: XCTestCase {
         }
         let directory = URL(fileURLWithPath: path)
         try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
-        let colours: [(String, String, Color)] = [
-            ("yellow", "Yellow", Color(red: 1, green: 0.85, blue: 0.24)),
-            ("green", "Green", Color(red: 0.4, green: 0.8, blue: 0.4)),
-            ("blue", "Blue", Color(red: 0.35, green: 0.6, blue: 1)),
-            ("pink", "Pink", Color(red: 1, green: 0.44, blue: 0.68)),
-            ("red", "Red", Color(red: 0.94, green: 0.33, blue: 0.31)),
-            ("graphite", "Graphite", Color(red: 0.85, green: 0.87, blue: 0.91)),
-        ]
         let menus: [(String, MonknotMenuPresenter, highlight: String?, scrolled: Bool)] = [
             ("zoom", presenter(items: Self.zoomItems, selection: "140"), "160%", false),
-            ("colour", presenter(
-                items: colours.map { MonknotPopUpItem(id: $0.0, title: $0.1, swatch: $0.2) },
-                selection: "blue",
-                actions: [MonknotPopUpAction(title: "Stroke Width…") {}]
-            ), nil, false),
             ("tool", presenter(
-                items: [("select", "Select", "cursorarrow"), ("pen", "Draw", "pencil.tip"), ("eraser", "Erase", "eraser")]
-                    .map { MonknotPopUpItem(id: $0.0, title: $0.1, systemImage: $0.2) },
+                items: [("select", "Select", MonknotIcon.select), ("pen", "Draw", .pen), ("eraser", "Erase", .eraser)]
+                    .map { MonknotPopUpItem(id: $0.0, title: $0.1, icon: $0.2) },
                 selection: "pen",
                 actions: [MonknotPopUpAction(title: "Add Text Box") {}]
             ), "Erase", false),
@@ -372,79 +363,6 @@ final class MonknotPopUpMenuTests: XCTestCase {
                     let image = try XCTUnwrap(renderer.cgImage)
                     try XCTUnwrap(NSBitmapImageRep(cgImage: image).representation(using: .png, properties: [:]))
                         .write(to: directory.appendingPathComponent("popup-\(name)-\(themeName)-\(Int(zoom))x.png"))
-                }
-            }
-        }
-    }
-
-    /// With `MONKNOT_POPUP_MENU_SNAPSHOT_DIR` set, captures on screen a PDF bar's More and zoom (the
-    /// real `PDFZoomToolbarGroup` at 270 %, between presets) with each menu open, light and dark, at
-    /// zoom 1 and 2, so the two lists can be compared side by side. Needs an awake, unlocked screen.
-    func testCaptureThePDFBarsMenus() async throws {
-        guard let path = ProcessInfo.processInfo.environment["MONKNOT_POPUP_MENU_SNAPSHOT_DIR"] else {
-            throw XCTSkip("Set MONKNOT_POPUP_MENU_SNAPSHOT_DIR to capture the PDF bar's menus")
-        }
-        let directory = URL(fileURLWithPath: path)
-        try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
-        for (themeName, theme) in [("light", AppTheme.defaultLight), ("dark", AppTheme.defaultDark)] {
-            for zoom in [1.0, 2.0] {
-                for (variant, status) in [("zoom-270", 2.7), ("zoom-140", 1.4)] {
-                    let bar = MonknotBar(theme: theme, zoomScale: zoom) {
-                        Spacer()
-                        MonknotMenuButton(
-                            systemImage: "ellipsis",
-                            label: "More",
-                            theme: theme,
-                            zoomScale: zoom,
-                            commands: [
-                                [
-                                    MonknotPopUpAction(title: "Undo", systemImage: "arrow.uturn.backward") {},
-                                    MonknotPopUpAction(title: "Redo", systemImage: "arrow.uturn.forward", isEnabled: false) {},
-                                ],
-                                [MonknotPopUpAction(title: "Highlight Selection", systemImage: "highlighter") {}],
-                            ]
-                        )
-                        PDFZoomToolbarGroup(
-                            status: PDFZoomStatus(mode: .fixed(scaleFactor: status), scaleFactor: status, isAvailable: true),
-                            theme: theme,
-                            zoomScale: zoom,
-                            runZoom: { _ in }
-                        )
-                    }
-                    .frame(width: 420 * zoom)
-                    .background(theme.surfaceColor)
-                    .environment(\.colorScheme, theme.isDark ? .dark : .light)
-                    let host = NSHostingView(rootView: bar)
-                    host.frame.size = host.fittingSize
-                    let visible = try XCTUnwrap(NSScreen.main?.visibleFrame)
-                    let window = KeyTestWindow(
-                        contentRect: NSRect(x: visible.midX - host.frame.width / 2, y: visible.midY + 200, width: host.frame.width, height: host.frame.height),
-                        styleMask: [.borderless],
-                        backing: .buffered,
-                        defer: false
-                    )
-                    window.isReleasedWhenClosed = false
-                    window.animationBehavior = .none
-                    window.appearance = NSAppearance(named: theme.isDark ? .darkAqua : .aqua)
-                    window.contentView = host
-                    window.orderFrontRegardless()
-                    try await Task.sleep(nanoseconds: 300_000_000)
-                    // The zoom pop-up ends the bar, its More button before it.
-                    let inset = MonknotMetrics.interfaceDensity(6, theme: theme, zoomScale: zoom)
-                    let zoomPoint = NSPoint(x: host.bounds.maxX - inset - MonknotMetrics.interfaceDensity(20, theme: theme, zoomScale: zoom), y: host.bounds.midY)
-                    for type in [NSEvent.EventType.leftMouseDown, .leftMouseUp] {
-                        if let event = mouseEvent(type, at: zoomPoint, in: window) {
-                            window.sendEvent(event)
-                        }
-                        try await Task.sleep(nanoseconds: 30_000_000)
-                    }
-                    _ = await waitUntil { self.controller.isOpen }
-                    try await Task.sleep(nanoseconds: 400_000_000)
-                    try capture(window, controller.openPanel, name: "pdfbar-\(variant)-\(themeName)-\(Int(zoom))x", into: directory)
-                    controller.close(animated: false)
-                    try await Task.sleep(nanoseconds: 200_000_000)
-                    window.orderOut(nil)
-                    window.contentView = nil
                 }
             }
         }
@@ -560,7 +478,7 @@ final class MonknotPopUpMenuTests: XCTestCase {
         let host: NSView
         if let menuCommands {
             host = NSHostingView(rootView: MonknotMenuButton(
-                systemImage: "ellipsis",
+                icon: .more,
                 label: "More",
                 theme: .defaultLight,
                 zoomScale: 1,
@@ -643,14 +561,5 @@ final class MonknotPopUpMenuTests: XCTestCase {
             "a": 0, "f": 3, "i": 34, "l": 37, "m": 46, "y": 16, " ": 49, "1": 18, "2": 19,
         ]
         return codes[character] ?? 0
-    }
-
-    private func waitUntil(timeout: TimeInterval = 3, _ condition: @escaping @MainActor () -> Bool) async -> Bool {
-        let deadline = Date().addingTimeInterval(timeout)
-        while !condition() {
-            if Date() >= deadline { return false }
-            try? await Task.sleep(nanoseconds: 20_000_000)
-        }
-        return true
     }
 }

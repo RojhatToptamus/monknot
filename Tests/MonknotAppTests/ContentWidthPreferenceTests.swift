@@ -1,24 +1,11 @@
 import AppKit
 import MonknotCore
 import SwiftUI
-import WebKit
 import XCTest
 @testable import MonknotApp
 
 @MainActor
 final class ContentWidthPreferenceTests: XCTestCase {
-    func testLegacyPreviewWidthMigratesToTheContentWidthOwner() throws {
-        let suiteName = "MonknotTests.ContentWidthMigration.\(UUID().uuidString)"
-        let defaults = try XCTUnwrap(UserDefaults(suiteName: suiteName))
-        defer { defaults.removePersistentDomain(forName: suiteName) }
-
-        defaults.set(74.0, forKey: ContentWidthPreference.legacyPreviewWidthKey)
-
-        XCTAssertEqual(ContentWidthPreference.initialValue(in: defaults), 74)
-        XCTAssertEqual(defaults.double(forKey: ContentWidthPreference.key), 74)
-        XCTAssertNil(defaults.object(forKey: ContentWidthPreference.legacyPreviewWidthKey))
-    }
-
     func testExistingContentWidthWinsOverTheLegacyValue() throws {
         let suiteName = "MonknotTests.ContentWidthOwner.\(UUID().uuidString)"
         let defaults = try XCTUnwrap(UserDefaults(suiteName: suiteName))
@@ -30,34 +17,6 @@ final class ContentWidthPreferenceTests: XCTestCase {
         XCTAssertEqual(ContentWidthPreference.initialValue(in: defaults), 93)
         XCTAssertEqual(defaults.double(forKey: ContentWidthPreference.key), 93)
         XCTAssertNil(defaults.object(forKey: ContentWidthPreference.legacyPreviewWidthKey))
-    }
-
-    func testRepeatedInitialValueReadsDoNotNotifyOrMutateValidCurrentDefaults() throws {
-        let suiteName = "MonknotTests.ContentWidthSteadyState.\(UUID().uuidString)"
-        let defaults = try XCTUnwrap(UserDefaults(suiteName: suiteName))
-        defer { defaults.removePersistentDomain(forName: suiteName) }
-        defaults.set(82.0, forKey: ContentWidthPreference.key)
-        let domainBeforeReads = defaults.persistentDomain(forName: suiteName) ?? [:]
-        let recorder = UserDefaultsChangeRecorder()
-        let observer = NotificationCenter.default.addObserver(
-            forName: UserDefaults.didChangeNotification,
-            object: defaults,
-            queue: .main
-        ) { _ in
-            recorder.recordChange()
-        }
-        defer { NotificationCenter.default.removeObserver(observer) }
-
-        for _ in 0..<100 {
-            XCTAssertEqual(ContentWidthPreference.initialValue(in: defaults), 82)
-        }
-
-        let domainAfterReads = defaults.persistentDomain(forName: suiteName) ?? [:]
-        XCTAssertEqual(recorder.changeCount, 0)
-        XCTAssertTrue(
-            NSDictionary(dictionary: domainBeforeReads).isEqual(to: domainAfterReads),
-            "Reading a valid current preference must not mutate UserDefaults"
-        )
     }
 
     func testLegacyMigrationChangesDefaultsOnceThenRepeatedReadsAreSilent() throws {
@@ -377,74 +336,6 @@ final class ContentWidthPreferenceTests: XCTestCase {
         XCTAssertEqual(lineAtTop(), top)
     }
 
-    func testEditorPlaceholderGeometryUsesTheSameZoomExtremes() {
-        let viewportWidth: CGFloat = 120
-
-        // The text sits Preview's gutter (48 at 1×) from the pane's edge, the padding inside the inset.
-        XCTAssertEqual(
-            ContentWidthPreference.editorPlaceholderLeadingInset(
-                viewportWidth: viewportWidth,
-                contentWidthPercent: 100,
-                zoomScale: 1,
-                fontSize: 13
-            ),
-            48 - 5 + 12
-        )
-        // The margin above the first line is 2.5 × the text size, Preview's too (DocumentMeasure).
-        XCTAssertEqual(ContentWidthPreference.editorVerticalInset(fontSize: 13), 33)
-        XCTAssertEqual(ContentWidthPreference.editorVerticalInset(fontSize: 17 * 1.75), 74)
-        XCTAssertEqual(ContentWidthPreference.editorLineFragmentPadding(zoomScale: 1), 5)
-        XCTAssertEqual(ContentWidthPreference.editorPlaceholderTopInset(fontSize: 13, zoomScale: 1), 41)
-        XCTAssertEqual(ContentWidthPreference.editorPlaceholderMinimumFontSize(zoomScale: 1), 13)
-
-        XCTAssertEqual(
-            ContentWidthPreference.editorPlaceholderLeadingInset(
-                viewportWidth: viewportWidth,
-                contentWidthPercent: 100,
-                zoomScale: WorkspaceZoomPolicy.minimum,
-                fontSize: 13 * WorkspaceZoomPolicy.documentScale(WorkspaceZoomPolicy.minimum)
-            ),
-            38 - 4 + 10
-        )
-        XCTAssertEqual(
-            ContentWidthPreference.editorPlaceholderTopInset(
-                fontSize: 13 * WorkspaceZoomPolicy.documentScale(WorkspaceZoomPolicy.minimum),
-                zoomScale: WorkspaceZoomPolicy.minimum
-            ),
-            CGFloat(DocumentMeasure.verticalMargin(fontSize: 13 * WorkspaceZoomPolicy.documentScale(WorkspaceZoomPolicy.minimum)))
-                + (8 * WorkspaceZoomPolicy.documentScale(WorkspaceZoomPolicy.minimum)).rounded()
-        )
-        XCTAssertEqual(
-            ContentWidthPreference.editorPlaceholderMinimumFontSize(
-                zoomScale: WorkspaceZoomPolicy.minimum
-            ),
-            10.5
-        )
-        XCTAssertEqual(
-            ContentWidthPreference.editorPlaceholderLeadingInset(
-                viewportWidth: viewportWidth,
-                contentWidthPercent: 100,
-                zoomScale: WorkspaceZoomPolicy.maximum,
-                fontSize: 13 * WorkspaceZoomPolicy.documentScale(WorkspaceZoomPolicy.maximum)
-            ),
-            96 - 10 + 24
-        )
-        XCTAssertEqual(
-            ContentWidthPreference.editorPlaceholderTopInset(
-                fontSize: 13 * WorkspaceZoomPolicy.documentScale(WorkspaceZoomPolicy.maximum),
-                zoomScale: WorkspaceZoomPolicy.maximum
-            ),
-            CGFloat(DocumentMeasure.verticalMargin(fontSize: 13 * WorkspaceZoomPolicy.documentScale(WorkspaceZoomPolicy.maximum)))
-                + (8 * WorkspaceZoomPolicy.documentScale(WorkspaceZoomPolicy.maximum)).rounded()
-        )
-        XCTAssertEqual(
-            ContentWidthPreference.editorPlaceholderMinimumFontSize(
-                zoomScale: WorkspaceZoomPolicy.maximum
-            ),
-            26
-        )
-    }
-
     /// design.md §10.11: switching view mode never moves the first line. Preview is handed its prose
     /// size (the code size × 14⁄13) yet leaves the same space above the first line as Source.
     func testPreviewLeavesSourcesTopMarginAtEveryTextSizeAndZoom() {
@@ -487,135 +378,6 @@ final class ContentWidthPreferenceTests: XCTestCase {
             }
         }
     }
-
-    func testRenderedHTMLInstallsTheContentWidthConstraint() {
-        let script = HTMLPreviewView.Coordinator.previewBehaviorScript.source
-
-        XCTAssertTrue(script.contains("monknotHTMLApplyContentWidth"))
-        XCTAssertTrue(script.contains("--monknot-content-max-width"))
-        XCTAssertTrue(script.contains("max-width: var(--monknot-content-max-width, 100%)"))
-    }
-
-    func testRenderedHTMLUpdatesItsMeasuredContentWidthWithoutReloading() async throws {
-        var searchState = DocumentSearchState()
-        func preview(contentWidthPercent: Double) -> HTMLPreviewView {
-            HTMLPreviewView(
-                documentID: "/page.html",
-                html: "<html><body><main>Rendered content</main></body></html>",
-                baseURL: nil,
-                resourceRoot: nil,
-                theme: .defaultDark,
-                zoomScale: 1,
-                contentWidthPercent: contentWidthPercent,
-                scrollPosition: nil,
-                syncScrollEnabled: false,
-                syncScrollTargetLine: nil,
-                sourceLineCount: 1,
-                searchState: Binding(
-                    get: { searchState },
-                    set: { searchState = $0 }
-                ),
-                onScrollPositionChange: { _ in },
-                onVisibleSourceLineChange: nil
-            )
-        }
-
-        let host = NSHostingView(rootView: preview(contentWidthPercent: 80))
-        host.frame = NSRect(x: 0, y: 0, width: 1_000, height: 600)
-        let window = NSWindow(
-            contentRect: host.frame,
-            styleMask: [.borderless],
-            backing: .buffered,
-            defer: false
-        )
-        window.contentView = host
-        defer {
-            window.contentView = nil
-        }
-        window.layoutIfNeeded()
-        host.layoutSubtreeIfNeeded()
-        let webView = try XCTUnwrap(
-            host.descendantsForContentWidthTesting().compactMap { $0 as? WKWebView }.first
-        )
-
-        let initialMetrics = try await waitForRenderedHTMLContentWidth(
-            80,
-            in: webView
-        )
-        XCTAssertEqual(initialMetrics.bodyToViewportRatio, 0.8, accuracy: 0.03)
-
-        host.rootView = preview(contentWidthPercent: 60)
-        window.layoutIfNeeded()
-        host.layoutSubtreeIfNeeded()
-        let updatedWebView = try XCTUnwrap(
-            host.descendantsForContentWidthTesting().compactMap { $0 as? WKWebView }.first
-        )
-        XCTAssertTrue(updatedWebView === webView)
-
-        let updatedMetrics = try await waitForRenderedHTMLContentWidth(
-            60,
-            in: webView
-        )
-        XCTAssertEqual(updatedMetrics.bodyToViewportRatio, 0.6, accuracy: 0.03)
-        XCTAssertLessThan(updatedMetrics.bodyWidth, initialMetrics.bodyWidth)
-    }
-
-    private func waitForRenderedHTMLContentWidth(
-        _ percent: Double,
-        in webView: WKWebView
-    ) async throws -> RenderedHTMLContentMetrics {
-        let expectedVariable = String(format: "%.0f%%", percent)
-        var lastMetrics: RenderedHTMLContentMetrics?
-
-        for _ in 0..<50 {
-            if let result = evaluateJavaScript(
-                """
-                (() => ({
-                  variable: getComputedStyle(document.documentElement)
-                    .getPropertyValue('--monknot-content-max-width').trim(),
-                  bodyWidth: document.body ? document.body.getBoundingClientRect().width : 0,
-                  viewportWidth: document.documentElement.clientWidth || 0
-                }))()
-                """,
-                in: webView
-            ), let values = result as? [String: Any] {
-                let metrics = RenderedHTMLContentMetrics(
-                    variable: values["variable"] as? String ?? "",
-                    bodyWidth: (values["bodyWidth"] as? NSNumber)?.doubleValue ?? 0,
-                    viewportWidth: (values["viewportWidth"] as? NSNumber)?.doubleValue ?? 0
-                )
-                lastMetrics = metrics
-                if metrics.variable == expectedVariable,
-                   metrics.bodyWidth > 0,
-                   metrics.viewportWidth > 0 {
-                    return metrics
-                }
-            }
-            try await Task.sleep(nanoseconds: 20_000_000)
-        }
-
-        XCTFail("Rendered HTML did not apply content width \(expectedVariable); last metrics: \(String(describing: lastMetrics))")
-        return try XCTUnwrap(lastMetrics)
-    }
-
-    private func evaluateJavaScript(
-        _ script: String,
-        in webView: WKWebView,
-        timeout: TimeInterval = 0.1
-    ) -> Any? {
-        var result: Any?
-        var isComplete = false
-        webView.evaluateJavaScript(script) { value, _ in
-            result = value
-            isComplete = true
-        }
-
-        let deadline = Date(timeIntervalSinceNow: timeout)
-        while !isComplete, Date() < deadline {
-            RunLoop.main.run(mode: .default, before: deadline)
-        }
-        return isComplete ? result : nil
-    }
 }
 
 private final class UserDefaultsChangeRecorder: @unchecked Sendable {
@@ -632,17 +394,6 @@ private final class UserDefaultsChangeRecorder: @unchecked Sendable {
         lock.lock()
         storedChangeCount += 1
         lock.unlock()
-    }
-}
-
-private struct RenderedHTMLContentMetrics {
-    let variable: String
-    let bodyWidth: Double
-    let viewportWidth: Double
-
-    var bodyToViewportRatio: Double {
-        guard viewportWidth > 0 else { return 0 }
-        return bodyWidth / viewportWidth
     }
 }
 

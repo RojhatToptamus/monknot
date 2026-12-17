@@ -12,7 +12,6 @@ final class WorkspaceContextAssemblerTests: XCTestCase {
 
     func testAssembleBuildsContextChunksAroundMatches() throws {
         let root = try makeTemporaryDirectory()
-        defer { try? FileManager.default.removeItem(at: root) }
 
         let note = root.appendingPathComponent("auth.md")
         try """
@@ -35,7 +34,6 @@ final class WorkspaceContextAssemblerTests: XCTestCase {
 
     func testAssemblePrioritizesPreferredRelatedDocuments() throws {
         let root = try makeTemporaryDirectory()
-        defer { try? FileManager.default.removeItem(at: root) }
 
         let primary = root.appendingPathComponent("primary.md")
         let related = root.appendingPathComponent("related.md")
@@ -73,13 +71,5 @@ final class WorkspaceContextAssemblerTests: XCTestCase {
         )
 
         XCTAssertEqual(preferred.map(\.relativePath), ["c.md", "a.md"])
-    }
-
-    private func makeTemporaryDirectory() throws -> URL {
-        let url = FileManager.default.temporaryDirectory
-            .appendingPathComponent("monknot-context-tests")
-            .appendingPathComponent(UUID().uuidString, isDirectory: true)
-        try FileManager.default.createDirectory(at: url, withIntermediateDirectories: true)
-        return url
     }
 }

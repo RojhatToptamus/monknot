@@ -10,7 +10,7 @@ extension NSUserInterfaceItemIdentifier {
 /// Aligns the NSWindow's appearance with our SwiftUI surface and centres the native traffic
 /// lights on Monknot's titlebar row. AppKit remains the owner of the traffic-light controls and
 /// their inter-button spacing, targets, accessibility, and window behavior.
-struct WindowChromeConfigurator: NSViewRepresentable {
+struct WindowChromeConfigurator: FillingViewRepresentable {
     var surfaceColor: Color
     /// The window's controls, menus and scroll bars follow the theme surface, not the system.
     var isDark: Bool
@@ -18,6 +18,8 @@ struct WindowChromeConfigurator: NSViewRepresentable {
     var trafficLightLeadingInset: CGFloat?
     var windowTitle: String?
     var enablesStandardWindowControls = false
+    /// Called as the window starts to enter or leave full screen, so its layout changes with it.
+    var onFullScreenChange: ((Bool) -> Void)?
 
     func makeCoordinator() -> Coordinator {
         Coordinator(
@@ -62,6 +64,7 @@ struct WindowChromeConfigurator: NSViewRepresentable {
             if window.appearance?.name != appearanceName { window.appearance = NSAppearance(named: appearanceName) }
             if window.titlebarSeparatorStyle != .none { window.titlebarSeparatorStyle = .none }
 
+            coordinator.onFullScreenChange = onFullScreenChange
             coordinator.observeWindow(window)
             coordinator.configureWindowChrome(in: window)
         }
@@ -79,8 +82,11 @@ struct WindowChromeConfigurator: NSViewRepresentable {
         var trafficLightRowHeight: CGFloat?
         var trafficLightLeadingInset: CGFloat?
         let enablesStandardWindowControls: Bool
+        var onFullScreenChange: ((Bool) -> Void)?
         private weak var observedWindow: NSWindow?
         private var observers: [NSObjectProtocol] = []
+        private var titlebarObservation: NSKeyValueObservation?
+        private var isAligning = false
 
         init(
             trafficLightRowHeight: CGFloat? = nil,
@@ -101,8 +107,52 @@ struct WindowChromeConfigurator: NSViewRepresentable {
             removeObservers()
             observedWindow = window
 
+            // SwiftUI gives a window its scene's titlebar back when another window comes to the front.
+            titlebarObservation = window.observe(\.titlebarAppearsTransparent) { window, _ in
+                MainActor.assumeIsolated {
+                    if !window.titlebarAppearsTransparent { window.titlebarAppearsTransparent = true }
+                }
+            }
+
             let center = NotificationCenter.default
-            // The window retiles its titlebar on these; nothing else moves the traffic lights.
+            // AppKit lays its titlebar out again whenever it sees fit (a resize, a new title, the
+            // first time the window shows) and puts the traffic lights back where a plain window has
+            // them. The titlebar's own frame changes tell of every such pass as it happens, before
+            // the screen shows it.
+            if let closeButton = window.standardWindowButton(.closeButton) {
+                for view in [closeButton, closeButton.superview, closeButton.superview?.superview].compactMap({ $0 }) {
+                    view.postsFrameChangedNotifications = true
+                    observers.append(center.addObserver(
+                        forName: NSView.frameDidChangeNotification, object: view, queue: nil
+                    ) { [weak self, weak window] _ in
+                        guard let self, let window else { return }
+                        self.alignTrafficLights(in: window)
+                    })
+                }
+            }
+            for (name, isFullScreen) in [
+                (NSWindow.willEnterFullScreenNotification, true),
+                (NSWindow.willExitFullScreenNotification, false),
+            ] {
+                observers.append(center.addObserver(forName: name, object: window, queue: nil) { [weak self, weak window] _ in
+                    self?.onFullScreenChange?(isFullScreen)
+                    // AppKit tells only the window's delegate, which is SwiftUI's, that a change failed.
+                    DispatchQueue.main.asyncAfter(deadline: .now() + 2) {
+                        guard let window else { return }
+                        self?.onFullScreenChange?(window.styleMask.contains(.fullScreen))
+                    }
+                })
+            }
+            // Where it ended up, also for a window that was in full screen before this.
+            for name in [NSWindow.didEnterFullScreenNotification, NSWindow.didExitFullScreenNotification, NSWindow.didBecomeKeyNotification] {
+                observers.append(center.addObserver(forName: name, object: window, queue: .main) { [weak self, weak window] _ in
+                    guard let self, let window else { return }
+                    self.onFullScreenChange?(window.styleMask.contains(.fullScreen))
+                })
+            }
+            if window.styleMask.contains(.fullScreen) {
+                DispatchQueue.main.async { [weak self] in self?.onFullScreenChange?(true) }
+            }
             let windowLayoutNames: [NSNotification.Name] = [
                 NSWindow.didResizeNotification,
                 NSWindow.didBecomeKeyNotification,
@@ -142,6 +192,10 @@ struct WindowChromeConfigurator: NSViewRepresentable {
         /// Monknot's primary chrome row. Their relative spacing, targets,
         /// accessibility, and native window behavior remain AppKit-owned.
         private func alignTrafficLights(in window: NSWindow) {
+            // In full screen the system shows the buttons in a titlebar of its own.
+            guard !isAligning, !window.styleMask.contains(.fullScreen) else { return }
+            isAligning = true
+            defer { isAligning = false }
             guard let trafficLightRowHeight,
                   trafficLightRowHeight > 0,
                   let referenceButton = window.standardWindowButton(.closeButton),
@@ -260,9 +314,9 @@ enum NativeWindowChromeGeometry {
     }
 }
 
-/// A deliberate title-bar gap. AppKit handles window dragging and the standard
-/// zoom transition, including retention of the user's previous window frame.
-/// Controls never mount this view, so their mouse events remain independent.
+/// The titlebar's background: every part of it that is not a control moves the window, and a
+/// double-click does what System Settings › Desktop & Dock says. AppKit handles the dragging and the
+/// zoom, including the window frame to go back to.
 /// https://developer.apple.com/documentation/appkit/nswindow/performdrag(with:)
 /// https://developer.apple.com/documentation/appkit/nswindow/performzoom(_:)
 struct WindowTitleBarDragArea: View {
@@ -272,7 +326,7 @@ struct WindowTitleBarDragArea: View {
         NativeTitleBarDragRepresentable(doubleClickZoomsWindow: doubleClickZoomsWindow)
     }
 
-    private struct NativeTitleBarDragRepresentable: NSViewRepresentable {
+    private struct NativeTitleBarDragRepresentable: FillingViewRepresentable {
         let doubleClickZoomsWindow: Bool
 
         func makeNSView(context: Context) -> NSView {
@@ -299,11 +353,12 @@ struct WindowTitleBarDragArea: View {
 
             if event.clickCount == 2 {
                 guard doubleClickZoomsWindow else { return }
-                guard window.styleMask.contains(.resizable),
-                      !window.styleMask.contains(.fullScreen) else {
-                    return
+                guard !window.styleMask.contains(.fullScreen) else { return }
+                switch UserDefaults.standard.string(forKey: "AppleActionOnDoubleClick") {
+                case "None": break
+                case "Minimize": window.performMiniaturize(self)
+                default: window.performZoom(self)
                 }
-                window.performZoom(self)
                 return
             }
 
@@ -371,7 +426,7 @@ final class HostingWindowReference {
 }
 
 /// Records the window it is placed in into `reference`.
-struct HostingWindowReader: NSViewRepresentable {
+struct HostingWindowReader: FillingViewRepresentable {
     let reference: HostingWindowReference
 
     func makeNSView(context: Context) -> ReaderView {
@@ -396,7 +451,7 @@ struct HostingWindowReader: NSViewRepresentable {
     }
 }
 
-struct WindowCloseGuard: NSViewRepresentable {
+struct WindowCloseGuard: FillingViewRepresentable {
     let terminationCoordinator: ApplicationTerminationCoordinator
     var shouldClose: () async -> Bool
 

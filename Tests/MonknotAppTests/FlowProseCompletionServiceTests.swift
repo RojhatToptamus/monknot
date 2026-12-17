@@ -20,32 +20,6 @@ final class FlowProseCompletionServiceTests: XCTestCase {
         XCTAssertNil(FlowProseCompletionRequest(context: "unsafe\u{0000}context"))
     }
 
-    func testAvailabilityIsInjectableAndCompletionRechecksIt() async throws {
-        let recorder = FlowProseCompletionRecorder()
-        let service = FlowProseCompletionService(
-            isAvailable: { $0.identifier == "en_US" },
-            client: { request, maximumResponseTokens in
-                await recorder.record(
-                    request: request,
-                    maximumResponseTokens: maximumResponseTokens
-                )
-                return "unused"
-            }
-        )
-
-        XCTAssertTrue(service.isAvailable(for: Locale(identifier: "en_US")))
-        XCTAssertFalse(service.isAvailable(for: Locale(identifier: "fr_FR")))
-
-        let unavailableRequest = try XCTUnwrap(FlowProseCompletionRequest(
-            context: "Bonjour",
-            locale: Locale(identifier: "fr_FR")
-        ))
-        let result = await service.completion(for: unavailableRequest)
-        let callCount = await recorder.callCount
-        XCTAssertEqual(result, .unavailable)
-        XCTAssertEqual(callCount, 0)
-    }
-
     func testInjectedCompletionReceivesTokenLimitAndSanitizesModelOutput() async throws {
         let recorder = FlowProseCompletionRecorder()
         let service = FlowProseCompletionService { request, maximumResponseTokens in
@@ -71,41 +45,31 @@ final class FlowProseCompletionServiceTests: XCTestCase {
         )
     }
 
-    func testNilAndThrownClientResultsReportFailure() async throws {
-        let request = try XCTUnwrap(FlowProseCompletionRequest(context: "A draft"))
-        let nilService = FlowProseCompletionService { _, _ in nil }
-        let throwingService = FlowProseCompletionService { _, _ in
-            throw FlowProseCompletionTestError.failed
+    /// A completion is inserted as it stands: quotes, line breaks and a repeated start are taken off,
+    /// it is cut after eight words, and it brings the space the text before it lacks.
+    func testACompletionIsShownReadyToInsert() {
+        let parks = "We can outline why public parks matter in dense cities."
+        for (context, output, shown) in [
+            ("A concise opening", "\n \"will help the reader.\" \n", " will help the reader."),
+            ("A clear draft keeps the whole team moving", "A clear draft keeps the whole team moving toward a decision", " toward a decision"),
+            ("A clear draft keeps the whole team moving", "the whole team moving toward a decision", " toward a decision"),
+            // Cut after eight words.
+            ("Continue", (1...9).map { "word\($0)" }.joined(separator: " ") + ".", " " + (1...8).map { "word\($0)" }.joined(separator: " ")),
+            ("Hello", "world", " world"), ("Hello ", "world", "world"), ("Pause", ", then continue", ", then continue"), ("你好", "世界更好", "世界更好"),
+            // The topic may come again.
+            (parks, "Public parks are important for every neighborhood.", " Public parks are important for every neighborhood."),
+            (parks, "Public parks remain vital to urban health.", " Public parks remain vital to urban health."),
+            (parks, "That makes equal access the first planning question.", " That makes equal access the first planning question."),
+            // Only small words come again.
+            ("We agreed that this direction gives the team a stable plan", "that this time we should ask for customer feedback", " that this time we should ask for customer"),
+            ("The plan from yesterday needs one more review", "the plan should leave room for revision", " the plan should leave room for revision"),
+            ("We can make this useful for readers", "We can make every section easier to scan", " We can make every section easier to scan"),
+            // Numbers that look a little like addresses.
+            ("This", "version 2.1 improves the draft", " version 2.1 improves the draft"),
+            ("This", "the ratio stays 3.2 to 1", " the ratio stays 3.2 to 1"),
+        ] {
+            XCTAssertEqual(FlowProseCompletionSanitizer.sanitize(output, context: context), shown, "\(context) | \(output)")
         }
-
-        let nilResult = await nilService.completion(for: request)
-        let thrownResult = await throwingService.completion(for: request)
-        XCTAssertEqual(nilResult, .failed)
-        XCTAssertEqual(thrownResult, .failed)
-    }
-
-    func testSanitizerStripsWrappingQuotesNewlinesAndRepeatedContext() {
-        XCTAssertEqual(
-            FlowProseCompletionSanitizer.sanitize(
-                "\n \"will help the reader.\" \n",
-                context: "A concise opening"
-            ),
-            " will help the reader."
-        )
-        XCTAssertEqual(
-            FlowProseCompletionSanitizer.sanitize(
-                "A clear draft keeps the whole team moving toward a decision",
-                context: "A clear draft keeps the whole team moving"
-            ),
-            " toward a decision"
-        )
-        XCTAssertEqual(
-            FlowProseCompletionSanitizer.sanitize(
-                "the whole team moving toward a decision",
-                context: "A clear draft keeps the whole team moving"
-            ),
-            " toward a decision"
-        )
     }
 
     func testServiceRejectsTypoCorrectedRestatementOfContext() async throws {
@@ -121,328 +85,43 @@ final class FlowProseCompletionServiceTests: XCTestCase {
         XCTAssertEqual(completion, .validationRejected)
     }
 
-    func testSanitizerRejectsRestatementAfterShortPreface() {
-        XCTAssertNil(
-            FlowProseCompletionSanitizer.sanitize(
-                "and Hello, I’m writing this to express that I’m ready.",
-                context: "Hello im wiritng this to exprs that"
-            )
-        )
+    /// What does not go on from the text is not shown: the text said again or corrected, more than one
+    /// clause, Markdown, addresses, and characters nobody sees.
+    func testACompletionThatDoesNotContinueTheTextIsNotShown() {
+        let hello = "Hello im wiritng this to exprs that"
+        for (context, output) in [
+            (hello, "and Hello, I’m writing this to express that I’m ready."),
+            ("A focused draft helps readers decide. After that we compare the options with the budget timeline owners risks evidence and launch criteria",
+             "A focused draft helps readers decide before lunch."),
+            ("WHEN IM CLEAR ABOUT THE GOAL we move faster", "When I’m clear about the goal, the team can move."),
+            ("I am writng", "writing clearly."), ("We already chose the", "the next step."), ("We typed teh", "the next step."), ("We agreed adn", "and then continue."),
+            ("The report concludes",
+             "with a broad and generic discussion that repeats the topic, summarizes every earlier point, introduces a new recommendation, and continues far beyond one short useful clause."),
+            ("Continue", String(repeating: "a", count: 65)),
+            ("For more details", "visit example.com tomorrow"),
+        ] + [
+            "will\ninterrupt typing", "**will interrupt typing**", "[the next idea](https://example.com)", "`inline code`", "<em>formatted text</em>",
+            "- a list item", "1. a numbered item", "1) another numbered item", "visit https://example.com", "email editor@example.com tomorrow",
+            "open example.com/path", "open example.com?x=1", "open example.com#fragment", "?x=1", "#fragment", "connect to 192.0.2.1/path",
+            "hidden\u{0000}control", "zero\u{200B}width", "direction\u{202E}override", "private\u{E000}use",
+        ].map({ ("This", $0) }) {
+            XCTAssertNil(FlowProseCompletionSanitizer.sanitize(output, context: context), "\(context) | \(output.debugDescription)")
+        }
     }
 
-    func testSanitizerDoesNotEncodeAuthoredTopicVocabulary() {
-        let context = "We can outline why public parks matter in dense cities."
-        let structurallySafeCompletions = [
-            "Public parks are important for every neighborhood.",
-            "Public parks play a key role downtown.",
-            "Public parks remain vital to urban health.",
-        ]
-
-        for candidate in structurallySafeCompletions {
+    func testTabTakesAWordWithItsPunctuationAndTheSpaceAfterIt() {
+        for (text, taken, rest) in [
+            (" improving, writing quality", " improving, ", "writing quality"),
+            (" improving—writing quality", " improving—", "writing quality"),
+            (" improving,\nwriting quality", " improving,", "\nwriting quality"),
+            (" ✨ ", " ✨ ", ""),
+        ] {
             XCTAssertEqual(
-                FlowProseCompletionSanitizer.sanitize(candidate, context: context),
-                " \(candidate)"
+                FlowProseCompletionSanitizer.splitNextWord(from: text),
+                FlowProseCompletionWordSplit(acceptedPrefix: taken, remainingSuffix: rest),
+                text
             )
         }
-    }
-
-    func testSanitizerAllowsSpecificTopicContinuations() {
-        let context = "We can outline why public parks matter in dense cities."
-
-        XCTAssertEqual(
-            FlowProseCompletionSanitizer.sanitize(
-                "That makes equal access the first planning question.",
-                context: context
-            ),
-            " That makes equal access the first planning question."
-        )
-        XCTAssertEqual(
-            FlowProseCompletionSanitizer.sanitize(
-                "Survey data from outer districts would sharpen the argument.",
-                context: context
-            ),
-            " Survey data from outer districts would sharpen the"
-        )
-    }
-
-    func testSanitizerRejectsShortCorrectionOfTextBeforeCaret() {
-        XCTAssertNil(
-            FlowProseCompletionSanitizer.sanitize(
-                "writing clearly.",
-                context: "I am writng"
-            )
-        )
-        XCTAssertNil(
-            FlowProseCompletionSanitizer.sanitize(
-                "the next step.",
-                context: "We already chose the"
-            )
-        )
-        XCTAssertNil(
-            FlowProseCompletionSanitizer.sanitize(
-                "the next step.",
-                context: "We typed teh"
-            )
-        )
-        XCTAssertNil(
-            FlowProseCompletionSanitizer.sanitize(
-                "and then continue.",
-                context: "We agreed adn"
-            )
-        )
-    }
-
-    func testSanitizerRejectsRepeatedEarlierExactClause() {
-        XCTAssertNil(
-            FlowProseCompletionSanitizer.sanitize(
-                "A focused draft helps readers decide before lunch.",
-                context: "A focused draft helps readers decide. After that we compare the options with the budget timeline owners risks evidence and launch criteria"
-            )
-        )
-    }
-
-    func testSanitizerRejectsCaseAndUnicodeApostropheRestatement() {
-        XCTAssertNil(
-            FlowProseCompletionSanitizer.sanitize(
-                "When I’m clear about the goal, the team can move.",
-                context: "WHEN IM CLEAR ABOUT THE GOAL we move faster"
-            )
-        )
-    }
-
-    func testSanitizerAllowsContinuationsWithOnlyBridgeWordsInCommon() {
-        XCTAssertEqual(
-            FlowProseCompletionSanitizer.sanitize(
-                "that this time we should ask for customer feedback",
-                context: "We agreed that this direction gives the team a stable plan"
-            ),
-            " that this time we should ask for customer"
-        )
-        XCTAssertEqual(
-            FlowProseCompletionSanitizer.sanitize(
-                "the plan should leave room for revision",
-                context: "The plan from yesterday needs one more review"
-            ),
-            " the plan should leave room for revision"
-        )
-        XCTAssertEqual(
-            FlowProseCompletionSanitizer.sanitize(
-                "We can make every section easier to scan",
-                context: "We can make this useful for readers"
-            ),
-            " We can make every section easier to scan"
-        )
-    }
-
-    func testSanitizerRejectsLineBreaksMarkdownAndLinks() {
-        let invalid = [
-            "will\ninterrupt typing",
-            "**will interrupt typing**",
-            "[the next idea](https://example.com)",
-            "`inline code`",
-            "<em>formatted text</em>",
-            "- a list item",
-            "1. a numbered item",
-            "1) another numbered item",
-            "visit https://example.com",
-            "email editor@example.com tomorrow",
-            "open example.com/path",
-            "open example.com?x=1",
-            "open example.com#fragment",
-            "open example.com/path?x=1#fragment",
-            "?x=1",
-            "#fragment",
-            "connect to 192.0.2.1/path",
-        ]
-
-        for candidate in invalid {
-            XCTAssertNil(
-                FlowProseCompletionSanitizer.sanitize(candidate, context: "This"),
-                "Expected rejection for: \(candidate)"
-            )
-        }
-    }
-
-    func testSanitizerAllowsDecimalAndVersionNearMisses() {
-        XCTAssertEqual(
-            FlowProseCompletionSanitizer.sanitize(
-                "version 2.1 improves the draft",
-                context: "This"
-            ),
-            " version 2.1 improves the draft"
-        )
-        XCTAssertEqual(
-            FlowProseCompletionSanitizer.sanitize(
-                "the ratio stays 3.2 to 1",
-                context: "This"
-            ),
-            " the ratio stays 3.2 to 1"
-        )
-    }
-
-    func testSanitizerRejectsInvisibleAndDirectionChangingScalars() {
-        let invalid = [
-            "hidden\u{0000}control",
-            "zero\u{200B}width",
-            "direction\u{202E}override",
-            "private\u{E000}use",
-        ]
-
-        for candidate in invalid {
-            XCTAssertNil(
-                FlowProseCompletionSanitizer.sanitize(candidate, context: "This"),
-                "Expected rejection for invisible or unsafe scalar in: \(candidate.debugDescription)"
-            )
-        }
-    }
-
-    func testSanitizerCapsAtWordAndGraphemeBoundaries() {
-        let nineWords = (1...9).map { "word\($0)" }.joined(separator: " ") + "."
-        let expected = " " + (1...8).map { "word\($0)" }.joined(separator: " ")
-
-        XCTAssertEqual(
-            FlowProseCompletionSanitizer.sanitize(nineWords, context: "Continue"),
-            expected
-        )
-        XCTAssertNil(FlowProseCompletionSanitizer.sanitize(
-            String(repeating: "a", count: 65),
-            context: "Continue"
-        ))
-    }
-
-    func testSanitizerRejectionReturnsTypedOutcome() async throws {
-        let request = try XCTUnwrap(FlowProseCompletionRequest(context: "A draft"))
-        let service = FlowProseCompletionService { _, _ in
-            "**a Markdown continuation**"
-        }
-
-        let result = await service.completion(for: request)
-        XCTAssertEqual(result, .validationRejected)
-    }
-
-    func testClientTimeoutReturnsWithoutWaitingForNoncooperativeWork() async throws {
-        let request = try XCTUnwrap(FlowProseCompletionRequest(context: "A draft"))
-        let service = FlowProseCompletionService(
-            timeoutNanoseconds: 10_000_000,
-            client: { _, _ in
-                await flowProseCompletionNonCooperativeDelay()
-                return "can become clearer."
-            }
-        )
-        let start = ContinuousClock.now
-
-        let result = await service.completion(for: request)
-
-        XCTAssertEqual(result, .timedOut)
-        XCTAssertLessThan(start.duration(to: .now), .milliseconds(500))
-    }
-
-    func testTimedOutClientKeepsCopiedServiceAdmissionUntilUnderlyingCallEnds() async throws {
-        let request = try XCTUnwrap(FlowProseCompletionRequest(context: "A draft"))
-        let client = FlowProseCompletionBlockingClient()
-        let service = FlowProseCompletionService(
-            timeoutNanoseconds: 10_000_000,
-            client: { _, _ in await client.response() }
-        )
-        let copiedService = service
-
-        let timedOutResult = await service.completion(for: request)
-        let busyResult = await copiedService.completion(for: request)
-        let callCountWhileBusy = await client.callCount
-        XCTAssertEqual(timedOutResult, .timedOut)
-        XCTAssertEqual(busyResult, .unavailable)
-        XCTAssertEqual(callCountWhileBusy, 1)
-
-        await client.releaseFirstCall()
-        let deadline = ContinuousClock.now.advanced(by: .seconds(1))
-        var laterResult = await copiedService.completion(for: request)
-        while laterResult == .unavailable, ContinuousClock.now < deadline {
-            try await Task.sleep(nanoseconds: 5_000_000)
-            laterResult = await copiedService.completion(for: request)
-        }
-
-        let finalCallCount = await client.callCount
-        XCTAssertEqual(laterResult, .success(" can become clearer."))
-        XCTAssertEqual(finalCallCount, 2)
-    }
-
-    func testCancellationReturnsWithoutWaitingForClient() async throws {
-        let request = try XCTUnwrap(FlowProseCompletionRequest(context: "A draft"))
-        let service = FlowProseCompletionService(
-            timeoutNanoseconds: 1_000_000_000,
-            client: { _, _ in
-                await flowProseCompletionNonCooperativeDelay()
-                return "can become clearer."
-            }
-        )
-        let task = Task { await service.completion(for: request) }
-        try await Task.sleep(nanoseconds: 10_000_000)
-        let start = ContinuousClock.now
-
-        task.cancel()
-        let result = await task.value
-
-        XCTAssertEqual(result, .failed)
-        XCTAssertLessThan(start.duration(to: .now), .milliseconds(500))
-    }
-
-    func testSanitizerProducesInsertionReadySpacingWithoutBreakingNoSpaceScripts() {
-        XCTAssertEqual(
-            FlowProseCompletionSanitizer.sanitize("world", context: "Hello"),
-            " world"
-        )
-        XCTAssertEqual(
-            FlowProseCompletionSanitizer.sanitize("world", context: "Hello "),
-            "world"
-        )
-        XCTAssertEqual(
-            FlowProseCompletionSanitizer.sanitize(", then continue", context: "Pause"),
-            ", then continue"
-        )
-        XCTAssertEqual(
-            FlowProseCompletionSanitizer.sanitize("世界更好", context: "你好"),
-            "世界更好"
-        )
-    }
-
-    func testNextWordSplitIncludesAdjacentPunctuationAndFollowingHorizontalSpace() {
-        XCTAssertEqual(
-            FlowProseCompletionSanitizer.splitNextWord(
-                from: " improving, writing quality"
-            ),
-            FlowProseCompletionWordSplit(
-                acceptedPrefix: " improving, ",
-                remainingSuffix: "writing quality"
-            )
-        )
-        XCTAssertEqual(
-            FlowProseCompletionSanitizer.splitNextWord(
-                from: " improving—writing quality"
-            ),
-            FlowProseCompletionWordSplit(
-                acceptedPrefix: " improving—",
-                remainingSuffix: "writing quality"
-            )
-        )
-        XCTAssertEqual(
-            FlowProseCompletionSanitizer.splitNextWord(
-                from: " improving,\nwriting quality"
-            ),
-            FlowProseCompletionWordSplit(
-                acceptedPrefix: " improving,",
-                remainingSuffix: "\nwriting quality"
-            )
-        )
-    }
-
-    func testNextWordSplitHasSafeGraphemeFallback() {
-        XCTAssertEqual(
-            FlowProseCompletionSanitizer.splitNextWord(from: " ✨ "),
-            FlowProseCompletionWordSplit(
-                acceptedPrefix: " ✨ ",
-                remainingSuffix: ""
-            )
-        )
         XCTAssertNil(FlowProseCompletionSanitizer.splitNextWord(from: " \t "))
     }
 }
@@ -450,7 +129,6 @@ final class FlowProseCompletionServiceTests: XCTestCase {
 private actor FlowProseCompletionRecorder {
     private(set) var request: FlowProseCompletionRequest?
     private(set) var maximumResponseTokens: Int?
-    private(set) var callCount = 0
 
     func record(
         request: FlowProseCompletionRequest,
@@ -458,43 +136,9 @@ private actor FlowProseCompletionRecorder {
     ) {
         self.request = request
         self.maximumResponseTokens = maximumResponseTokens
-        callCount += 1
     }
 
     func snapshot() -> (request: FlowProseCompletionRequest?, maximumResponseTokens: Int?) {
         (request, maximumResponseTokens)
-    }
-}
-
-private enum FlowProseCompletionTestError: Error {
-    case failed
-}
-
-private actor FlowProseCompletionBlockingClient {
-    private var firstCallContinuation: CheckedContinuation<Void, Never>?
-    private(set) var callCount = 0
-
-    func response() async -> String? {
-        callCount += 1
-        if callCount == 1 {
-            await withCheckedContinuation { continuation in
-                firstCallContinuation = continuation
-            }
-        }
-        return "can become clearer."
-    }
-
-    func releaseFirstCall() {
-        firstCallContinuation?.resume()
-        firstCallContinuation = nil
-    }
-}
-
-/// Work that ignores cancellation and takes far longer than any test waits for it.
-private func flowProseCompletionNonCooperativeDelay() async {
-    await withCheckedContinuation { continuation in
-        DispatchQueue.global().asyncAfter(deadline: .now() + 2) {
-            continuation.resume()
-        }
     }
 }

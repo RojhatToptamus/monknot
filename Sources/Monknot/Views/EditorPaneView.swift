@@ -20,15 +20,15 @@ struct EditorPaneView: View {
     @ObservedObject var store: WorkspaceStore
     @Binding var editorMode: EditorMode
     @Binding var isSplitViewEnabled: Bool
-    @AppStorage(VisualExternalChangeReviewPreference.key)
+    @StoredPreference(VisualExternalChangeReviewPreference.key)
     private var visualExternalChangeReviewEnabled = VisualExternalChangeReviewPreference.defaultValue
-    @AppStorage(EditorTextCheckingOptions.spellingPreferenceKey)
+    @StoredPreference(EditorTextCheckingOptions.spellingPreferenceKey)
     private var checksSpelling = EditorTextCheckingOptions.defaultChecksSpelling
-    @AppStorage(EditorTextCheckingOptions.grammarPreferenceKey)
+    @StoredPreference(EditorTextCheckingOptions.grammarPreferenceKey)
     private var checksGrammar = EditorTextCheckingOptions.defaultChecksGrammar
-    @AppStorage(EditorTextCheckingOptions.inlinePredictionsPreferenceKey)
+    @StoredPreference(EditorTextCheckingOptions.inlinePredictionsPreferenceKey)
     private var inlinePredictions = EditorTextCheckingOptions.defaultInlinePredictions
-    @AppStorage(EditorTextCheckingOptions.onDeviceProseCompletionsPreferenceKey)
+    @StoredPreference(EditorTextCheckingOptions.onDeviceProseCompletionsPreferenceKey)
     private var onDeviceProseCompletions = EditorTextCheckingOptions.defaultOnDeviceProseCompletions
     /// Preview's undo history; it outlives the page, so switching to Source and back keeps it.
     @State private var visualEditingSession = MarkdownVisualEditingSession()
@@ -53,6 +53,9 @@ struct EditorPaneView: View {
     let usePointerCursors: Bool
     let fontSmoothing: Bool
     let activeViewportState: DocumentViewportState?
+    /// A document's stored state, read when its view is made. `activeViewportState` may still be the
+    /// previous document's then: this view sees a new selection before its parent hands it new values.
+    var storedViewportState: (String) -> DocumentViewportState? = { _ in nil }
     let pdfViewportCaptureBridge: PDFViewportCaptureBridge
     let updateViewportState: (String, DocumentViewportStateChange) -> Void
     let pdfUndoCommandSerial: Int
@@ -234,25 +237,12 @@ struct EditorPaneView: View {
             }
 
             if let selectedDocument = store.selectedDocument {
-                if let failure = store.documentLoadFailure, failure.documentID == selectedDocument.id {
-                    UnsupportedDocumentView(
-                        document: selectedDocument,
-                        detail: failure.message,
-                        theme: theme,
-                        zoomScale: zoomScale
-                    )
-                } else if store.isDocumentLoading, selectedDocument.capabilities.canEditText {
-                    DocumentLoadingPlaceholder(
-                        documentName: selectedDocument.displayName,
-                        theme: theme,
-                        zoomScale: zoomScale
-                    )
+                if editorMode == .preview || isSplitViewEnabled, store.previewsFromDisk(selectedDocument) {
+                    documentEditor(for: selectedDocument)
                 } else {
-                    editor(for: selectedDocument)
-                        .background(
-                            DocumentFocusClaim(documentID: selectedDocument.id)
-                                .id("\(selectedDocument.id)|\(editorMode)|\(isSplitViewEnabled)")
-                        )
+                    loadedText(of: selectedDocument) {
+                        documentEditor(for: selectedDocument)
+                    }
                 }
             } else {
                 EmptyDetailView(
@@ -266,6 +256,39 @@ struct EditorPaneView: View {
                     openFolder: openFolder
                 )
             }
+        }
+    }
+
+    private func documentEditor(for document: WorkspaceDocument) -> some View {
+        editor(for: document)
+            .background(
+                DocumentFocusClaim(documentID: document.id)
+                    .id("\(document.id)|\(editorMode)|\(isSplitViewEnabled)")
+            )
+    }
+
+    /// `content` once the document's text is in the store; until then its loading state, or why the
+    /// text could not be read.
+    @ViewBuilder
+    private func loadedText<Content: View>(
+        of document: WorkspaceDocument,
+        @ViewBuilder content: () -> Content
+    ) -> some View {
+        if let failure = store.documentLoadFailure, failure.documentID == document.id {
+            UnsupportedDocumentView(
+                document: document,
+                detail: failure.message,
+                theme: theme,
+                zoomScale: zoomScale
+            )
+        } else if store.isDocumentLoading, document.capabilities.canEditText {
+            DocumentLoadingPlaceholder(
+                documentName: document.displayName,
+                theme: theme,
+                zoomScale: zoomScale
+            )
+        } else {
+            content()
         }
     }
 
@@ -372,11 +395,13 @@ struct EditorPaneView: View {
     private func htmlEditor(for selectedDocument: WorkspaceDocument) -> some View {
         if isSplitViewEnabled {
             HSplitView {
-                htmlSourceEditor(for: selectedDocument)
-                    .frame(minWidth: 240)
-                    .background(
-                        splitViewRatioAccessor(for: selectedDocument)
-                    )
+                loadedText(of: selectedDocument) {
+                    htmlSourceEditor(for: selectedDocument)
+                }
+                .frame(minWidth: 240)
+                .background(
+                    splitViewRatioAccessor(for: selectedDocument)
+                )
                 htmlPreviewPane(for: selectedDocument)
                     .frame(minWidth: 240)
             }
@@ -418,28 +443,55 @@ struct EditorPaneView: View {
         )
     }
 
+    /// The page loads from disk, so it shows while the store still reads the text, and when the
+    /// editor refuses the file (too large, not UTF-8).
     private func htmlPreviewPane(for selectedDocument: WorkspaceDocument) -> some View {
-        HTMLPreviewView(
-            documentID: selectedDocument.id,
-            html: store.documentText,
-            baseURL: URL(fileURLWithPath: selectedDocument.id).deletingLastPathComponent(),
-            resourceRoot: store.workspaceURL,
+        let hasText = !store.isDocumentLoading && !store.hasLoadFailure(for: selectedDocument)
+        let documentID = selectedDocument.id
+        let viewportState = storedViewportState(documentID)
+        return HTMLPageZoomContainer(
+            initialZoom: viewportState?.htmlPreviewZoom,
             theme: theme,
             zoomScale: zoomScale,
-            contentWidthPercent: contentWidthPercent,
-            scrollPosition: activeViewportState?.htmlPreviewScrollPosition,
-            syncScrollEnabled: isSplitViewEnabled,
-            syncScrollTargetLine: previewSyncLine,
-            sourceLineCount: HTMLScrollSync.totalLines(in: store.documentText),
-            searchState: $documentSearch,
-            searchOptions: searchOptions,
-            onScrollPositionChange: { position in
-                updateViewportState(selectedDocument.id, .htmlPreviewScrollPosition(position))
-            },
-            onVisibleSourceLineChange: { line in
-                syncSourceScroll(to: line)
-            }
-        )
+            onChange: { updateViewportState(documentID, .htmlPreviewZoom($0)) }
+        ) { zoom in
+            HTMLPreviewView(
+                fileURL: URL(fileURLWithPath: documentID),
+                source: HTMLPreviewSource(
+                    text: hasText ? store.documentText : nil,
+                    hasUnsavedChanges: store.hasUnsavedChanges,
+                    fileSignature: store.selectedDocumentSignature
+                ),
+                resourceRoot: store.workspaceURL,
+                theme: theme,
+                zoom: zoom,
+                scrollPosition: viewportState?.htmlPreviewScrollPosition,
+                fragment: viewportState?.htmlPreviewFragment,
+                syncScrollEnabled: isSplitViewEnabled,
+                syncScrollTargetLine: previewSyncLine,
+                sourceLineCount: isSplitViewEnabled ? HTMLScrollSync.totalLines(in: store.documentText) : 1,
+                searchState: $documentSearch,
+                searchOptions: searchOptions,
+                onOpenLink: { destination in
+                    onMarkdownPreviewLinkRequest(MarkdownPreviewLinkRequest(
+                        identity: MarkdownPreviewRenderIdentity(documentID: documentID, renderID: 0),
+                        kind: .markdown,
+                        destination: destination
+                    ))
+                },
+                onScrollPositionChange: { position in
+                    updateViewportState(documentID, .htmlPreviewScrollPosition(position))
+                },
+                onFragmentChange: { fragment in
+                    updateViewportState(documentID, .htmlPreviewFragment(fragment))
+                },
+                onVisibleSourceLineChange: { line in
+                    syncSourceScroll(to: line)
+                }
+            )
+        }
+        // A page of its own per document, so leaving a tab ends its page.
+        .id(documentID)
     }
 
     /// A notebook's source is its JSON; Preview renders its cells read-only. The two have no lines
@@ -759,8 +811,11 @@ private final class NotebookMarkdownCache {
 
 /// A file Monknot lists but does not show (an archive, an Office document, a binary file), or one
 /// whose bytes could not be read as text: it opens in the app macOS uses for it.
-private struct UnsupportedDocumentView: View {
+struct UnsupportedDocumentView: View {
     let document: WorkspaceDocument
+    /// The file's name and "can't show" unless the caller says what went wrong.
+    var icon = MonknotIcon.page
+    var title: String?
     var detail = "Monknot can't show this kind of file."
     let theme: AppTheme
     let zoomScale: Double
@@ -781,8 +836,8 @@ private struct UnsupportedDocumentView: View {
 
     var body: some View {
         MonknotEmptyState(
-            systemImage: "doc",
-            title: document.displayName,
+            icon: icon,
+            title: title ?? document.displayName,
             detail: detail,
             theme: theme,
             zoomScale: zoomScale
@@ -800,7 +855,7 @@ private struct UnsupportedDocumentView: View {
                 }
                 MonknotActionButton(
                     title: "Reveal in Finder",
-                    systemImage: MonknotWorkspaceIcons.revealInFinder,
+                    icon: .revealInFinder,
                     role: defaultApplicationName == nil ? .secondary : .quiet,
                     theme: theme,
                     zoomScale: zoomScale
@@ -853,9 +908,9 @@ private struct EmptyDetailView: View {
 
     var body: some View {
         MonknotEmptyState(
-            systemImage: hasWorkspace && !isLoadingWorkspace ? "doc.text" : MonknotWorkspaceIcons.openFolder,
+            icon: hasWorkspace && !isLoadingWorkspace ? .note : .folder,
             title: title,
-            detail: detail,
+            detail: nil,
             theme: theme,
             zoomScale: zoomScale
         ) {
@@ -906,25 +961,13 @@ private struct EmptyDetailView: View {
         }
         return hasWorkspace ? "No document open" : "No workspace open"
     }
-
-    private var detail: String {
-        if isLoadingWorkspace {
-            return "Reading files…"
-        }
-        if canBootstrapStarterWorkspace {
-            return "Create a note to start writing."
-        }
-        return hasWorkspace
-            ? "Choose a file in the sidebar, or create a note."
-            : "Open a folder of Markdown, text and PDF files."
-    }
 }
 
 /// Gives a newly shown document keyboard focus when it was opened for typing while it loaded, or
 /// when nothing else in the window holds focus (`TerminalFocusRestorer.documentViewDidMount`). It
 /// runs once AppKit attaches the view: a state-change hook runs before SwiftUI swaps the document
 /// views. The `id` remounts it per document and mode.
-private struct DocumentFocusClaim: NSViewRepresentable {
+private struct DocumentFocusClaim: FillingViewRepresentable {
     let documentID: String
 
     func makeNSView(context: Context) -> AttachmentView {

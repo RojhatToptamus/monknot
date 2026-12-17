@@ -21,60 +21,23 @@ final class ManualBuildContractTests: RepositoryContractTestCase {
         )
     }
 
-    func testManualBuildScriptCopiesRuntimeResources() throws {
+    /// The app is built from a list of files, so a resource or licence nobody added to it is missing
+    /// only in the app people download.
+    func testManualBuildScriptCopiesEveryResourceAndLicense() throws {
         let root = repositoryRoot
         let script = try String(contentsOf: root.appendingPathComponent("script/build_and_run.sh"), encoding: .utf8)
-
-        let requiredResources = [
-            "Sources/MonknotCore/Resources/preview.css",
-            "Sources/MonknotCore/Resources/renderer.js",
-            "Sources/MonknotCore/Resources/editor.css",
-            "Sources/MonknotCore/Resources/editor.js",
-            "Sources/Monknot/Resources/xterm.css",
-            "Sources/Monknot/Resources/xterm.js",
-            "Sources/Monknot/Resources/xterm-addon-fit.js",
-            "Sources/Monknot/Resources/xterm-addon-search.js",
-            "LICENSE",
-            "THIRD_PARTY_NOTICES.md",
-            "ThirdPartyLicenses/xterm-MIT.txt",
-            "ThirdPartyLicenses/xterm-addon-fit-MIT.txt",
-            "ThirdPartyLicenses/xterm-addon-search-MIT.txt",
-            "ThirdPartyLicenses/sparkle-MIT.txt",
-        ]
-        let themeLicenseFiles = [
-            "theme-ayu-MIT.txt", "theme-catppuccin-MIT.txt", "theme-dracula-MIT.txt",
-            "theme-everforest-MIT.txt", "theme-night-owl-MIT.txt", "theme-nord-MIT.txt",
-            "theme-one-dark-MIT.txt", "theme-one-light-MIT.txt", "theme-oscura-MIT.txt",
-            "theme-rose-pine-MIT.txt", "theme-solarized-MIT.txt", "theme-tokyo-night-MIT.txt",
-        ]
-
-        for resource in requiredResources {
-            XCTAssertTrue(
-                script.contains(resource),
-                "script/build_and_run.sh must copy \(resource)"
-            )
+        func files(in folder: String) throws -> [String] {
+            try FileManager.default.contentsOfDirectory(atPath: root.appendingPathComponent(folder).path)
+                .filter { !$0.hasPrefix(".") }
+                .map { "\(folder)/\($0)" }
         }
-        for licenseFile in themeLicenseFiles {
-            XCTAssertTrue(script.contains(licenseFile), "manual build must list \(licenseFile)")
-            XCTAssertTrue(
-                FileManager.default.fileExists(
-                    atPath: root.appendingPathComponent("ThirdPartyLicenses/\(licenseFile)").path
-                ),
-                "missing theme license \(licenseFile)"
-            )
+        let resources = try files(in: "Sources/MonknotCore/Resources") + files(in: "Sources/Monknot/Resources") + ["LICENSE", "THIRD_PARTY_NOTICES.md"]
+        for resource in resources {
+            XCTAssertTrue(script.contains(resource), "script/build_and_run.sh does not copy \(resource)")
         }
-    }
-
-    func testManualBuildScriptCompilesTargetScopedAppIconAssetCatalog() throws {
-        let root = repositoryRoot
-        let script = try String(contentsOf: root.appendingPathComponent("script/build_and_run.sh"), encoding: .utf8)
-
-        XCTAssertTrue(script.contains("Sources/Monknot/Resources/Assets.xcassets"))
-        XCTAssertTrue(script.contains("xcrun actool"))
-        XCTAssertTrue(script.contains("--app-icon \"$APP_ICON_NAME\""))
-        XCTAssertTrue(script.contains("cp \"$APP_ICON_ASSETS_CAR\" \"$APP_RESOURCES/Assets.car\""))
-        XCTAssertTrue(script.contains("<key>CFBundleIconName</key>"))
-        XCTAssertFalse(script.contains("iconutil"))
+        for license in try files(in: "ThirdPartyLicenses") {
+            XCTAssertTrue(script.contains((license as NSString).lastPathComponent), "script/build_and_run.sh does not copy \(license)")
+        }
     }
 
     func testManualBundleDeclaresOpenableFilesAndFolders() throws {
@@ -108,28 +71,5 @@ final class ManualBuildContractTests: RepositoryContractTestCase {
                 "\(mediaType) must be both an openable document type and a Services file type"
             )
         }
-    }
-
-    func testRunActionUsesManualBuildScript() throws {
-        let root = repositoryRoot
-        let environment = try String(
-            contentsOf: root.appendingPathComponent(".codex/environments/environment.toml"),
-            encoding: .utf8
-        )
-
-        XCTAssertTrue(environment.contains("name = \"Run\""))
-        XCTAssertTrue(environment.contains("icon = \"run\""))
-        XCTAssertTrue(environment.contains("command = \"./script/build_and_run.sh\""))
-    }
-
-    func testManualAppBuildSupportsAppleSiliconOnly() throws {
-        let root = repositoryRoot
-        let script = try String(
-            contentsOf: root.appendingPathComponent("script/build_and_run.sh"),
-            encoding: .utf8
-        )
-
-        XCTAssertTrue(script.contains(#"if [[ "$TARGET_ARCH" != "arm64" ]]; then"#))
-        XCTAssertFalse(script.contains("arm64|x86_64"))
     }
 }

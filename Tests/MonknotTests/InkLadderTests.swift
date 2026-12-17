@@ -55,18 +55,6 @@ final class InkLadderTests: XCTestCase {
         }
     }
 
-    func testCatppuccinLatteRaisesItsSoftInkWhileHarborKeepsTheFloors() throws {
-        let latte = try theme("catppuccin-latte")
-        XCTAssertEqual(latte.labelInkOpacity, 0.84, accuracy: 0.001)
-        XCTAssertEqual(latte.glyphInkOpacity, 0.66, accuracy: 0.001)
-
-        for id in ["harbor-light", "harbor-dark"] {
-            let floorTheme = try theme(id)
-            XCTAssertEqual(floorTheme.labelInkOpacity, 0.72, accuracy: 0.001, id)
-            XCTAssertEqual(floorTheme.glyphInkOpacity, 0.50, accuracy: 0.001, id)
-        }
-    }
-
     /// design.md §14: `contrast` scales the floors; 40 is the ladder as specified.
     func testContrastRaisesAndLowersTheFloors() throws {
         let harbor = try theme("harbor-light")

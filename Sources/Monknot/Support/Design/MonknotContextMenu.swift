@@ -37,29 +37,29 @@ enum MonknotMenuCommand: String, CaseIterable {
         rawValue
     }
 
-    var systemImage: String {
+    var icon: MonknotIcon {
         switch self {
-        case .newFile: return MonknotWorkspaceIcons.newFile
-        case .newFolder: return MonknotWorkspaceIcons.newFolder
-        case .rename: return MonknotWorkspaceIcons.rename
-        case .copyPath: return MonknotWorkspaceIcons.copyPath
+        case .newFile: return MonknotIcon.compose
+        case .newFolder: return MonknotIcon.folderPlus
+        case .rename: return MonknotIcon.rename
+        case .copyPath: return MonknotIcon.link
         case .copyRelativePath:
-            return MonknotSFSymbol.resolve("point.topleft.down.to.point.bottomright.curvepath", fallback: "link")
-        case .revealInFinder: return MonknotWorkspaceIcons.revealInFinder
-        case .exportPDF: return MonknotWorkspaceIcons.exportPDF
-        case .copy: return "doc.on.doc"
-        case .cut: return "scissors"
-        case .paste: return MonknotSFSymbol.resolve("clipboard", fallback: "doc.on.clipboard")
-        case .duplicate: return "plus.square.on.square"
-        case .moveToTrash, .killTerminal: return "trash"
+            return .relativePath
+        case .revealInFinder: return MonknotIcon.revealInFinder
+        case .exportPDF: return MonknotIcon.exportPDF
+        case .copy: return .copy
+        case .cut: return .cut
+        case .paste: return .paste
+        case .duplicate: return .duplicate
+        case .moveToTrash, .killTerminal: return .trash
         case .collapseAllFolders:
-            return MonknotSFSymbol.resolve("rectangle.compress.vertical", fallback: "arrow.down.right.and.arrow.up.left")
-        case .open: return "doc"
-        case .pinTab: return "pin"
-        case .unpinTab: return "pin.slash"
-        case .closeTab: return "xmark"
-        case .closeOtherTabs: return MonknotSFSymbol.resolve("xmark.rectangle", fallback: "xmark")
-        case .restartTerminal: return "arrow.clockwise"
+            return .collapseAll
+        case .open: return .page
+        case .pinTab: return .pin
+        case .unpinTab: return .unpin
+        case .closeTab: return .close
+        case .closeOtherTabs: return .closeOthers
+        case .restartTerminal: return .reload
         }
     }
 
@@ -81,7 +81,7 @@ struct MonknotMenuCommandButton: View {
 
     var body: some View {
         Button(role: command.isDestructive ? .destructive : nil, action: action) {
-            Label(command.title, systemImage: command.systemImage)
+            Text(command.title)
         }
     }
 }
@@ -94,9 +94,7 @@ struct MonknotMenuCommandButton: View {
 final class MonknotContextMenuModel: ObservableObject {
     struct Item {
         let title: String
-        let systemImage: String?
-        /// A colour's swatch in the glyph column, for a colour among a pop-up's values.
-        var swatch: Color?
+        let icon: MonknotIcon?
         let isEnabled: Bool
         let isDestructive: Bool
         /// One of a pop-up's values: every value row keeps room for the check, and the current one
@@ -173,7 +171,7 @@ final class MonknotContextMenuModel: ObservableObject {
             let command = MonknotMenuCommand(rawValue: menuItem.title)
             entries.append(.item(Item(
                 title: menuItem.title,
-                systemImage: command?.systemImage,
+                icon: command?.icon,
                 isEnabled: menuItem.isEnabled && (menuItem.action != nil || menuItem.target != nil),
                 isDestructive: command?.isDestructive == true,
                 // The row holds its menu: the action runs after the menu has closed, when nothing
@@ -239,8 +237,8 @@ struct MonknotContextMenuLayout {
         let widestLabel = items.map { item in
             ceil((item.title as NSString).size(withAttributes: [.font: font]).width)
         }.max() ?? 0
-        let hasGlyphColumn = items.contains { $0.systemImage != nil || $0.swatch != nil }
-        let reservesCheck = items.contains(where: \.isValue)
+        let hasGlyphColumn = items.contains { $0.icon != nil }
+        let reservesCheck = items.contains { $0.isValue || $0.isChecked }
         let glyphColumn = hasGlyphColumn
             ? MonknotMetrics.interfaceGlyph(MonknotMetrics.rowIconColumnWidthBase, theme: theme, zoomScale: zoomScale)
                 + density(MonknotMetrics.menuRowGlyphGapBase)
@@ -414,7 +412,7 @@ struct MonknotContextMenuSurface: View {
             : isHighlighted ? theme.chromeSelectedFillColor
             : .clear
         let leading: MonknotMenuRowLeading = !layout.hasGlyphColumn ? .none
-            : item.swatch.map { .swatch($0) } ?? item.systemImage.map { .glyph($0) } ?? .blank
+            : item.icon.map { .glyph($0) } ?? .blank
         return MonknotMenuRowLabel(
             leading: leading,
             title: item.title,
@@ -567,7 +565,7 @@ private final class MonknotContextMenuAccessibilityRow: NSAccessibilityElement {
 
 /// Tells the context-menu controller which theme and zoom the window it sits in draws with, so a
 /// menu opened there matches it.
-struct MonknotContextMenuAppearance: NSViewRepresentable {
+struct MonknotContextMenuAppearance: FillingViewRepresentable {
     let theme: AppTheme
     let zoomScale: Double
 
@@ -867,7 +865,7 @@ final class MonknotContextMenuController: ObservableObject {
             zoomScale: zoomScale,
             minimumWidth: anchorRect.width,
             maximumHeight: maximumHeightBase.map { MonknotMetrics.interfaceDensity($0, theme: theme, zoomScale: zoomScale) },
-            highlighted: entries.firstIndex { $0.item?.isChecked == true },
+            highlighted: entries.firstIndex { $0.item?.isValue == true && $0.item?.isChecked == true },
             onHighlight: onHighlight,
             onClose: onClose
         )

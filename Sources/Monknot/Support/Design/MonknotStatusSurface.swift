@@ -18,7 +18,8 @@ struct MonknotProgressIndicator: View {
                 .trim(from: 0.08, to: 0.78)
                 .stroke(
                     theme.mutedForegroundColor,
-                    style: StrokeStyle(lineWidth: 1.5, lineCap: .round)
+                    // The icon set's line at 12, where a spinner stands in for a glyph.
+                    style: StrokeStyle(lineWidth: size / 12 * MonknotGlyphSize.lineWidthBase, lineCap: .round)
                 )
                 .rotationEffect(.degrees(reduceMotion ? 0 : turns * 360))
         }
@@ -27,12 +28,12 @@ struct MonknotProgressIndicator: View {
     }
 }
 
-/// The one empty state, for empty and unavailable surfaces: a 34 glyph in `ink3` (design.md §10.7: the
-/// only glyphs above 17 are empty-state illustrations at 34), a 13/600 title, one 12 `ink3` line, and
+/// The one empty state, for empty and unavailable surfaces: a 44 glyph in `ink3` (the only
+/// illustration size, design.md §8.2), a 13/600 title, one 12 `ink3` line, and
 /// the owner's actions. Actions are supplied by the owning feature so this view does not duplicate
 /// product behavior or state.
 struct MonknotEmptyState<Actions: View>: View {
-    let systemImage: String
+    let icon: MonknotIcon
     let title: String
     let detail: String?
     let theme: AppTheme
@@ -45,14 +46,8 @@ struct MonknotEmptyState<Actions: View>: View {
 
     var body: some View {
         VStack(spacing: scaled(12)) {
-            Image(systemName: systemImage)
-                .font(.system(
-                    size: MonknotMetrics.interfaceGlyph(34, theme: theme, zoomScale: zoomScale),
-                    weight: .regular
-                ))
-                .symbolRenderingMode(.monochrome)
+            MonknotGlyph(icon: icon, size: .illustration, theme: theme, zoomScale: zoomScale)
                 .foregroundStyle(theme.tertiaryForegroundColor)
-                .accessibilityHidden(true)
 
             VStack(spacing: scaled(4)) {
                 Text(title)

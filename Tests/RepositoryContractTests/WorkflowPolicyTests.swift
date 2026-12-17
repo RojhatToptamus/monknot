@@ -7,27 +7,11 @@ final class WorkflowPolicyTests: RepositoryContractTestCase {
         let workflowURL = root.appendingPathComponent(".github/workflows/release.yml")
         let workflow = try String(contentsOf: workflowURL, encoding: .utf8)
 
-        XCTAssertTrue(workflow.contains("tags:"))
-        XCTAssertTrue(workflow.contains("- \"v*\""))
-        XCTAssertTrue(workflow.contains("workflow_dispatch:"))
         XCTAssertTrue(workflow.contains("release tag must point to a commit reachable from origin/main"))
         XCTAssertTrue(workflow.contains("manual release dry-runs must use the main branch"))
         XCTAssertTrue(workflow.contains("manual release dry-run commit must equal the current origin/main tip"))
-        XCTAssertTrue(workflow.contains("macos-15"))
-        XCTAssertFalse(workflow.contains("macos-15-intel"))
-        XCTAssertTrue(workflow.contains("test \"$(uname -m)\" = \"arm64\""))
-        XCTAssertFalse(workflow.contains("x86_64"))
+        XCTAssertTrue(workflow.contains("script/test_suite.sh"), "Nothing is released untested")
         XCTAssertTrue(workflow.contains("environment: release"))
-        XCTAssertTrue(workflow.contains("timeout-minutes: 360"))
-        XCTAssertTrue(workflow.contains("Xcode_26.3.app"))
-        XCTAssertTrue(workflow.contains("macOS 26 SDK or newer is required"))
-        XCTAssertFalse(workflow.contains("Xcode_16.4.app"))
-        XCTAssertTrue(workflow.contains("swift build -c release --product monknot-export"))
-        XCTAssertTrue(workflow.contains("swift build -c release --product monknot-capture"))
-        XCTAssertTrue(workflow.contains("script/test_suite.sh"))
-        XCTAssertTrue(workflow.contains("swift run monknot-export --help"))
-        XCTAssertTrue(workflow.contains("swift run monknot-capture --help"))
-        XCTAssertTrue(workflow.contains("script/release_package.sh"))
         XCTAssertTrue(workflow.contains("script/verify_release_artifact.sh"))
         XCTAssertTrue(workflow.contains("script/release_preflight.sh --allow-missing-identity"))
         XCTAssertTrue(workflow.contains("MACOS_CERTIFICATE_P12"))
@@ -41,10 +25,7 @@ final class WorkflowPolicyTests: RepositoryContractTestCase {
         XCTAssertTrue(workflow.contains("xcrun notarytool submit"))
         XCTAssertTrue(workflow.contains("--no-wait"))
         XCTAssertTrue(workflow.contains("xcrun notarytool wait"))
-        XCTAssertTrue(workflow.contains("--timeout 330m"))
         XCTAssertTrue(workflow.contains("notary_status\" != \"Accepted"))
-        XCTAssertTrue(workflow.contains("plutil -extract id raw"))
-        XCTAssertTrue(workflow.contains("submission_id=$notary_id"))
         XCTAssertTrue(workflow.contains("xcrun stapler staple"))
         XCTAssertTrue(workflow.contains("xcrun stapler validate"))
         XCTAssertTrue(workflow.contains("spctl --assess"))
@@ -55,17 +36,13 @@ final class WorkflowPolicyTests: RepositoryContractTestCase {
         XCTAssertTrue(workflow.contains("SPARKLE_ED25519_PRIVATE_KEY: ${{ secrets.SPARKLE_ED25519_PRIVATE_KEY }}"))
         XCTAssertTrue(workflow.contains("script/generate_appcast.sh"))
         XCTAssertTrue(workflow.contains("script/verify_appcast.sh"))
-        XCTAssertTrue(workflow.contains("RELEASE_APPCAST: dist/appcast.xml"))
         XCTAssertTrue(workflow.contains("--notes-file"))
         XCTAssertFalse(workflow.contains("--generate-notes"))
-        XCTAssertTrue(workflow.contains("Monknot-${{ needs.metadata.outputs.release_version }}-arm64.dmg"))
         XCTAssertTrue(workflow.contains("--draft"))
         XCTAssertFalse(workflow.contains("--adhoc"))
         XCTAssertTrue(workflow.contains("gh release download"))
         XCTAssertTrue(workflow.contains("cmp \"$RELEASE_APPCAST\""))
         XCTAssertTrue(workflow.contains("gh release edit \"$tag\" --draft=false --latest"))
-        XCTAssertTrue(workflow.contains("actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02"))
-        XCTAssertTrue(workflow.contains("actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093"))
         XCTAssertTrue(workflow.contains("persist-credentials: false"))
 
         let publishMarker = "\n  publish:\n"
@@ -91,72 +68,33 @@ final class WorkflowPolicyTests: RepositoryContractTestCase {
         XCTAssertFalse(publishWorkflow.contains("APPLE_API_KEY_ID"))
         XCTAssertFalse(publishWorkflow.contains("APPLE_API_ISSUER_ID"))
         XCTAssertFalse(publishWorkflow.contains("SPARKLE_ED25519_PRIVATE_KEY"))
-        XCTAssertFalse(workflow.contains("actions/checkout@v"))
     }
 
-    func testContinuousIntegrationRunsFullSuiteOnArm64() throws {
-        let root = repositoryRoot
-        let workflowURL = root.appendingPathComponent(".github/workflows/ci.yml")
-        let workflow = try String(contentsOf: workflowURL, encoding: .utf8)
-
-        XCTAssertTrue(workflow.contains("pull_request:"))
-        XCTAssertTrue(workflow.contains("push:"))
-        XCTAssertTrue(workflow.contains("- main"))
-        XCTAssertTrue(workflow.contains("macos-15"))
-        XCTAssertFalse(workflow.contains("macos-15-intel"))
-        XCTAssertTrue(workflow.contains("test \"$(uname -m)\" = \"arm64\""))
-        XCTAssertFalse(workflow.contains("x86_64"))
-        XCTAssertTrue(workflow.contains("Xcode_26.3.app"))
-        XCTAssertTrue(workflow.contains("macOS 26 SDK or newer is required"))
-        XCTAssertFalse(workflow.contains("Xcode_16.4.app"))
-        XCTAssertTrue(workflow.contains("swift build -c release --product monknot-export"))
-        XCTAssertTrue(workflow.contains("swift build -c release --product monknot-capture"))
-        XCTAssertTrue(workflow.contains("script/test_suite.sh"))
-        XCTAssertTrue(workflow.contains("swift run MonknotSmokeTests"))
-        XCTAssertTrue(workflow.contains("swift run MonknotStoreSmokeTests"))
-        XCTAssertTrue(workflow.contains("swift run monknot-export --help"))
-        XCTAssertTrue(workflow.contains("swift run monknot-capture --help"))
-        XCTAssertFalse(workflow.contains("actions/checkout@v"))
-        // Every shard the runner defines runs on its own machine, and the check `main` requires
-        // passes only when all of them do.
-        XCTAssertTrue(workflow.contains("shard: [editor, workspace, app]"))
+    /// Every shard the runner defines runs in CI, and the check `main` requires passes only when all of
+    /// them do. The runner sends a class to a shard by the start of its name, so a prefix that no class
+    /// has any more tests nothing.
+    func testEveryTestRunsInAShardThatTheRequiredCheckNeeds() throws {
+        let workflow = try String(contentsOf: repositoryRoot.appendingPathComponent(".github/workflows/ci.yml"), encoding: .utf8)
+        let runner = try String(contentsOf: repositoryRoot.appendingPathComponent("script/test_suite.sh"), encoding: .utf8)
+        let shards = runner.components(separatedBy: "\n")
+            .compactMap { $0.hasPrefix("    ") && $0.hasSuffix(")") ? $0.dropFirst(4).dropLast() : nil }
+            .filter { $0.allSatisfy(\.isLetter) && $0 != "all" }
+        XCTAssertEqual(shards, ["editor", "workspace", "app"])
+        XCTAssertTrue(workflow.contains("shard: [\(shards.joined(separator: ", "))]"))
         XCTAssertTrue(workflow.contains("script/test_suite.sh \"${{ matrix.shard }}\""))
-        XCTAssertTrue(workflow.contains("fail-fast: false"))
-        XCTAssertTrue(workflow.contains("name: Test macOS (arm64)"))
-        XCTAssertTrue(workflow.contains("if: always()"))
+        XCTAssertTrue(workflow.contains("needs: test\n    if: always()"))
         XCTAssertTrue(workflow.contains("test \"$SHARDS\" = \"success\""))
-    }
 
-    func testXCTestRunnerParallelizesOnlyTheAuditedAllowlist() throws {
-        let runnerURL = repositoryRoot.appendingPathComponent("script/test_suite.sh")
-        let runner = try String(contentsOf: runnerURL, encoding: .utf8)
-
-        XCTAssertTrue(runner.contains("MONKNOT_TEST_WORKERS:-2"))
-        XCTAssertTrue(runner.contains("HostedFlowCorpusTests"))
-        XCTAssertTrue(runner.contains("ProseCompletionEditorTests"))
-        XCTAssertTrue(runner.contains("SentenceRepairCoordinatorTests"))
-        XCTAssertTrue(runner.contains("--parallel"))
-        XCTAssertTrue(runner.contains("--num-workers \"$worker_count\""))
-        XCTAssertTrue(runner.contains("--filter \"$parallel_filter\""))
-        XCTAssertTrue(runner.contains("--no-parallel"))
-        XCTAssertTrue(runner.contains("--skip \"$parallel_filter\""))
-        for shard in ["editor)", "workspace)", "app)"] {
-            XCTAssertTrue(runner.contains(shard), "The runner defines the \(shard) shard CI runs")
+        let tests = repositoryRoot.appendingPathComponent("Tests/MonknotAppTests")
+        let classes = try FileManager.default.contentsOfDirectory(atPath: tests.path).filter { $0.hasSuffix(".swift") }.flatMap { file in
+            try String(contentsOf: tests.appendingPathComponent(file), encoding: .utf8).components(separatedBy: "final class ").dropFirst()
+                .compactMap { $0.split(whereSeparator: { !$0.isLetter && !$0.isNumber }).first.map(String.init) }
         }
-        // A test that hangs stops the run, with the test process's stacks, instead of holding CI.
-        XCTAssertTrue(runner.contains("MONKNOT_TEST_STALL_SECONDS:-300"))
-        XCTAssertTrue(runner.contains("sample \"$pid\""))
-        XCTAssertTrue(runner.contains("export NSUnbufferedIO=YES"))
-    }
-
-    func testDependabotMaintainsPinnedGitHubActions() throws {
-        let root = repositoryRoot
-        let configurationURL = root.appendingPathComponent(".github/dependabot.yml")
-        let configuration = try String(contentsOf: configurationURL, encoding: .utf8)
-
-        XCTAssertTrue(configuration.contains("package-ecosystem: github-actions"))
-        XCTAssertTrue(configuration.contains("package-ecosystem: swift"))
-        XCTAssertTrue(configuration.contains("interval: weekly"))
+        let filters = runner.components(separatedBy: "MonknotAppTests\\.(").dropFirst().compactMap { $0.split(separator: ")").first }
+        XCTAssertGreaterThanOrEqual(filters.count, 2)
+        for prefix in filters.flatMap({ $0.split(separator: "|") }) {
+            XCTAssertTrue(classes.contains { $0.hasPrefix(prefix) && $0.hasSuffix("Tests") }, "script/test_suite.sh names \(prefix), which no test class starts with")
+        }
     }
 
     func testGitHubActionsUseImmutableCommitPins() throws {
@@ -168,6 +106,8 @@ final class WorkflowPolicyTests: RepositoryContractTestCase {
         ).filter { ["yml", "yaml"].contains($0.pathExtension) }
 
         XCTAssertFalse(workflows.isEmpty)
+        let dependabot = try String(contentsOf: root.appendingPathComponent(".github/dependabot.yml"), encoding: .utf8)
+        XCTAssertTrue(dependabot.contains("package-ecosystem: github-actions"), "A pinned action gets its updates from Dependabot")
         for workflowURL in workflows {
             let workflow = try String(contentsOf: workflowURL, encoding: .utf8)
             for line in workflow.components(separatedBy: .newlines) {

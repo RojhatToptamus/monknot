@@ -29,61 +29,31 @@ final class UndoKeyRoutingTests: FileOperationsTestCase {
         try write("alpha beta\n", "a.md", in: root)
         try write("# other\n", "other.md", in: root)
         try mkdir("Archive", in: root)
-        let defaultsName = "UndoKeyRoutingTests.\(UUID().uuidString)"
-        let defaults = try XCTUnwrap(UserDefaults(suiteName: defaultsName))
-        defer { defaults.removePersistentDomain(forName: defaultsName) }
         let store = makeWorkspaceStore()
-        let host = NSHostingView(rootView: ContentView(
-            store: store,
-            themeStore: ThemeSettingsStore(defaults: defaults),
-            workspaceLibrary: WorkspaceLibraryStore(userDefaults: defaults),
-            terminationCoordinator: ApplicationTerminationCoordinator(),
-            initialLayout: .init(showsSidebar: true, showsTerminal: false)
-        ))
-        let window = KeyTestWindow(
-            contentRect: NSRect(x: 0, y: 0, width: 1_200, height: 760),
-            styleMask: [.titled, .closable, .resizable, .fullSizeContentView],
-            backing: .buffered,
-            defer: false
-        )
-        window.isReleasedWhenClosed = false
-        window.animationBehavior = .none
-        window.contentView = host
-        // The window stands in for the key window: its key handling runs and the Edit menu reads
-        // its focus, without taking the active app away from whatever is in front.
-        let keyWindow = MonknotKeyFocus.window
-        MonknotKeyFocus.window = { [weak window] in window }
-        window.orderFrontRegardless()
-        defer {
-            MonknotKeyFocus.window = keyWindow
-            window.orderOut(nil)
-            window.contentView = nil
-            UserDefaults.standard.removeObject(forKey: WorkspaceTreeExpansionPersistence().key(for: root))
-            WorkspaceTabStatePersistence().remove(for: root)
-        }
+        let (window, host) = try showWorkspaceWindow(store, root: root)
 
         let note = root.appendingPathComponent("note.md")
         store.openWorkspace(root, selecting: note)
-        let opened = await wait(timeout: 10) { !store.isBusy && store.documentText == "# Note\n" }
+        let opened = await waitUntil(timeout: 10) { !store.isBusy && store.documentText == "# Note\n" }
         XCTAssertTrue(opened)
         store.testing_stopFileWatcher()
 
         store.replaceInWorkspace(find: "beta", replacement: "gamma")
-        _ = await wait { !store.isBusy && store.canUndoWorkspaceReplace }
+        _ = await waitUntil { !store.isBusy && store.canUndoWorkspaceReplace }
         store.moveItem(id: root.appendingPathComponent("other.md").standardizedFileURL.path, toDirectory: root.appendingPathComponent("Archive"))
         await settle(store)
         XCTAssertTrue(store.canUndoWorkspaceReplace, "The move leaves the Replace's note alone")
         XCTAssertTrue(store.fileOperationUndo.undoPrecedesWorkspaceReplace)
 
         var editor: NSView?
-        let editorShown = await wait(timeout: 15) {
+        let editorShown = await waitUntil(timeout: 15) {
             editor = Self.editingView(in: host, mode: mode)
             return editor != nil
         }
         XCTAssertTrue(editorShown, "The \(mode.rawValue) editor shows")
         let editingView = try XCTUnwrap(editor)
         window.makeFirstResponder(editingView)
-        _ = await wait { MonknotNativePasteboardCommand.hasNativeEditingFocus }
+        _ = await waitUntil { MonknotNativePasteboardCommand.hasNativeEditingFocus }
         XCTAssertTrue(MonknotNativePasteboardCommand.hasNativeEditingFocus)
         XCTAssertFalse(MonknotNativeUndoCommand.canUndo, "The text has nothing to undo")
 
@@ -99,34 +69,20 @@ final class UndoKeyRoutingTests: FileOperationsTestCase {
         let tree = try XCTUnwrap(Self.sidebarTree(in: host))
         window.makeFirstResponder(tree)
         pressCommandZ(in: window)
-        let moveUndone = await wait { self.names("", in: root).contains("other.md") && !store.isBusy }
+        let moveUndone = await waitUntil { self.names("", in: root).contains("other.md") && !store.isBusy }
         XCTAssertTrue(moveUndone)
 
         // With the move undone, the Replace is next, from the text too.
         window.makeFirstResponder(editingView)
         pressCommandZ(in: window)
-        let replaceUndone = await wait {
+        let replaceUndone = await waitUntil {
             (try? String(contentsOf: root.appendingPathComponent("a.md"), encoding: .utf8)) == "alpha beta\n"
         }
         XCTAssertTrue(replaceUndone)
     }
 
     private func pressCommandZ(in window: NSWindow) {
-        for type in [NSEvent.EventType.keyDown, .keyUp] {
-            guard let event = NSEvent.keyEvent(
-                with: type,
-                location: .zero,
-                modifierFlags: .command,
-                timestamp: ProcessInfo.processInfo.systemUptime,
-                windowNumber: window.windowNumber,
-                context: nil,
-                characters: "z",
-                charactersIgnoringModifiers: "z",
-                isARepeat: false,
-                keyCode: 6
-            ) else { continue }
-            NSApp.sendEvent(event)
-        }
+        press("z", .command, keyCode: 6, in: window)
     }
 
     /// Source's text view, or Preview's web view.

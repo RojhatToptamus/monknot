@@ -10,27 +10,17 @@
 #
 # A MonknotAppTests class runs in `editor` or `workspace` when its name starts with one of their
 # prefixes; every other class runs in `app`, so a new class is never left out.
+#
+# Tests run one at a time: they share the screen, the pasteboard, key focus and the app's defaults.
 
 set -euo pipefail
 
-readonly editor_filter='^MonknotAppTests\.(MarkdownVisualEditor|MarkdownPreview|MarkdownEditor|Flow|EditorFlow|ProseCompletion|SentenceRepair|HostedFlowCorpus|WritingTools)'
+readonly editor_filter='^MonknotAppTests\.(MarkdownVisualEditor|MarkdownPreview|MarkdownEditor|Flow|EditorFlow|ProseCompletion|SentenceRepair)'
 readonly workspace_filter='^MonknotAppTests\.(Sidebar|WorkspaceStore|WorkspaceFileOperation|WorkspaceSearch|WorkspacePasteboard|WorkspaceQuickOpen|WorkspaceFileWatcher|FileOperations|UnsavedChanges|ExternalDocument|NewFileOpensTab|DocumentViewerRouting|UndoKeyRouting|PDF|ImageMarkup)'
-
-# SwiftPM parallelizes XCTest at test-method granularity by launching separate test processes.
-# Keep the allowlist narrow: these suites use per-test editor state, UUID-named pasteboards, and
-# explicit window teardown, and they are long enough for process-level parallelism to improve wall
-# time. Window-driven suites share the screen, the pasteboard and key focus, so they run serially.
-readonly parallel_filter='^MonknotAppTests\.(HostedFlowCorpusTests|ProseCompletionEditorTests|SentenceRepairCoordinatorTests)/'
-readonly worker_count="${MONKNOT_TEST_WORKERS:-2}"
 
 # XCTest has no time limit: a test that hangs holds CI until the job's own timeout. A run that
 # prints nothing for this long is stopped, after printing the test process's stacks.
 readonly stall_seconds="${MONKNOT_TEST_STALL_SECONDS:-300}"
-
-if [[ ! "$worker_count" =~ ^[1-9][0-9]*$ ]]; then
-    echo "MONKNOT_TEST_WORKERS must be a positive integer; received: $worker_count" >&2
-    exit 2
-fi
 
 # Each test line reaches the log as it happens, so a stall names the test it stopped in.
 export NSUnbufferedIO=YES
@@ -76,28 +66,19 @@ watched() {
 shard="${1:-all}"
 case "$shard" in
     all)
-        if (( worker_count == 1 )); then
-            echo "Running the complete XCTest suite serially"
-            watched swift test --no-parallel
-            exit
-        fi
-        echo "Running isolated editor-flow tests with $worker_count workers"
-        watched swift test --parallel --num-workers "$worker_count" --filter "$parallel_filter"
-        echo "Running all remaining XCTest tests serially"
-        watched swift test --skip-build --no-parallel --skip "$parallel_filter"
+        echo "Running the complete XCTest suite"
+        watched swift test --no-parallel
         ;;
     editor)
-        echo "Running isolated editor-flow tests with $worker_count workers"
-        watched swift test --parallel --num-workers "$worker_count" --filter "$parallel_filter"
-        echo "Running the remaining editor tests serially"
-        watched swift test --skip-build --no-parallel --filter "$editor_filter" --skip "$parallel_filter"
+        echo "Running the editor tests"
+        watched swift test --no-parallel --filter "$editor_filter"
         ;;
     workspace)
-        echo "Running the workspace tests serially"
+        echo "Running the workspace tests"
         watched swift test --no-parallel --filter "$workspace_filter"
         ;;
     app)
-        echo "Running the app, core and repository tests serially"
+        echo "Running the app, core and repository tests"
         watched swift test --no-parallel --skip "$editor_filter" --skip "$workspace_filter"
         ;;
     *)

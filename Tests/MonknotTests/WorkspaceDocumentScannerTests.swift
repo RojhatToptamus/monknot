@@ -5,7 +5,6 @@ import XCTest
 final class WorkspaceDocumentScannerTests: XCTestCase {
     func testScannerBuildsWorkspaceFileTree() throws {
         let root = try makeTemporaryDirectory()
-        defer { try? FileManager.default.removeItem(at: root) }
 
         try write("# Readme", to: root.appendingPathComponent("README.md"))
         try write("%PDF-1.7", to: root.appendingPathComponent("Guide.pdf"))
@@ -46,7 +45,6 @@ final class WorkspaceDocumentScannerTests: XCTestCase {
 
     func testNodeLookupFindsFoldersAndFilesByPath() throws {
         let root = try makeTemporaryDirectory()
-        defer { try? FileManager.default.removeItem(at: root) }
 
         for folder in ["Notes/Deep", "Notes Archive"] {
             try FileManager.default.createDirectory(at: root.appendingPathComponent(folder), withIntermediateDirectories: true)
@@ -69,7 +67,6 @@ final class WorkspaceDocumentScannerTests: XCTestCase {
     /// A folder named like a package is skipped by the scan, so the name check reports it hidden.
     func testPackageNamedFoldersAreHiddenLikeTheScanSkipsThem() throws {
         let root = try makeTemporaryDirectory()
-        defer { try? FileManager.default.removeItem(at: root) }
 
         for name in ["Release.app", "X.bundle", "Notes.rtfd", "Folder", "v1.2", "Kit.framework"] {
             let folder = root.appendingPathComponent(name, isDirectory: true)
@@ -92,7 +89,6 @@ final class WorkspaceDocumentScannerTests: XCTestCase {
 
     func testScannerSkipsSymbolicLinkDirectories() throws {
         let root = try makeTemporaryDirectory()
-        defer { try? FileManager.default.removeItem(at: root) }
 
         let realDirectory = root.appendingPathComponent("Real", isDirectory: true)
         try FileManager.default.createDirectory(at: realDirectory, withIntermediateDirectories: true)
@@ -110,10 +106,6 @@ final class WorkspaceDocumentScannerTests: XCTestCase {
     func testScannerSkipsSymbolicLinkFiles() throws {
         let root = try makeTemporaryDirectory()
         let outside = try makeTemporaryDirectory()
-        defer {
-            try? FileManager.default.removeItem(at: root)
-            try? FileManager.default.removeItem(at: outside)
-        }
 
         let outsideFile = outside.appendingPathComponent("Outside.md")
         try write("# Outside", to: outsideFile)
@@ -129,7 +121,6 @@ final class WorkspaceDocumentScannerTests: XCTestCase {
 
     func testScannerChecksTaskCancellation() async throws {
         let root = try makeTemporaryDirectory()
-        defer { try? FileManager.default.removeItem(at: root) }
 
         for index in 0..<120 {
             let directory = root.appendingPathComponent("Folder-\(index)", isDirectory: true)
@@ -148,14 +139,6 @@ final class WorkspaceDocumentScannerTests: XCTestCase {
             XCTFail("Expected workspace scan to throw CancellationError")
         } catch is CancellationError {
         }
-    }
-
-    private func makeTemporaryDirectory() throws -> URL {
-        let url = FileManager.default.temporaryDirectory
-            .appendingPathComponent("monknot-tests")
-            .appendingPathComponent(UUID().uuidString, isDirectory: true)
-        try FileManager.default.createDirectory(at: url, withIntermediateDirectories: true)
-        return url
     }
 
     private func write(_ text: String, to url: URL) throws {

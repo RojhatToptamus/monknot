@@ -2,7 +2,7 @@ import Foundation
 import XCTest
 
 final class SparkleReleaseContractTests: RepositoryContractTestCase {
-    func testSparkleDependencyBundleConfigurationAndAppcastToolsStayPinned() throws {
+    func testUpdatesAreSignedVerifiedAndComeFromOnePinnedSparkle() throws {
         let root = repositoryRoot
         let package = try String(contentsOf: root.appendingPathComponent("Package.swift"), encoding: .utf8)
         let resolved = try String(contentsOf: root.appendingPathComponent("Package.resolved"), encoding: .utf8)
@@ -15,10 +15,13 @@ final class SparkleReleaseContractTests: RepositoryContractTestCase {
         )
         let vercel = try String(contentsOf: root.appendingPathComponent("website/vercel.json"), encoding: .utf8)
 
-        XCTAssertTrue(package.contains(#".exact("2.9.5")"#))
-        XCTAssertTrue(package.contains(#".product(name: "Sparkle", package: "Sparkle")"#))
-        XCTAssertTrue(resolved.contains(#""version": "2.9.5""#))
-        XCTAssertTrue(resolved.contains("79bc9e872948e47877e76f194cb0c8e0412b0b90"))
+        // One exact version, in the build and in what the app says it contains.
+        let version = try XCTUnwrap(package.components(separatedBy: #".exact(""#).last?.split(separator: "\"").first.map(String.init))
+        let revision = try XCTUnwrap(resolved.components(separatedBy: #""revision": ""#).last?.split(separator: "\"").first.map(String.init))
+        let notices = try String(contentsOf: root.appendingPathComponent("THIRD_PARTY_NOTICES.md"), encoding: .utf8)
+        XCTAssertTrue(resolved.contains(#""version": "\#(version)""#), version)
+        XCTAssertTrue(notices.contains("Sparkle \(version)"), version)
+        XCTAssertTrue(notices.contains(revision), revision)
         XCTAssertTrue(buildScript.contains("https://monknot.app/updates/appcast.xml"))
         XCTAssertTrue(buildScript.contains("<key>SUPublicEDKey</key>"))
         XCTAssertTrue(buildScript.contains("<key>SURequireSignedFeed</key>"))

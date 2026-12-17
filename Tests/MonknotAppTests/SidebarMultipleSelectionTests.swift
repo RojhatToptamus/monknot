@@ -19,17 +19,7 @@ final class SidebarMultipleSelectionTests: FileOperationsTestCase {
             root.appendingPathComponent(relativePath).standardizedFileURL.path
         }
 
-        /// The rows the sidebar shows, from the folders it saves as open.
-        var rows: [VisibleSidebarNode] {
-            SidebarTreePresentation.visibleNodes(
-                from: store.rootNode?.children ?? [],
-                expandedFolderIDs: WorkspaceTreeExpansionPersistence().load(for: root) ?? []
-            )
-        }
-
-        var rowPaths: [String] {
-            rows.map(\.dropTargetNode.relativePath)
-        }
+        var rowPaths: [String] { harness.rowPaths }
 
         /// What the sidebar selects, as workspace-relative paths in path order.
         var selected: [String] {
@@ -46,17 +36,17 @@ final class SidebarMultipleSelectionTests: FileOperationsTestCase {
         func click(_ relativePath: String, modifiers: NSEvent.ModifierFlags = []) async throws {
             let point = try center(of: relativePath)
             await harness.drag(from: point, to: point, modifiers: modifiers)
-            try? await Task.sleep(nanoseconds: 120_000_000)
+            try? await Task.sleep(nanoseconds: 40_000_000)
         }
 
-        /// A key press to the focused view, as AppKit delivers it.
-        func press(_ characters: String, keyCode: UInt16, modifiers: NSEvent.ModifierFlags = []) async {
+        /// A key press to the focused view, as AppKit delivers it, stamped `pause` seconds from now.
+        func press(_ characters: String, keyCode: UInt16, modifiers: NSEvent.ModifierFlags = [], after pause: TimeInterval = 0) async {
             for type in [NSEvent.EventType.keyDown, .keyUp] {
                 guard let event = NSEvent.keyEvent(
                     with: type,
                     location: .zero,
                     modifierFlags: modifiers,
-                    timestamp: ProcessInfo.processInfo.systemUptime,
+                    timestamp: ProcessInfo.processInfo.systemUptime + pause,
                     windowNumber: harness.window.windowNumber,
                     context: nil,
                     characters: characters,
@@ -66,7 +56,7 @@ final class SidebarMultipleSelectionTests: FileOperationsTestCase {
                 ) else { continue }
                 harness.window.sendEvent(event)
             }
-            try? await Task.sleep(nanoseconds: 60_000_000)
+            try? await Task.sleep(nanoseconds: 20_000_000)
         }
 
         func treeHasFocus() -> Bool {
@@ -213,25 +203,6 @@ final class SidebarMultipleSelectionTests: FileOperationsTestCase {
         XCTAssertFalse(names("", in: f.root).contains("c.md"))
     }
 
-    /// ⌘-click takes a folder out of the selection; closing a folder gives the items it hid to its
-    /// row.
-    func testClosingAFolderGivesTheSelectedItemsItHidToItsRow() async throws {
-        let f = try await makeFixture()
-        try await f.click("docs")
-        try await f.click("docs/e.md", modifiers: .command)
-        try await f.click("docs", modifiers: .command)
-        XCTAssertEqual(f.selected, ["docs/e.md"], "⌘-click took docs out")
-
-        await f.press(Key.home.0, keyCode: Key.home.1)
-        try await f.click("docs/e.md")
-        try await f.click("docs/f.md", modifiers: .command)
-        XCTAssertEqual(f.selected, ["docs/e.md", "docs/f.md"])
-        try await f.click("docs", modifiers: .command)
-        await f.press(Key.left.0, keyCode: Key.left.1)
-        XCTAssertFalse(f.rowPaths.contains("docs/e.md"), "← closes the lead folder")
-        XCTAssertEqual(f.selected, ["docs"], "The items it hid leave the selection")
-    }
-
     func testTypingANameSelectsTheRowItStarts() async throws {
         let f = try await makeFixture()
         try await f.click("a.md")
@@ -239,9 +210,8 @@ final class SidebarMultipleSelectionTests: FileOperationsTestCase {
         XCTAssertEqual(f.selected, ["c.md"])
         await f.press("D", keyCode: 2, modifiers: .shift)
         // "cD" starts nothing; a pause, then "do" starts docs.
-        try await Task.sleep(nanoseconds: 1_100_000_000)
-        await f.press("d", keyCode: 2)
-        await f.press("o", keyCode: 31)
+        await f.press("d", keyCode: 2, after: 1.1)
+        await f.press("o", keyCode: 31, after: 1.2)
         XCTAssertEqual(f.selected, ["docs"])
         XCTAssertEqual(f.store.selectedDocumentID, f.path("a.md"), "Typing opens nothing")
     }
@@ -262,15 +232,21 @@ final class SidebarMultipleSelectionTests: FileOperationsTestCase {
         try await f.click("c.md", modifiers: .shift)
 
         await f.press("d", keyCode: 2, modifiers: .command)
-        await idle(f.store)
-        XCTAssertTrue(names("", in: f.root).isSuperset(of: ["b copy.md", "c copy.md"]), "\(names("", in: f.root))")
+        let duplicated = await waitUntil {
+            names("", in: f.root).isSuperset(of: ["b copy.md", "c copy.md"]) && !f.store.isBusy
+        }
+        XCTAssertTrue(duplicated, "\(names("", in: f.root))")
         XCTAssertEqual(f.selected, ["b copy.md", "c copy.md"], "The copies are selected")
         XCTAssertEqual(f.store.fileOperationUndo.undoActionName, "Duplicate 2 Items")
 
+        // ⌘⌫ acts on items the rows show selected, so the copies' rows come first.
+        let shown = await waitUntil { Set(f.rowPaths).isSuperset(of: ["b copy.md", "c copy.md"]) }
+        XCTAssertTrue(shown, "\(f.rowPaths)")
         await f.press(Key.delete.0, keyCode: Key.delete.1, modifiers: .command)
-        await idle(f.store)
-        XCTAssertFalse(names("", in: f.root).contains("b copy.md"))
-        XCTAssertFalse(names("", in: f.root).contains("c copy.md"))
+        let trashed = await waitUntil {
+            names("", in: f.root).isDisjoint(with: ["b copy.md", "c copy.md"]) && !f.store.isBusy
+        }
+        XCTAssertTrue(trashed, "\(names("", in: f.root))")
         XCTAssertTrue(f.selected.isEmpty, "Nothing is selected once the selection is in the Trash")
         XCTAssertNil(f.store.errorMessage)
     }
@@ -278,7 +254,7 @@ final class SidebarMultipleSelectionTests: FileOperationsTestCase {
     func testMoveToTrashKeepsEverySelectedItemWhenOneHasUnsavedChanges() async throws {
         let f = try await makeFixture()
         f.store.setOpenDocumentIDs([f.path("a.md")])
-        _ = await wait { f.store.documentText == "# a.md\n" }
+        _ = await waitUntil { f.store.documentText == "# a.md\n" }
         f.store.setDocumentText("# Unsaved")
         // The open a.md is selected, so ⌘-click adds Archive beside it.
         try await f.click("Archive", modifiers: .command)
@@ -291,45 +267,40 @@ final class SidebarMultipleSelectionTests: FileOperationsTestCase {
 
     // MARK: - Menus
 
+    /// A row's menu acts on the whole selection when the row is part of it, and on that row alone
+    /// when it is not: Move to Trash and Duplicate then never reach the selected items, and the
+    /// selection stays.
     func testARowMenuActsOnTheWholeSelectionOnlyWhenTheRowIsPartOfIt() async throws {
         let f = try await makeFixture()
         try await f.click("b.md")
         try await f.click("d.md", modifiers: .command)
-
-        let selectedRow = try XCTUnwrap(f.rowPaths.firstIndex(of: "d.md"))
-        f.harness.perform("Copy Path", in: f.harness.contextMenu(row: selectedRow))
+        func menu(_ row: String) throws -> NSMenu? {
+            f.harness.contextMenu(row: try XCTUnwrap(f.harness.rowIndex(row), row))
+        }
+        f.harness.perform("Copy Path", in: try menu("d.md"))
         XCTAssertEqual(f.harness.copiedPaths.suffix(2).map(\.path), [f.path("b.md"), f.path("d.md")])
+        f.harness.perform("Copy Path", in: try menu("c.md"))
+        XCTAssertEqual(f.harness.copiedPaths.last?.path, f.path("c.md"))
 
-        let otherRow = try XCTUnwrap(f.rowPaths.firstIndex(of: "c.md"))
-        f.harness.perform("Copy Path", in: f.harness.contextMenu(row: otherRow))
-        XCTAssertEqual(f.harness.copiedPaths.last?.path, f.path("c.md"), "A row outside the selection acts on itself")
-
-        f.harness.perform("Move to Trash", in: f.harness.contextMenu(row: selectedRow))
+        for row in ["c.md", "Archive"] {
+            f.harness.perform("Move to Trash", in: try menu(row))
+            await idle(f.store)
+            // The rows below take their new places before the next one is clicked.
+            await f.harness.waitUntilLaidOut()
+        }
+        XCTAssertNil(f.store.errorMessage)
+        XCTAssertEqual(names("", in: f.root), ["docs", "a.md", "b.md", "d.md"])
+        XCTAssertEqual(f.selected, ["b.md", "d.md"], "The selection stays")
+        f.harness.perform("Duplicate", in: try menu("a.md"))
         await idle(f.store)
-        XCTAssertFalse(names("", in: f.root).contains("b.md"))
-        XCTAssertFalse(names("", in: f.root).contains("d.md"))
-        XCTAssertTrue(names("", in: f.root).contains("c.md"))
-    }
+        XCTAssertEqual(names("", in: f.root), ["docs", "a.md", "a copy.md", "b.md", "d.md"])
 
-    /// Right-clicking a row outside a selection of several acts on that row alone: Move to Trash
-    /// and Duplicate never reach the selected items, and the selection stays.
-    func testARowMenuOutsideTheSelectionTrashesAndDuplicatesOnlyThatRow() async throws {
-        let f = try await makeFixture()
+        await f.harness.waitUntilLaidOut()
         try await f.click("b.md")
         try await f.click("d.md", modifiers: .command)
-        XCTAssertEqual(f.selected, ["b.md", "d.md"])
-
-        let c = try XCTUnwrap(f.rowPaths.firstIndex(of: "c.md"))
-        f.harness.perform("Move to Trash", in: f.harness.contextMenu(row: c))
+        f.harness.perform("Move to Trash", in: try menu("d.md"))
         await idle(f.store)
-        XCTAssertNil(f.store.errorMessage)
-        XCTAssertEqual(names("", in: f.root), ["Archive", "docs", "a.md", "b.md", "d.md"])
-        XCTAssertEqual(f.selected, ["b.md", "d.md"], "The selection stays")
-
-        let a = try XCTUnwrap(f.rowPaths.firstIndex(of: "a.md"))
-        f.harness.perform("Duplicate", in: f.harness.contextMenu(row: a))
-        await idle(f.store)
-        XCTAssertEqual(names("", in: f.root), ["Archive", "docs", "a.md", "a copy.md", "b.md", "d.md"])
+        XCTAssertEqual(names("", in: f.root), ["docs", "a.md", "a copy.md"])
     }
 
     /// Collapsing a folder hands its hidden selection, the open document included, to the folder's
@@ -361,7 +332,7 @@ final class SidebarMultipleSelectionTests: FileOperationsTestCase {
         try await f.click("c.md", modifiers: .shift)
 
         await f.harness.drag(from: try f.center(of: "c.md"), to: try f.center(of: "Archive"))
-        let moved = await wait { self.names("Archive", in: f.root) == ["keep.md", "b.md", "c.md"] && !f.store.isBusy }
+        let moved = await waitUntil { self.names("Archive", in: f.root) == ["keep.md", "b.md", "c.md"] && !f.store.isBusy }
         XCTAssertTrue(moved, "\(names("Archive", in: f.root))")
         XCTAssertEqual(f.selected, ["Archive/b.md", "Archive/c.md"], "The selection follows the items")
         XCTAssertEqual(f.store.fileOperationUndo.undoActionName, "Move 2 Items")
@@ -378,7 +349,7 @@ final class SidebarMultipleSelectionTests: FileOperationsTestCase {
         try await f.click("c.md", modifiers: .shift)
 
         await f.harness.drag(from: try f.center(of: "b.md"), to: try f.center(of: "Archive"), modifiers: .option)
-        let copied = await wait { self.names("Archive", in: f.root) == ["keep.md", "b.md", "c.md"] && !f.store.isBusy }
+        let copied = await waitUntil { self.names("Archive", in: f.root) == ["keep.md", "b.md", "c.md"] && !f.store.isBusy }
         XCTAssertTrue(copied, "\(names("Archive", in: f.root))")
         XCTAssertTrue(names("", in: f.root).isSuperset(of: ["b.md", "c.md"]), "The originals stay")
         XCTAssertEqual(f.store.fileOperationUndo.undoActionName, "Copy 2 Items")
@@ -395,16 +366,14 @@ final class SidebarMultipleSelectionTests: FileOperationsTestCase {
             node("top.md", .file),
         ]
         let rows = SidebarTreePresentation.visibleNodes(from: tree, expandedFolderIDs: ["/w/A", "/w/B"])
-        let frames = Dictionary(uniqueKeysWithValues: rows.enumerated().map { index, row in
-            (row.id, CGRect(x: 0, y: CGFloat(index) * 28, width: 200, height: 28))
-        })
+        let layout = SidebarRowLayout(top: 0, gutter: 0, rowHeight: 28, gap: 0, treeWidth: 200)
         func target(over rowIndex: Int, dragging urls: [String], copies: Bool = false) -> SidebarMoveDropTarget? {
             SidebarMoveDropTarget.resolve(
                 draggedRowID: "/w/top.md",
                 draggedItemURLs: urls.map { URL(fileURLWithPath: $0) },
                 location: CGPoint(x: 10, y: CGFloat(rowIndex) * 28 + 14),
                 rows: rows,
-                rowFrames: frames,
+                rowLayout: layout,
                 treeSize: CGSize(width: 200, height: 400),
                 workspaceURL: root,
                 copies: copies
@@ -469,7 +438,7 @@ final class SidebarMultipleSelectionTests: FileOperationsTestCase {
         XCTAssertTrue(store.hasPendingCut)
         XCTAssertTrue(store.pasteFromPasteboard(pasteboard, into: root.appendingPathComponent("Inbox")))
         await settle(store)
-        _ = await wait { self.names("Inbox", in: root) == ["a.md", "b.md"] && !store.isBusy }
+        _ = await waitUntil { self.names("Inbox", in: root) == ["a.md", "b.md"] && !store.isBusy }
         XCTAssertEqual(names("Inbox", in: root), ["a.md", "b.md"])
         XCTAssertEqual(try String(contentsOf: root.appendingPathComponent("Index.md"), encoding: .utf8), "[a](Inbox/a.md)\n", "Links follow, as a single move's do")
         XCTAssertFalse(store.hasPendingCut, "The Cut ends")

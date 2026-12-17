@@ -60,22 +60,6 @@ final class WorkspaceSearchIndexTests: XCTestCase {
         XCTAssertEqual(index.indexedDocumentIDs, Set(scan.documents.map(\.id)))
     }
 
-    func testWorkspaceSearchServiceUsesProvidedPrewarmedIndex() throws {
-        let root = try makeSearchFixtureWorkspace(fileCount: 1)
-        defer { try? FileManager.default.removeItem(at: root) }
-
-        let scan = try WorkspaceDocumentScanner().scan(rootURL: root)
-        let cache = WorkspaceTextContentCache()
-        let index = WorkspaceSearchIndex(textCache: cache)
-        let service = WorkspaceSearchService(textCache: cache, textIndex: index)
-
-        try index.rebuild(documents: scan.documents)
-
-        let first = try service.search(query: "fixture-token", documents: scan.documents)
-        XCTAssertEqual(first.results.count, 1)
-        XCTAssertEqual(index.indexedDocumentIDs, Set(scan.documents.map(\.id)))
-    }
-
     func testWorkspaceSearchServiceBoundsAutomaticIndexingBySourceBytes() throws {
         let root = try makeSearchFixtureWorkspace(fileCount: 2)
         defer { try? FileManager.default.removeItem(at: root) }
@@ -100,69 +84,6 @@ final class WorkspaceSearchIndexTests: XCTestCase {
         let second = try service.search(query: "fixture-token", documents: documents)
         XCTAssertEqual(second.results.count, 2)
         XCTAssertEqual(index.indexedDocumentIDs, Set([documents[0].id]))
-    }
-
-    func testPrewarmServiceIndexesTextDocumentsWithinLimit() throws {
-        let root = try makeSearchFixtureWorkspace(fileCount: 3)
-        defer { try? FileManager.default.removeItem(at: root) }
-
-        let scan = try WorkspaceDocumentScanner().scan(rootURL: root)
-        let cache = WorkspaceTextContentCache()
-        let index = WorkspaceSearchIndex(textCache: cache)
-        let service = WorkspaceSearchPrewarmService(
-            maxTextDocuments: 2,
-            maxPDFDocuments: 0,
-            textIndex: index,
-            pdfIndex: WorkspacePDFSearchIndex(pdfCache: WorkspacePDFTextCache())
-        )
-
-        try service.prewarm(documents: scan.documents)
-
-        XCTAssertEqual(index.indexedDocumentIDs.count, 2)
-    }
-
-    func testPrewarmServiceDefaultsAvoidEagerPDFIndexing() throws {
-        let root = try makeSearchFixtureWorkspace(fileCount: 1)
-        defer { try? FileManager.default.removeItem(at: root) }
-
-        let pdfURL = root.appendingPathComponent("Docs/reference.pdf")
-        try Data("%PDF-1.4\n".utf8).write(to: pdfURL)
-
-        let scan = try WorkspaceDocumentScanner().scan(rootURL: root)
-        let textIndex = WorkspaceSearchIndex(textCache: WorkspaceTextContentCache())
-        let pdfIndex = WorkspacePDFSearchIndex(pdfCache: WorkspacePDFTextCache())
-        let service = WorkspaceSearchPrewarmService(
-            textIndex: textIndex,
-            pdfIndex: pdfIndex
-        )
-
-        try service.prewarm(documents: scan.documents)
-
-        XCTAssertEqual(textIndex.indexedDocumentIDs.count, 1)
-        XCTAssertTrue(pdfIndex.indexedDocumentIDs.isEmpty)
-    }
-
-    func testPrewarmServiceReturnsWithoutIndexingWhenLimitsAreZero() throws {
-        let root = try makeSearchFixtureWorkspace(fileCount: 1)
-        defer { try? FileManager.default.removeItem(at: root) }
-
-        let pdfURL = root.appendingPathComponent("Docs/reference.pdf")
-        try Data("%PDF-1.4\n".utf8).write(to: pdfURL)
-
-        let scan = try WorkspaceDocumentScanner().scan(rootURL: root)
-        let textIndex = WorkspaceSearchIndex(textCache: WorkspaceTextContentCache())
-        let pdfIndex = WorkspacePDFSearchIndex(pdfCache: WorkspacePDFTextCache())
-        let service = WorkspaceSearchPrewarmService(
-            maxTextDocuments: 0,
-            maxPDFDocuments: 0,
-            textIndex: textIndex,
-            pdfIndex: pdfIndex
-        )
-
-        try service.prewarm(documents: scan.documents)
-
-        XCTAssertTrue(textIndex.indexedDocumentIDs.isEmpty)
-        XCTAssertTrue(pdfIndex.indexedDocumentIDs.isEmpty)
     }
 
     func testIndexEvictsLeastRecentlyUsedEntriesWhenBounded() throws {

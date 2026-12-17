@@ -17,7 +17,6 @@ struct MarkdownSymbolQuickOpenView: View {
             zoomScale: zoomScale,
             panelHeight: MonknotCommandOverlayMetrics.panelHeight(
                 rows: state.matches.count,
-                hasFooter: true,
                 theme: theme,
                 zoomScale: zoomScale
             ),
@@ -25,7 +24,7 @@ struct MarkdownSymbolQuickOpenView: View {
         ) {
             VStack(spacing: 0) {
                 MonknotCommandOverlayField(
-                    systemImage: MonknotWorkspaceIcons.outline,
+                    icon: .outline,
                     placeholder: "Go to heading…",
                     text: Binding(
                         get: { state.query },
@@ -45,18 +44,6 @@ struct MarkdownSymbolQuickOpenView: View {
                 MonknotCommandOverlaySeparator(theme: theme)
 
                 resultBody
-
-                if !state.matches.isEmpty {
-                    MonknotCommandOverlayFooter(
-                        hints: [
-                            .init(keys: "↑↓", action: "Choose"),
-                            .init(keys: "↩", action: "Go"),
-                            .init(keys: "Esc", action: "Close"),
-                        ],
-                        theme: theme,
-                        zoomScale: zoomScale
-                    )
-                }
             }
         }
         .onAppear { focusSearchField() }
@@ -72,9 +59,6 @@ struct MarkdownSymbolQuickOpenView: View {
             emptyTitle: state.query.isEmpty
                 ? "No headings in this document"
                 : "No headings match “\(state.query)”",
-            emptyMessage: state.query.isEmpty
-                ? "Add a Markdown heading, then try again."
-                : "Try a shorter part of the heading name.",
             theme: theme,
             zoomScale: zoomScale,
             hover: state.select(index:)

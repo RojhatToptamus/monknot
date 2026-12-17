@@ -172,6 +172,9 @@ struct MarkdownWordCountLabel: View {
     let zoomScale: Double
     let statistics: MarkdownTextStatistics?
 
+    /// An empty note has nothing to count.
+    private var isShown: Bool { (statistics?.wordCount ?? 0) > 0 }
+
     var body: some View {
         Text(statistics.map { Self.wordCountLabel($0.wordCount) } ?? "")
             .font(MonknotTypography.rowDetail(theme: theme, zoomScale: zoomScale))
@@ -182,11 +185,11 @@ struct MarkdownWordCountLabel: View {
             .padding(.horizontal, MonknotMetrics.interfaceDensity(8, theme: theme, zoomScale: zoomScale))
             .padding(.vertical, MonknotMetrics.interfaceDensity(4, theme: theme, zoomScale: zoomScale))
             .background(theme.surfaceColor.opacity(0.92), in: Capsule())
-            .opacity(statistics == nil ? 0 : 1)
+            .opacity(isShown ? 1 : 0)
             .help(statistics.map(Self.statisticsDescription) ?? "")
             .accessibilityLabel(statistics.map(Self.statisticsDescription) ?? "")
-            .accessibilityHidden(statistics == nil)
-            .allowsHitTesting(statistics != nil)
+            .accessibilityHidden(!isShown)
+            .allowsHitTesting(isShown)
     }
 
     static func wordCountLabel(_ wordCount: Int) -> String {

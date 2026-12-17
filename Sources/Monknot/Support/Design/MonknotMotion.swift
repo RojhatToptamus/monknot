@@ -1,8 +1,9 @@
+import MonknotCore
 import QuartzCore
 import SwiftUI
 
 /// Monknot's two timings (design.md §11): 120 ms ease-out for anything small that changes state or
-/// comes and goes, and AppKit's 250 ms split-view transition for anything that moves a pane.
+/// comes and goes, and 240 ms on one curve for anything that moves a pane.
 enum MonknotMotion {
     /// Hover, press, selection and focus fade their colour; a mark that comes and goes (a tab's
     /// close button, a focus ring, a toast) fades; a disclosure chevron turns.
@@ -12,9 +13,10 @@ enum MonknotMotion {
     static let surfaceEntranceDuration: Double = 0.15
     static let surfaceExitDuration: Double = 0.09
     static let surfaceEntranceScale: CGFloat = 0.97
-    /// Every pane movement is the standard macOS split-view transition: the sidebar and terminal
-    /// opening and closing, and the terminal taking the full width and giving it back.
-    static let paneTransitionDuration: Double = 0.25
+    /// Every pane movement: the sidebar and terminal opening and closing, and the terminal taking the
+    /// full width and giving it back. The curve answers the click at once and settles gently.
+    static let paneTransitionDuration: Double = 0.24
+    static let paneCurve = MotionCurve(0.3, 0.1, 0.1, 1)
     /// How far a surface that comes and goes on its own (a toast) rises as it appears.
     static let fadeUpDistance: CGFloat = 4
 
@@ -41,18 +43,10 @@ enum MonknotMotion {
         .easeOut(duration: surfaceExitDuration)
     }
 
-    /// The SwiftUI side of the pane transition, on the same ease-in-ease-out curve as AppKit's.
-    static var paneTransition: Animation {
-        .timingCurve(0.42, 0, 0.58, 1, duration: paneTransitionDuration)
-    }
-
     static var paneTimingFunction: CAMediaTimingFunction {
-        CAMediaTimingFunction(name: .easeInEaseOut)
-    }
-
-    /// Reduce Motion shows and hides panes instantly.
-    static func paneTransition(reduceMotion: Bool) -> Animation? {
-        reduceMotion ? nil : paneTransition
+        CAMediaTimingFunction(
+            controlPoints: Float(paneCurve.x1), Float(paneCurve.y1), Float(paneCurve.x2), Float(paneCurve.y2)
+        )
     }
 
     /// fadeUp: in from 4 pt below, and back out the same way; a plain fade with Reduce Motion.

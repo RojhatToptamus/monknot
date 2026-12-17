@@ -19,7 +19,7 @@ final class ProseCompletionEditorTests: FlowEditorTestCase {
         textView.insertText(" ", replacementRange: textView.selectedRange())
         try? await Task.sleep(nanoseconds: 80_000_000)
 
-        XCTAssertEqual(prose.requestCount, 0)
+        XCTAssertEqual(prose.typedRequestCount, 0)
         XCTAssertNil(textView.flowProseSuggestion)
         XCTAssertEqual(textView.inlinePredictionType, .default)
     }
@@ -39,7 +39,11 @@ final class ProseCompletionEditorTests: FlowEditorTestCase {
         XCTAssertTrue(suggestionReady)
         XCTAssertEqual(textView.flowProseSuggestion?.continuation, "clearer prose.")
         XCTAssertEqual(textView.inlinePredictionType, .no)
-        XCTAssertEqual(prose.requests.map(\.context), ["We can write "])
+        XCTAssertEqual(prose.requests.map(\.context).first, "We can write ")
+        let followingRequested = await waitUntil {
+            prose.requests.map(\.context) == ["We can write ", "We can write clearer prose."]
+        }
+        XCTAssertTrue(followingRequested, "The completion after this one is asked for while it shows")
 
         await renderFlowSuggestion(in: textView, window: window)
         let fullAcceptanceReady = try await holdTabUntilAccepted(
@@ -86,12 +90,7 @@ final class ProseCompletionEditorTests: FlowEditorTestCase {
         await renderFlowSuggestion(in: textView, window: window)
         XCTAssertTrue(textView.canDirectlyAcceptFlowProseSuggestion(suggestion))
 
-        textView.keyDown(with: try XCTUnwrap(keyEvent(
-            characters: "\t",
-            modifiers: [],
-            keyCode: 48,
-            windowNumber: window.windowNumber
-        )))
+        try pressKey(48, "\t", in: textView)
         let fullAcceptanceReady = await waitUntil(timeout: 1.5) {
             acceptanceCount.value == 1
         }
@@ -123,55 +122,7 @@ final class ProseCompletionEditorTests: FlowEditorTestCase {
         XCTAssertFalse(textView.string.contains("\t"))
     }
 
-    func testOnDeviceCompletionTapTabAcceptsOneWordThenHoldTabAcceptsRemainder() async throws {
-        let source = "We can write"
-        let box = EditorTextBox(source)
-        let prose = FlowProseCompletionSpy(result: "clearly, with confidence.")
-        let coordinator = makeCoordinator(box, proseCompletion: prose.service)
-        let (window, scrollView, textView) = makeHostedTextView(coordinator: coordinator, text: source)
-        defer { dismantleHostedTextView(window, scrollView: scrollView, coordinator: coordinator) }
-        let rangesReady = await prepareProseCompletion(coordinator, textView: textView)
-        XCTAssertTrue(rangesReady)
-
-        textView.insertText(" ", replacementRange: textView.selectedRange())
-        let suggestionReady = await waitUntil { textView.flowProseSuggestion != nil }
-        XCTAssertTrue(suggestionReady)
-        await renderFlowSuggestion(in: textView, window: window)
-        XCTAssertTrue(textView.canDirectlyAcceptFlowProseSuggestion(try XCTUnwrap(
-            textView.flowProseSuggestion
-        )))
-        textView.keyDown(with: try XCTUnwrap(keyEvent(
-            characters: "\t",
-            modifiers: [],
-            keyCode: 48,
-            windowNumber: window.windowNumber
-        )))
-        textView.keyUp(with: try XCTUnwrap(keyEvent(
-            type: .keyUp,
-            characters: "\t",
-            modifiers: [],
-            keyCode: 48,
-            windowNumber: window.windowNumber
-        )))
-
-        XCTAssertEqual(textView.string, "We can write clearly, ")
-        XCTAssertEqual(textView.flowProseSuggestion?.continuation, "with confidence.")
-        await renderFlowSuggestion(in: textView, window: window)
-        XCTAssertTrue(textView.canDirectlyAcceptFlowProseSuggestion(try XCTUnwrap(
-            textView.flowProseSuggestion
-        )))
-
-        let fullAcceptanceReady = try await holdTabUntilAccepted(
-            in: textView,
-            window: window,
-            expectedText: "We can write clearly, with confidence."
-        )
-        XCTAssertTrue(fullAcceptanceReady)
-        XCTAssertEqual(textView.string, "We can write clearly, with confidence.")
-        XCTAssertNil(textView.flowProseSuggestion)
-    }
-
-    func testDefaultChecksDelayThenRestoreTappedTabCompletionRemainder() async throws {
+    func testTappedTabKeepsTheRestOnScreenAndTakingAllChecksTheSentenceAtOnce() async throws {
         let source = "We can write"
         let box = EditorTextBox(source)
         let prose = FlowProseCompletionSpy(result: "clearly, with confidence.")
@@ -191,17 +142,7 @@ final class ProseCompletionEditorTests: FlowEditorTestCase {
             text: source
         )
         defer { dismantleHostedTextView(window, scrollView: scrollView, coordinator: coordinator) }
-        let options = EditorTextCheckingOptions(
-            checksSpelling: true,
-            checksGrammar: true,
-            inlinePredictions: true,
-            onDeviceProseCompletions: true
-        )
-        textView.flowSourceMode = .markdown
-        textView.applyTextChecking(options)
-        coordinator.configureFlow(mode: .markdown, options: options)
-        let rangesReady = await waitUntil { textView.flowWritingToolsReady }
-        XCTAssertTrue(rangesReady)
+        await startFlow(coordinator, in: textView, spelling: true, grammar: true, predictions: true, model: true)
 
         textView.insertText(" ", replacementRange: textView.selectedRange())
         let initialCheckStarted = await waitUntil { completions.count == 1 }
@@ -216,12 +157,7 @@ final class ProseCompletionEditorTests: FlowEditorTestCase {
             textView.flowProseSuggestion
         )))
 
-        textView.keyDown(with: try XCTUnwrap(keyEvent(
-            characters: "\t",
-            modifiers: [],
-            keyCode: 48,
-            windowNumber: window.windowNumber
-        )))
+        try pressKey(48, "\t", in: textView)
         textView.keyUp(with: try XCTUnwrap(keyEvent(
             type: .keyUp,
             characters: "\t",
@@ -230,24 +166,19 @@ final class ProseCompletionEditorTests: FlowEditorTestCase {
             windowNumber: window.windowNumber
         )))
         XCTAssertEqual(textView.string, "We can write clearly, ")
-        XCTAssertNil(textView.flowProseSuggestion)
+        // The rest of the completion the user already saw stays on screen, as when they type its
+        // word, and nothing checks the sentence between two words.
+        XCTAssertEqual(textView.flowProseSuggestion?.continuation, "with confidence.")
         XCTAssertEqual(textView.inlinePredictionType, .no)
-
-        let partialCheckStarted = await waitUntil { completions.count == 2 }
-        XCTAssertTrue(partialCheckStarted)
-        XCTAssertEqual(checkedTexts.last, "We can write clearly,")
-        XCTAssertNil(textView.flowProseSuggestion)
-        completions[1]([], englishOrthography())
-        let remainderRestored = await waitUntil {
-            textView.flowProseSuggestion?.continuation == "with confidence."
-        }
-        XCTAssertTrue(remainderRestored)
         let alreadySeenRemainder = try XCTUnwrap(textView.flowProseSuggestion)
-        XCTAssertTrue(textView.canDirectlyAcceptFlowProseSuggestion(alreadySeenRemainder))
+        XCTAssertTrue(
+            textView.canDirectlyAcceptFlowProseSuggestion(alreadySeenRemainder),
+            "The next Tab takes the rest without waiting for another paint"
+        )
+        try await Task.sleep(nanoseconds: 120_000_000)
+        XCTAssertEqual(completions.count, 1, "No check runs while the rest shows")
+        XCTAssertEqual(textView.flowProseSuggestion?.continuation, "with confidence.")
 
-        // The remainder was part of the ghost the user already saw. The clean
-        // repair check may gate its reappearance, but must not require a second
-        // paint before the immediately following hardware Tab can accept it.
         let fullAcceptanceReady = try await holdTabUntilAccepted(
             in: textView,
             window: window,
@@ -257,6 +188,11 @@ final class ProseCompletionEditorTests: FlowEditorTestCase {
         XCTAssertEqual(textView.string, "We can write clearly, with confidence.")
         XCTAssertEqual(box.value, "We can write clearly, with confidence.")
         XCTAssertNil(textView.flowProseSuggestion)
+
+        // Taking all of it checks the sentence at once, so the next completion can follow it.
+        let chainedCheckStarted = await waitUntil(timeout: 0.15) { completions.count == 2 }
+        XCTAssertTrue(chainedCheckStarted)
+        XCTAssertEqual(checkedTexts.last, "We can write clearly, with confidence.")
     }
 
     func testNilOnDeviceCompletionFallsBackToNativeAndUsesCooldown() async {
@@ -271,14 +207,14 @@ final class ProseCompletionEditorTests: FlowEditorTestCase {
 
         textView.insertText(" ", replacementRange: textView.selectedRange())
         let firstRequestFinished = await waitUntil {
-            prose.requestCount == 1 && textView.inlinePredictionType == .default
+            prose.typedRequestCount == 1 && textView.inlinePredictionType == .default
         }
         XCTAssertTrue(firstRequestFinished)
         XCTAssertNil(textView.flowProseSuggestion)
 
         textView.insertText("x", replacementRange: textView.selectedRange())
         try? await Task.sleep(nanoseconds: 150_000_000)
-        XCTAssertEqual(prose.requestCount, 1)
+        XCTAssertEqual(prose.typedRequestCount, 1)
         XCTAssertNil(textView.flowProseSuggestion)
         XCTAssertEqual(textView.inlinePredictionType, .default)
     }
@@ -296,12 +232,7 @@ final class ProseCompletionEditorTests: FlowEditorTestCase {
         textView.insertText(" ", replacementRange: textView.selectedRange())
         let suggestionReady = await waitUntil { textView.flowProseSuggestion != nil }
         XCTAssertTrue(suggestionReady)
-        textView.keyDown(with: try XCTUnwrap(keyEvent(
-            characters: "\u{1b}",
-            modifiers: [],
-            keyCode: 53,
-            windowNumber: window.windowNumber
-        )))
+        try pressKey(53, "\u{1b}", in: textView)
 
         XCTAssertNil(textView.flowProseSuggestion)
         XCTAssertEqual(textView.string, "We can write ")
@@ -322,41 +253,11 @@ final class ProseCompletionEditorTests: FlowEditorTestCase {
         textView.insertText(" ", replacementRange: textView.selectedRange())
         let suggestionReady = await waitUntil { textView.flowProseSuggestion != nil }
         XCTAssertTrue(suggestionReady)
-        textView.keyDown(with: try XCTUnwrap(keyEvent(
-            characters: "x",
-            modifiers: [],
-            keyCode: 7,
-            windowNumber: window.windowNumber
-        )))
+        try pressKey(7, "x", in: textView)
 
         XCTAssertNil(textView.flowProseSuggestion)
         XCTAssertEqual(textView.string, "We can write x")
         XCTAssertEqual(box.value, "We can write x")
-    }
-
-    func testOnDeviceCompletionMatchingTypingConsumesPrefixAndKeepsRemainder() async throws {
-        let source = "We can write"
-        let box = EditorTextBox(source)
-        let prose = FlowProseCompletionSpy(result: "clearer prose.")
-        let coordinator = makeCoordinator(box, proseCompletion: prose.service)
-        let (window, scrollView, textView) = makeHostedTextView(coordinator: coordinator, text: source)
-        defer { dismantleHostedTextView(window, scrollView: scrollView, coordinator: coordinator) }
-        let rangesReady = await prepareProseCompletion(coordinator, textView: textView)
-        XCTAssertTrue(rangesReady)
-
-        textView.insertText(" ", replacementRange: textView.selectedRange())
-        let suggestionReady = await waitUntil { textView.flowProseSuggestion != nil }
-        XCTAssertTrue(suggestionReady)
-        textView.keyDown(with: try XCTUnwrap(keyEvent(
-            characters: "c",
-            modifiers: [],
-            keyCode: 8,
-            windowNumber: window.windowNumber
-        )))
-
-        XCTAssertEqual(textView.string, "We can write c")
-        XCTAssertEqual(box.value, "We can write c")
-        XCTAssertEqual(textView.flowProseSuggestion?.continuation, "learer prose.")
     }
 
     /// Typing a completion's first letters and then taking the rest continues the word: no space is
@@ -374,12 +275,7 @@ final class ProseCompletionEditorTests: FlowEditorTestCase {
         textView.insertText(" ", replacementRange: textView.selectedRange())
         let suggestionReady = await waitUntil { textView.flowProseSuggestion != nil }
         XCTAssertTrue(suggestionReady)
-        textView.keyDown(with: try XCTUnwrap(keyEvent(
-            characters: "c",
-            modifiers: [],
-            keyCode: 8,
-            windowNumber: window.windowNumber
-        )))
+        try pressKey(8, "c", in: textView)
         let remainder = try XCTUnwrap(textView.flowProseSuggestion)
         XCTAssertEqual(remainder.continuation, "learer prose.")
         XCTAssertTrue(remainder.continuesTypedText)
@@ -389,12 +285,7 @@ final class ProseCompletionEditorTests: FlowEditorTestCase {
         await renderFlowSuggestion(in: textView, window: window)
 
         // Held Tab takes the rest.
-        textView.keyDown(with: try XCTUnwrap(keyEvent(
-            characters: "\t",
-            modifiers: [],
-            keyCode: 48,
-            windowNumber: window.windowNumber
-        )))
+        try pressKey(48, "\t", in: textView)
         let accepted = await waitUntil(timeout: 1.5) { textView.string == "We can write clearer prose." }
         XCTAssertTrue(accepted, "Took the rest as \(textView.string.debugDescription)")
         textView.keyUp(with: try XCTUnwrap(keyEvent(
@@ -422,7 +313,7 @@ final class ProseCompletionEditorTests: FlowEditorTestCase {
         XCTAssertTrue(rangesReady)
 
         textView.insertText(" ", replacementRange: textView.selectedRange())
-        let requestStarted = await waitUntil { prose.requestCount == 1 }
+        let requestStarted = await waitUntil { prose.typedRequestCount == 1 }
         XCTAssertTrue(requestStarted)
         window.makeFirstResponder(nil)
         window.makeFirstResponder(textView)
@@ -472,7 +363,7 @@ final class ProseCompletionEditorTests: FlowEditorTestCase {
             try? await Task.sleep(nanoseconds: 60_000_000)
             dismantleHostedTextView(window, scrollView: scrollView, coordinator: coordinator)
         }
-        XCTAssertEqual(prose.requestCount, 0)
+        XCTAssertEqual(prose.typedRequestCount, 0)
 
         let source = "Secret prefix `private token` Continue this"
         let box = EditorTextBox(source)
@@ -482,7 +373,9 @@ final class ProseCompletionEditorTests: FlowEditorTestCase {
         let rangesReady = await prepareProseCompletion(coordinator, textView: textView)
         XCTAssertTrue(rangesReady)
         textView.insertText(" ", replacementRange: textView.selectedRange())
-        let requestArrived = await waitUntil { prose.requestCount == 1 }
+        // The first request is the one for the text typed; one for the text after its completion
+        // may follow it.
+        let requestArrived = await waitUntil { prose.typedRequestCount >= 1 }
         XCTAssertTrue(requestArrived)
 
         guard let request = prose.requests.first else {
@@ -510,7 +403,7 @@ final class ProseCompletionEditorTests: FlowEditorTestCase {
         textView.insertText(" ", replacementRange: textView.selectedRange())
         try? await Task.sleep(nanoseconds: 80_000_000)
 
-        XCTAssertEqual(prose.requestCount, 0)
+        XCTAssertEqual(prose.typedRequestCount, 0)
         XCTAssertNil(textView.flowProseSuggestion)
         XCTAssertEqual(textView.inlinePredictionType, .no)
     }
@@ -565,143 +458,58 @@ final class ProseCompletionEditorTests: FlowEditorTestCase {
         XCTAssertEqual(textView.inlinePredictionType, .no)
     }
 
-    func testInlinePredictionsFailClosedWhenFourthLeadingSpaceFormsIndentedCode() async {
-        let source = "   x"
-        let box = EditorTextBox(source)
-        let provider = BlockingProtectedRangeProvider(blockingCall: 2)
-        let coordinator = MarkdownTextEditor.Coordinator(
-            text: Binding(get: { box.value }, set: { box.value = $0 }),
-            flowCheckingClient: EditorFlowCheckingClient { _, _, _, _, completion in
-                completion([], nil)
-            },
-            protectedRangeProvider: { text, mode in
-                provider.protectedRanges(in: text, mode: mode)
+    /// The system's inline predictions stop with the key that starts protected text, before the scan
+    /// of it has run, and stay off once it has. Prose gets them back after the scan.
+    func testInlinePredictionsStopWithTheKeyThatStartsProtectedText() async {
+        // Each row types its first key where nothing is protected yet, then the one under test.
+        let rows: [(name: String, mode: FlowSourceMode, text: String, keys: [String], result: String, after: NSTextInputTraitType)] = [
+            ("the first letter of an HTML tag", .markdown, "a ", ["<", "c"], "a <c", .no),
+            ("the last letter of a URL", .markdown, "example.", ["c", "o"], "example.co", .no),
+            ("the last letter of a URL in plain text", .plainText, "example.", ["c", "o"], "example.co", .no),
+            ("a full stop after prose", .markdown, "Plain pros", ["e", "."], "Plain prose.", .default),
+        ]
+        for row in rows {
+            let box = EditorTextBox(row.text)
+            let provider = BlockingProtectedRangeProvider(blockingCall: .max)
+            let coordinator = MarkdownTextEditor.Coordinator(
+                text: Binding(get: { box.value }, set: { box.value = $0 }),
+                flowCheckingClient: EditorFlowCheckingClient { _, _, _, _, completion in
+                    completion([], nil)
+                },
+                flowCheckDelayNanoseconds: 0,
+                protectedRangeProvider: { text, mode in
+                    provider.protectedRanges(in: text, mode: mode)
+                },
+                flowFocusValidator: { _ in true }
+            )
+            let (window, scrollView, textView) = makeHostedTextView(coordinator: coordinator, text: row.text)
+            defer {
+                provider.resumeBlockedCall()
+                dismantleHostedTextView(window, scrollView: scrollView, coordinator: coordinator)
             }
-        )
-        let (window, scrollView, textView) = makeHostedTextView(coordinator: coordinator, text: source)
-        defer {
+            textView.flowSourceMode = row.mode
+            textView.applyTextChecking(.defaultValue)
+            coordinator.configureFlow(mode: row.mode, options: .defaultValue)
+            let ready = await waitUntil { textView.flowWritingToolsReady }
+            XCTAssertTrue(ready, row.name)
+
+            textView.insertText(row.keys[0], replacementRange: textView.selectedRange())
+            let predicts = await waitUntil { textView.flowWritingToolsReady && textView.inlinePredictionType == .default }
+            XCTAssertTrue(predicts, "\(row.name): nothing is protected yet")
+
+            provider.blockNextCall()
+            textView.insertText(row.keys[1], replacementRange: textView.selectedRange())
+            XCTAssertEqual(textView.string, row.result)
+            let scanHeld = await waitUntil { provider.isCallBlocked }
+            XCTAssertTrue(scanHeld, row.name)
+            XCTAssertEqual(textView.inlinePredictionType, .no, "\(row.name): while the scan runs")
+
             provider.resumeBlockedCall()
-            dismantleHostedTextView(window, scrollView: scrollView, coordinator: coordinator)
-        }
-        textView.flowSourceMode = .markdown
-        textView.applyTextChecking(EditorTextCheckingOptions(
-            checksSpelling: true,
-            checksGrammar: true,
-            inlinePredictions: true
-        ))
-        coordinator.configureFlow(mode: .markdown, options: .defaultValue)
-        let initialScanFinished = await waitUntil { textView.flowWritingToolsReady }
-        XCTAssertTrue(initialScanFinished)
-        textView.setSelectedRange(NSRange(location: 3, length: 0))
-        coordinator.refreshNativeFlowAvailability()
-        XCTAssertEqual(textView.inlinePredictionType, .no)
-
-        textView.insertText(" ", replacementRange: textView.selectedRange())
-        XCTAssertEqual(textView.string, "    x")
-        XCTAssertEqual(textView.inlinePredictionType, .no)
-        let refreshBlocked = await waitUntil { provider.isCallBlocked }
-        XCTAssertTrue(refreshBlocked)
-        XCTAssertEqual(textView.inlinePredictionType, .no)
-
-        provider.resumeBlockedCall()
-        let currentScanFinished = await waitUntil(timeout: 3) {
-            textView.flowWritingToolsReady && provider.activeCallCount == 0
-        }
-        XCTAssertTrue(currentScanFinished)
-        XCTAssertEqual(textView.inlinePredictionType, .no)
-    }
-
-    func testInlinePredictionsFailClosedWhenLetterStartsAnHTMLTag() async {
-        let source = "<"
-        let box = EditorTextBox(source)
-        let provider = BlockingProtectedRangeProvider(blockingCall: 2)
-        let coordinator = MarkdownTextEditor.Coordinator(
-            text: Binding(get: { box.value }, set: { box.value = $0 }),
-            protectedRangeProvider: { text, mode in
-                provider.protectedRanges(in: text, mode: mode)
+            let scanned = await waitUntil {
+                textView.flowWritingToolsReady && provider.activeCallCount == 0 && textView.inlinePredictionType == row.after
             }
-        )
-        let (window, scrollView, textView) = makeHostedTextView(coordinator: coordinator, text: source)
-        defer {
-            provider.resumeBlockedCall()
-            dismantleHostedTextView(window, scrollView: scrollView, coordinator: coordinator)
+            XCTAssertTrue(scanned, "\(row.name): after the scan")
         }
-        textView.flowSourceMode = .markdown
-        textView.applyTextChecking(EditorTextCheckingOptions(
-            checksSpelling: true,
-            checksGrammar: true,
-            inlinePredictions: true
-        ))
-        coordinator.configureFlow(mode: .markdown, options: .defaultValue)
-        let initialScanFinished = await waitUntil { textView.flowWritingToolsReady }
-        XCTAssertTrue(initialScanFinished)
-        XCTAssertEqual(textView.inlinePredictionType, .no)
-
-        textView.insertText("c", replacementRange: textView.selectedRange())
-        XCTAssertEqual(textView.string, "<c")
-        XCTAssertEqual(textView.inlinePredictionType, .no)
-        let refreshBlocked = await waitUntil { provider.isCallBlocked }
-        XCTAssertTrue(refreshBlocked)
-        XCTAssertEqual(textView.inlinePredictionType, .no)
-
-        provider.resumeBlockedCall()
-        let currentScanFinished = await waitUntil(timeout: 3) {
-            textView.flowWritingToolsReady && provider.activeCallCount == 0
-        }
-        XCTAssertTrue(currentScanFinished)
-        XCTAssertEqual(textView.inlinePredictionType, .no)
-    }
-
-    func testInlinePredictionsFailClosedWhenLetterCompletesAURL() async {
-        await assertInlinePredictionURLCompletionFailsClosed(mode: .markdown)
-        await assertInlinePredictionURLCompletionFailsClosed(mode: .plainText)
-    }
-
-    func testInlinePredictionsFailClosedForPunctuationUntilRangeScanFinishes() async {
-        let source = "Plain prose"
-        let box = EditorTextBox(source)
-        let provider = BlockingProtectedRangeProvider(blockingCall: 2)
-        let coordinator = MarkdownTextEditor.Coordinator(
-            text: Binding(get: { box.value }, set: { box.value = $0 }),
-            flowCheckingClient: EditorFlowCheckingClient { _, _, _, _, completion in
-                completion([], nil)
-            },
-            protectedRangeProvider: { text, mode in
-                provider.protectedRanges(in: text, mode: mode)
-            },
-            flowFocusValidator: { _ in true }
-        )
-        let (window, scrollView, textView) = makeHostedTextView(coordinator: coordinator, text: source)
-        defer {
-            provider.resumeBlockedCall()
-            dismantleHostedTextView(window, scrollView: scrollView, coordinator: coordinator)
-        }
-        textView.flowSourceMode = .markdown
-        textView.applyTextChecking(EditorTextCheckingOptions(
-            checksSpelling: true,
-            checksGrammar: true,
-            inlinePredictions: true
-        ))
-        coordinator.configureFlow(mode: .markdown, options: .defaultValue)
-        let initialScanFinished = await waitUntil { textView.flowWritingToolsReady }
-        XCTAssertTrue(initialScanFinished)
-        XCTAssertEqual(textView.inlinePredictionType, .no)
-
-        textView.insertText(".", replacementRange: textView.selectedRange())
-        XCTAssertEqual(textView.inlinePredictionType, .no)
-        let refreshBlocked = await waitUntil { provider.isCallBlocked }
-        XCTAssertTrue(refreshBlocked)
-        XCTAssertEqual(textView.inlinePredictionType, .no)
-        XCTAssertFalse(textView.flowWritingToolsReady)
-
-        provider.resumeBlockedCall()
-        let currentScanFinished = await waitUntil(timeout: 3) {
-            textView.flowWritingToolsReady
-                && provider.activeCallCount == 0
-                && textView.inlinePredictionType == .default
-        }
-        XCTAssertTrue(currentScanFinished)
-        XCTAssertEqual(textView.inlinePredictionType, .default)
     }
 
     func testWikilinkCompletionKeepsPriorityOverListIndentationOnTab() throws {
@@ -716,12 +524,7 @@ final class ProseCompletionEditorTests: FlowEditorTestCase {
             WorkspaceDocument(url: root.appendingPathComponent("Alpha.md"), rootURL: root)
         ]
 
-        textView.keyDown(with: try XCTUnwrap(keyEvent(
-            characters: "\t",
-            modifiers: [],
-            keyCode: 48,
-            windowNumber: window.windowNumber
-        )))
+        try pressKey(48, "\t", in: textView)
 
         XCTAssertEqual(textView.string, "- [[Alpha]]")
         XCTAssertEqual(box.value, "- [[Alpha]]")

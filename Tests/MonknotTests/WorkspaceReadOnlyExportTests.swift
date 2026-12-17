@@ -14,7 +14,6 @@ final class WorkspaceReadOnlyExportTests: XCTestCase {
 
     func testListDocumentsCommandReturnsJSONExport() throws {
         let root = try makeTemporaryDirectory()
-        defer { try? FileManager.default.removeItem(at: root) }
 
         let note = root.appendingPathComponent("README.md")
         try "# Hello".write(to: note, atomically: true, encoding: .utf8)
@@ -33,7 +32,6 @@ final class WorkspaceReadOnlyExportTests: XCTestCase {
 
     func testTreeCommandReturnsCompactTree() throws {
         let root = try makeTemporaryDirectory()
-        defer { try? FileManager.default.removeItem(at: root) }
 
         let notesDir = root.appendingPathComponent("notes", isDirectory: true)
         try FileManager.default.createDirectory(at: notesDir, withIntermediateDirectories: true)
@@ -54,7 +52,6 @@ final class WorkspaceReadOnlyExportTests: XCTestCase {
 
     func testSearchCommandReturnsHits() throws {
         let root = try makeTemporaryDirectory()
-        defer { try? FileManager.default.removeItem(at: root) }
 
         let note = root.appendingPathComponent("notes.md")
         try "alpha\nneedle here".write(to: note, atomically: true, encoding: .utf8)
@@ -73,7 +70,6 @@ final class WorkspaceReadOnlyExportTests: XCTestCase {
 
     func testReadFileCommandReturnsContent() throws {
         let root = try makeTemporaryDirectory()
-        defer { try? FileManager.default.removeItem(at: root) }
 
         let note = root.appendingPathComponent("notes/todo.md")
         try FileManager.default.createDirectory(at: note.deletingLastPathComponent(), withIntermediateDirectories: true)
@@ -90,29 +86,14 @@ final class WorkspaceReadOnlyExportTests: XCTestCase {
         XCTAssertEqual(response.file?.content, "line one\nline two")
     }
 
-    func testReadFileRejectsPathTraversal() throws {
+    func testReadFileRejectsPathsThatLeaveTheWorkspaceOrAreAmbiguous() throws {
         let root = try makeTemporaryDirectory()
-        defer { try? FileManager.default.removeItem(at: root) }
-
-        let request = """
-        {"command":"read_file","root":"\(root.path)","relativePath":"../secret.txt"}
-        """
-        XCTAssertThrowsError(try WorkspaceReadOnlyExportService().handle(requestData: Data(request.utf8))) { error in
-            guard case WorkspaceReadOnlyExportService.Error.invalidRelativePath("../secret.txt") = error else {
-                return XCTFail("Expected invalidRelativePath, got \(error)")
-            }
-        }
-    }
-
-    func testReadFileRejectsAmbiguousRelativePathComponents() throws {
-        let root = try makeTemporaryDirectory()
-        defer { try? FileManager.default.removeItem(at: root) }
 
         let note = root.appendingPathComponent("notes/todo.md")
         try FileManager.default.createDirectory(at: note.deletingLastPathComponent(), withIntermediateDirectories: true)
         try "todo".write(to: note, atomically: true, encoding: .utf8)
 
-        for relativePath in ["/notes/todo.md", "notes/./todo.md", "notes/../notes/todo.md", "notes//todo.md"] {
+        for relativePath in ["../secret.txt", "/notes/todo.md", "notes/./todo.md", "notes/../notes/todo.md", "notes//todo.md"] {
             let request = """
             {"command":"read_file","root":"\(root.path)","relativePath":"\(relativePath)"}
             """
@@ -131,13 +112,5 @@ final class WorkspaceReadOnlyExportTests: XCTestCase {
                 return XCTFail("Expected unsupportedCommand, got \(error)")
             }
         }
-    }
-
-    private func makeTemporaryDirectory() throws -> URL {
-        let url = FileManager.default.temporaryDirectory
-            .appendingPathComponent("monknot-export-tests")
-            .appendingPathComponent(UUID().uuidString, isDirectory: true)
-        try FileManager.default.createDirectory(at: url, withIntermediateDirectories: true)
-        return url
     }
 }

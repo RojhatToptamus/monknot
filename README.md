@@ -46,6 +46,10 @@ short completions.
   not import them into a separate library. The sidebar lists every file in the
   folder except hidden ones, build folders such as `node_modules`, and packages;
   archives, Office documents and other binary files open in their default app.
+- **HTML:** Preview shows an HTML file as Safari does. Its scripts run, and it
+  loads styles, scripts and images from inside the workspace folder. Edits made
+  beside it in Source show when you pause typing, before you save. Links to
+  workspace files open in a tab, and web links open in your browser.
 - **Notebooks:** Jupyter notebooks (`.ipynb`) show their cells and outputs in
   Preview and their JSON in Source.
 - **Markdown:** Edit with syntax highlighting, formatting shortcuts (⌘B, ⌘I,
@@ -101,12 +105,12 @@ opens Writing Tools there.
   <picture>
     <source media="(prefers-color-scheme: light)" srcset="website/shots/writing-assistance-light.gif">
     <source media="(prefers-color-scheme: dark)" srcset="website/shots/writing-assistance.gif">
-    <img src="website/shots/writing-assistance.gif" width="800" height="520" alt="Monknot editing Field-brief.txt in Source. The demo offers a sentence's typos and grammar slip as one repair for review and takes it with Tab, accepts a full on-device completion by holding Tab, and opens Apple Writing Tools.">
+    <img src="website/shots/writing-assistance.gif" width="800" height="520" alt="Monknot editing Field-brief.md in Preview. The demo offers a sentence's typos and grammar slip as one repair for review and takes it with Tab, then accepts a full on-device completion by holding Tab.">
   </picture>
 </p>
 
 <p align="center">
-  <sub>Reviewed sentence repairs · On-device completions · Apple Writing Tools</sub>
+  <sub>Reviewed sentence repairs · On-device completions</sub>
 </p>
 
 <p align="center">
@@ -140,8 +144,8 @@ Release downloads are signed with a Developer ID certificate and notarized by Ap
 | Quick Open | <kbd>⌘ P</kbd> |
 | Go to Heading | <kbd>⇧ ⌘ O</kbd> |
 | Show Writing Tools | <kbd>⌃ ⌘ R</kbd> |
-| Toggle split editor | <kbd>⌘ \</kbd> |
-| Toggle terminal | <kbd>⌥ ⌘ J</kbd> |
+| Show or hide the split editor | <kbd>⌘ \</kbd> |
+| Show or hide the terminal | <kbd>⌥ ⌘ J</kbd> |
 
 ## License
 

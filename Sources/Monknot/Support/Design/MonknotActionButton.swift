@@ -34,7 +34,7 @@ enum MonknotActionButtonSize {
 /// labels don't disappear through stacked opacity modifiers.
 struct MonknotActionButton: View {
     let title: String
-    var systemImage: String? = nil
+    var icon: MonknotIcon? = nil
     let role: MonknotActionRole
     let theme: AppTheme
     let zoomScale: Double
@@ -59,8 +59,8 @@ struct MonknotActionButton: View {
             // design.md §5.4: a 14 glyph in a 16 column, 7 to the label, 10 leading and 12 trailing,
             // because the glyph's own side bearing already adds space on its side.
             HStack(spacing: scaled(7)) {
-                if let systemImage {
-                    MonknotSystemGlyph(systemImage: systemImage, nominalPointSizeBase: 14, theme: theme, zoomScale: zoomScale)
+                if let icon {
+                    MonknotGlyph(icon: icon, size: .label, theme: theme, zoomScale: zoomScale)
                         .frame(width: MonknotMetrics.interfaceGlyph(16, theme: theme, zoomScale: zoomScale))
                         .accessibilityHidden(true)
                 }
@@ -73,7 +73,7 @@ struct MonknotActionButton: View {
                 weight: .regular
             ))
             .monknotStateStyle(foregroundColor)
-            .padding(.leading, scaled(systemImage == nil ? MonknotMetrics.Spacing.l : 10))
+            .padding(.leading, scaled(icon == nil ? MonknotMetrics.Spacing.l : 10))
             .padding(.trailing, scaled(MonknotMetrics.Spacing.l))
             .frame(height: MonknotMetrics.interfaceControl(size.heightBase, theme: theme, zoomScale: zoomScale))
             .background {

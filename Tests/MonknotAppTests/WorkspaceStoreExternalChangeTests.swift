@@ -5,17 +5,8 @@ import MonknotCore
 
 @MainActor
 final class WorkspaceStoreExternalChangeTests: WorkspaceStoreConflictTestCase {
-    func testVisualExternalChangeReviewPreferenceDefaultsOn() {
-        XCTAssertEqual(
-            VisualExternalChangeReviewPreference.key,
-            "Monknot.visualExternalChangeReview"
-        )
-        XCTAssertTrue(VisualExternalChangeReviewPreference.defaultValue)
-    }
-
     func testSaveDocumentsInOrderStopsAtFirstConflictAndKeepsRemainingDocumentsDirty() async throws {
         let root = try makeTemporaryDirectory()
-        defer { try? FileManager.default.removeItem(at: root) }
         let firstURL = root.appendingPathComponent("A.md")
         let secondURL = root.appendingPathComponent("B.md")
         let thirdURL = root.appendingPathComponent("C.md")
@@ -58,42 +49,8 @@ final class WorkspaceStoreExternalChangeTests: WorkspaceStoreConflictTestCase {
         XCTAssertTrue(store.errorMessage?.contains("B.md") == true)
     }
 
-    func testDirtyDocumentReportsExternalDiskChange() async throws {
-        let root = try makeTemporaryDirectory()
-        defer { try? FileManager.default.removeItem(at: root) }
-
-        let fileURL = root.appendingPathComponent("Draft.md")
-        try "# Draft\n".write(to: fileURL, atomically: true, encoding: .utf8)
-
-        let store = makeWorkspaceStore()
-        store.openWorkspace(root)
-
-        let didLoad = await waitUntil { !store.isBusy && store.selectedDocument != nil }
-        XCTAssertTrue(didLoad)
-
-        guard let document = store.documents.first(where: { $0.url == fileURL.standardizedFileURL }) else {
-            return XCTFail("Expected draft document")
-        }
-
-        store.selectDocument(id: document.id)
-        let didOpen = await waitUntil { !store.isDocumentLoading && store.selectedDocumentID == document.id }
-        XCTAssertTrue(didOpen)
-
-        store.setDocumentText("# Draft\nlocal edits\n")
-        XCTAssertTrue(store.hasUnsavedChanges)
-
-        try "# Draft\nexternal version\n".write(to: fileURL, atomically: false, encoding: .utf8)
-        store.testing_clearWatcherSuppression()
-        store.refresh()
-
-        let didDetectConflict = await waitUntil(timeout: 8) { store.selectedDocumentExternalChange }
-        XCTAssertTrue(didDetectConflict)
-        XCTAssertFalse(store.isSelectedDocumentRemovedExternally)
-    }
-
     func testRevertingLocalEditsAfterExternalChangeAdoptsDiskAndClearsConflict() async throws {
         let root = try makeTemporaryDirectory()
-        defer { try? FileManager.default.removeItem(at: root) }
 
         let fileURL = root.appendingPathComponent("Revert.md")
         let baseline = "# Revert\n"
@@ -119,6 +76,7 @@ final class WorkspaceStoreExternalChangeTests: WorkspaceStoreConflictTestCase {
             store.selectedDocumentExternalChange
         }
         XCTAssertTrue(didDetectConflict)
+        XCTAssertFalse(store.isSelectedDocumentRemovedExternally)
 
         store.setDocumentText(baseline)
 
@@ -131,5 +89,36 @@ final class WorkspaceStoreExternalChangeTests: WorkspaceStoreConflictTestCase {
         XCTAssertTrue(didAdoptDisk)
         XCTAssertNil(store.externalDocumentReview)
         XCTAssertTrue(store.saveState(for: document.id).isClean)
+    }
+
+    /// A note with unsaved text whose file changes while another note is open says so when it opens
+    /// again. It keeps its text, and Save does not write over the file.
+    func testAnUnsavedNoteChangedBehindAnotherSaysSoWhenItOpensAgain() async throws {
+        let root = try makeTemporaryDirectory()
+        let firstURL = root.appendingPathComponent("A.md")
+        let secondURL = root.appendingPathComponent("B.md")
+        try "A disk\n".write(to: firstURL, atomically: true, encoding: .utf8)
+        try "B disk\n".write(to: secondURL, atomically: true, encoding: .utf8)
+        let store = makeWorkspaceStore()
+        store.openWorkspace(root, selecting: firstURL)
+        let opened = await waitUntil { !store.isBusy && !store.isDocumentLoading && store.documentText == "A disk\n" }
+        XCTAssertTrue(opened)
+        store.testing_stopFileWatcher()
+        store.setDocumentText("A local\n")
+
+        XCTAssertTrue(store.selectDocument(id: secondURL.standardizedFileURL.path))
+        let switched = await waitUntil { !store.isDocumentLoading && store.documentText == "B disk\n" }
+        XCTAssertTrue(switched)
+        XCTAssertFalse(store.selectedDocumentExternalChange)
+        try "A external\n".write(to: firstURL, atomically: true, encoding: .utf8)
+
+        XCTAssertTrue(store.selectDocument(id: firstURL.standardizedFileURL.path))
+        let returned = await waitUntil { !store.isDocumentLoading && store.documentText == "A local\n" }
+        XCTAssertTrue(returned)
+        XCTAssertTrue(store.selectedDocumentExternalChange)
+        store.saveSelectedFile()
+        _ = await waitUntil { !store.isSaving }
+        XCTAssertEqual(try String(contentsOf: firstURL, encoding: .utf8), "A external\n")
+        XCTAssertTrue(store.hasUnsavedChanges)
     }
 }

@@ -2,25 +2,12 @@ import XCTest
 @testable import MonknotCore
 
 final class AppThemeSurfaceHierarchyTests: XCTestCase {
-    func testBlendHexInterpolatesTowardTarget() {
-        XCTAssertEqual(AppTheme.blendHex("#000000", toward: "#FFFFFF", amount: 0.5), "#808080")
-        XCTAssertEqual(AppTheme.blendHex("#000000", toward: "#FFFFFF", amount: 0), "#000000")
-        XCTAssertEqual(AppTheme.blendHex("#000000", toward: "#FFFFFF", amount: 1), "#FFFFFF")
-    }
-
-    func testBlendHexClampsAmountAndKeepsHue() {
-        // Clamps above 1 and below 0.
-        XCTAssertEqual(AppTheme.blendHex("#112233", toward: "#AABBCC", amount: 5), "#AABBCC")
-        XCTAssertEqual(AppTheme.blendHex("#112233", toward: "#AABBCC", amount: -2), "#112233")
-    }
-
-    func testBlendHexReturnsBaseForInvalidInput() {
-        XCTAssertEqual(AppTheme.blendHex("not-a-color", toward: "#FFFFFF", amount: 0.5), "not-a-color")
-    }
-
-    func testChromeToneIsDistinctFromTheCards() {
-        for theme in [AppTheme.defaultDark, AppTheme.defaultLight] {
-            XCTAssertNotEqual(theme.chromeSurfaceHex, theme.background)
+    func testBlendHexMixesWithinItsEndsAndLeavesWhatIsNoColour() {
+        for (base, target, amount, blended) in [
+            ("#000000", "#FFFFFF", 0.5, "#808080"), ("#000000", "#FFFFFF", 0, "#000000"), ("#000000", "#FFFFFF", 1, "#FFFFFF"),
+            ("#112233", "#AABBCC", 5, "#AABBCC"), ("#112233", "#AABBCC", -2, "#112233"), ("not-a-color", "#FFFFFF", 0.5, "not-a-color"),
+        ] {
+            XCTAssertEqual(AppTheme.blendHex(base, toward: target, amount: amount), blended, "\(base) to \(target) by \(amount)")
         }
     }
 

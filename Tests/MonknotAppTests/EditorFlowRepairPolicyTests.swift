@@ -194,6 +194,133 @@ final class EditorFlowRepairPolicyTests: XCTestCase {
         XCTAssertEqual(step([grammarChoice], protectedRanges: [isRange]), .present([]), "Alternatives in protected Markdown are not offered")
     }
 
+    func testSeveralMisspelledWordsEachTakeAutocorrectionsFixForReview() {
+        let sentence = "I recieved teh package."
+        let recievedRange = NSRange(location: 2, length: 8)
+        let tehRange = NSRange(location: 11, length: 3)
+        let issues = [
+            EditorFlowDetectedIssue(range: recievedRange, kind: .spelling, hasPreciseRange: true),
+            EditorFlowDetectedIssue(range: tehRange, kind: .spelling, hasPreciseRange: true),
+        ]
+        let fixes = [
+            EditorFlowCorrectionCandidate(range: recievedRange, replacementText: "received", kind: .spelling),
+            EditorFlowCorrectionCandidate(range: tehRange, replacementText: "the", kind: .spelling),
+        ]
+        let alternatives = [
+            EditorFlowAlternativeCandidate(range: recievedRange, replacementTexts: ["received", "relieved"], kind: .spelling),
+            EditorFlowAlternativeCandidate(range: tehRange, replacementTexts: ["the", "tea"], kind: .spelling),
+        ]
+        XCTAssertEqual(
+            EditorFlowRepairPolicy.step(
+                concreteCandidates: fixes,
+                alternatives: alternatives,
+                detectedIssues: issues,
+                snapshot: snapshot(sentence),
+                protectedRanges: [],
+                sourceUTF16Length: (sentence as NSString).length
+            ),
+            .presentForReview(fixes)
+        )
+        XCTAssertEqual(
+            EditorFlowRepairPolicy.step(
+                concreteCandidates: [fixes[0]],
+                alternatives: alternatives,
+                detectedIssues: issues,
+                snapshot: snapshot(sentence),
+                protectedRanges: [],
+                sourceUTF16Length: (sentence as NSString).length
+            ),
+            .present([]),
+            "A word without autocorrection's fix leaves the sentence to the model"
+        )
+    }
+
+    func testAutocorrectionsChoiceComesBeforeApplesGuessesAndANameIsLeftAlone() {
+        func guesses(_ words: [String], at range: NSRange) -> [NSTextCheckingResult] {
+            words.map { NSTextCheckingResult.correctionCheckingResult(range: range, replacementString: $0) }
+        }
+        let careful = "You have to be carefull here."
+        let carefullRange = (careful as NSString).range(of: "carefull")
+        let ambiguous = EditorFlowRepairPolicy.spellingResolution(
+            for: EditorFlowSpellingCandidateLookup(range: carefullRange, primaryReplacement: nil),
+            autocorrection: "careful",
+            candidateResults: guesses(["carefull", "carefully", "careful", "care full"], at: carefullRange),
+            in: careful
+        )
+        XCTAssertEqual(ambiguous.certain?.replacementText, "careful", "Autocorrection's choice is the fix")
+        XCTAssertEqual(
+            ambiguous.alternative?.replacementTexts,
+            ["careful", "carefully"],
+            "and comes first among the alternatives, not the touch bar's order; guesses with a space are not offered"
+        )
+
+        let separate = "We need to seperate the files."
+        let seperateRange = (separate as NSString).range(of: "seperate")
+        let certain = EditorFlowRepairPolicy.spellingResolution(
+            for: EditorFlowSpellingCandidateLookup(range: seperateRange, primaryReplacement: nil),
+            autocorrection: "separate",
+            candidateResults: guesses(["seperate", "separate"], at: seperateRange),
+            in: separate
+        )
+        XCTAssertEqual(certain.certain?.replacementText, "separate")
+        XCTAssertNil(certain.alternative, "Autocorrection's choice as the only guess is a certain fix")
+
+        let riak = "The response from Raik is late."
+        let raikRange = (riak as NSString).range(of: "Raik")
+        let name = EditorFlowRepairPolicy.spellingResolution(
+            for: EditorFlowSpellingCandidateLookup(range: raikRange, primaryReplacement: nil),
+            autocorrection: "Rain",
+            candidateResults: guesses(["Rail", "Rain"], at: raikRange),
+            in: riak
+        )
+        XCTAssertNil(name.certain, "A capitalized word past the start of a sentence is a name")
+        XCTAssertNil(name.alternative)
+
+        let info = "Check cpuinfo for the cores."
+        let infoRange = (info as NSString).range(of: "cpuinfo")
+        let far = EditorFlowRepairPolicy.spellingResolution(
+            for: EditorFlowSpellingCandidateLookup(range: infoRange, primaryReplacement: nil),
+            autocorrection: nil,
+            candidateResults: guesses(["cupping"], at: infoRange),
+            in: info
+        )
+        XCTAssertNil(far.certain)
+        XCTAssertNil(far.alternative, "A guess spelled far from the word is not offered")
+    }
+
+    func testTheModelsChoiceAmongApplesAlternativesComesFirst() {
+        let sentence = "When asing a question, ask."
+        let asingRange = NSRange(location: 5, length: 5)
+        let fallback = EditorFlowSuggestion(
+            documentID: "Note.md",
+            revision: 3,
+            selectedRange: NSRange(location: 27, length: 0),
+            caretUTF16Offset: 27,
+            sentenceRange: NSRange(location: 0, length: 27),
+            originalSentence: sentence,
+            correctedSentence: "When using a question, ask.",
+            source: .deterministic,
+            acceptance: .reviewOnly,
+            edits: [EditorFlowCorrectionEdit(range: asingRange, originalText: "asing", replacementText: "using", kind: .spelling)],
+            reviewAlternatives: EditorFlowReviewAlternatives(
+                absoluteRange: asingRange,
+                replacementTexts: ["using", "asking", "sing"],
+                kind: .spelling
+            )
+        )
+        let modelEdit = EditorFlowCorrectionEdit(range: asingRange, originalText: "asing", replacementText: "asking", kind: .grammar)
+        let merged = EditorFlowRepairPolicy.preferringModelChoice([modelEdit], in: fallback)
+        XCTAssertEqual(merged?.correctedSentence, "When asking a question, ask.")
+        XCTAssertEqual(merged?.reviewAlternatives?.replacementTexts, ["asking", "using", "sing"])
+        XCTAssertEqual(merged?.source, .deterministic, "Apple's review, with the model's choice first")
+
+        let other = EditorFlowCorrectionEdit(range: asingRange, originalText: "asing", replacementText: "aging", kind: .grammar)
+        XCTAssertNil(EditorFlowRepairPolicy.preferringModelChoice([other], in: fallback), "A choice outside Apple's is the model's own fix")
+        let same = EditorFlowCorrectionEdit(range: asingRange, originalText: "asing", replacementText: "using", kind: .grammar)
+        XCTAssertEqual(EditorFlowRepairPolicy.preferringModelChoice([same], in: fallback), fallback)
+
+    }
+
     // MARK: - Which fixes wait for review
 
     func testFixesThatDeleteLettersOrChangeWordsInGrammarWaitForReview() throws {
@@ -360,6 +487,24 @@ final class EditorFlowRepairPolicyTests: XCTestCase {
         XCTAssertEqual(sentence, "They're going home.")
         XCTAssertFalse(edits.isEmpty)
         XCTAssertEqual(
+            EditorFlowRepairPolicy.modelRepairAnswer(.success("Their going home, now."), snapshot: checked),
+            .failure(EditorFlowModelFailure(.validationRejected, startsCooldown: true)),
+            "An answer that only restyles the sentence is not usable"
+        )
+        XCTAssertEqual(
+            EditorFlowRepairPolicy.modelRepairAnswer(.success("They are all heading home."), snapshot: checked),
+            .failure(EditorFlowModelFailure(.validationRejected, startsCooldown: true)),
+            "An answer that rewrites a phrase counts as the model failing"
+        )
+        guard case let .candidate(kept, keptEdits) = EditorFlowRepairPolicy.modelRepairAnswer(
+            .success("They're going home, now."),
+            snapshot: checked
+        ) else {
+            return XCTFail("The fix in an answer that also restyles is kept")
+        }
+        XCTAssertEqual(kept, "They're going home.", "Without the comma the model added")
+        XCTAssertEqual(keptEdits.map(\.replacementText), ["They're"])
+        XCTAssertEqual(
             EditorFlowRepairPolicy.modelRepairAnswer(.success("Use `the` here."), snapshot: snapshot("Use `teh` here.")),
             .failure(EditorFlowModelFailure(.validationRejected, startsCooldown: true)),
             "A repair that changes protected Markdown is the model failing"
@@ -412,9 +557,13 @@ final class EditorFlowRepairPolicyTests: XCTestCase {
         XCTAssertEqual(review.acceptance, .reviewOnly, "The model's repairs never apply by themselves")
         XCTAssertEqual(review.edits.map(\.range), [NSRange(location: start, length: 5)], "Edits move to document offsets")
 
-        let issue = grammar("going", in: "They're going home.", ["went"])
+        let issue = grammar("They're", in: "They're going home.", ["Their"])
         XCTAssertEqual(suggestion(results: [issue]), .rejected(.unresolved(.validationRejected), startsCooldown: true))
         XCTAssertEqual(suggestion(results: [issue], appleFoundIssues: false), .rejected(.clear(.validationRejected), startsCooldown: false))
+        let elsewhere = grammar("going", in: "They're going home.", ["went"])
+        guard case .review = suggestion(results: [elsewhere]) else {
+            return XCTFail("An issue Apple finds in a word the model kept as it was (a name) does not reject its fix")
+        }
         XCTAssertEqual(suggestion(orthography: nil), .rejected(.unresolved(.validationRejected), startsCooldown: true))
         XCTAssertEqual(
             suggestion(protectedRanges: [NSRange(location: start + 2, length: 1)]),

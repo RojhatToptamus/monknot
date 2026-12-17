@@ -10,16 +10,10 @@ import XCTest
 /// check what reaches the store: a fix is one source patch and one undo step, nothing is inserted
 /// that the page did not show, and nothing runs inside code or links.
 @MainActor
-final class MarkdownPreviewFlowTests: WorkspaceStoreTestCase {
-    private var hostWindows: [NSWindow] = []
+final class MarkdownPreviewFlowTests: PreviewPageTestCase {
     private var defaultsSuites: [String] = []
 
     override func tearDown() async throws {
-        for window in hostWindows {
-            window.contentView = nil
-            window.close()
-        }
-        hostWindows.removeAll()
         for suite in defaultsSuites {
             UserDefaults().removePersistentDomain(forName: suite)
         }
@@ -56,7 +50,7 @@ final class MarkdownPreviewFlowTests: WorkspaceStoreTestCase {
         fixture.press(.backspace)
         let reverted = await waitUntil { fixture.store.documentText == "We read teh plan.\n" }
         XCTAssertTrue(reverted, "⌫ right after the fix takes it back, not the period: \(fixture.store.documentText)")
-        try await Task.sleep(nanoseconds: 300_000_000)
+        try await fixture.settle(milliseconds: 150)
         XCTAssertEqual(fixture.store.documentText, "We read teh plan.\n", "A taken-back fix is not offered again")
     }
 
@@ -75,7 +69,7 @@ final class MarkdownPreviewFlowTests: WorkspaceStoreTestCase {
         JSON.stringify({
           inserted: [...document.querySelectorAll('.mk-flow-insert')].map(e => e.textContent),
           hidden: [...document.querySelectorAll('.mk-flow-hidden')].map(e => e.textContent),
-          keys: [...document.querySelectorAll('.mk-flow-hint kbd')].map(e => e.textContent),
+          keys: [...document.querySelectorAll('.mk-flow-hint kbd')].map(e => e.dataset.mkKey),
           bold: document.querySelector('#content strong')?.textContent ?? ''
         })
         """) as? String
@@ -121,7 +115,7 @@ final class MarkdownPreviewFlowTests: WorkspaceStoreTestCase {
         try await fixture.setSelection(end + 1)
         let checkedAgain = await waitUntil { checker.requests.count > requestsBefore }
         XCTAssertTrue(checkedAgain, "Returning to the sentence checks it again")
-        try await Task.sleep(nanoseconds: 300_000_000)
+        try await fixture.settle(milliseconds: 150)
         let state = await fixture.flowState()
         XCTAssertNil(state?.review, "A dismissed repair is not offered again for the same sentence")
         XCTAssertEqual(fixture.store.documentText, "They is ready.\n")
@@ -142,7 +136,7 @@ final class MarkdownPreviewFlowTests: WorkspaceStoreTestCase {
             ["They is ready.", "They are ready.", "They were ready."],
             "Each alternative is checked with Apple's checker before the review shows it"
         )
-        let firstKeys = try await fixture.evaluate("[...document.querySelectorAll('.mk-flow-hint kbd')].map(e => e.textContent).join(' ')") as? String
+        let firstKeys = try await fixture.evaluate("[...document.querySelectorAll('.mk-flow-hint kbd')].map(e => e.dataset.mkKey).join(' ')") as? String
         XCTAssertEqual(firstKeys, "⇥ → Esc")
 
         fixture.press(.right)
@@ -185,22 +179,21 @@ final class MarkdownPreviewFlowTests: WorkspaceStoreTestCase {
         let checker = PreviewFlowChecker { text in
             PreviewFlowChecker.corrections(in: text, ["teh": "the"])
         }
-        let cases: [(source: String, caretAfter: String, fixed: String)] = [
-            ("🙂 日本 We read teh plan\n", "🙂 日本 We read teh plan", "🙂 日本 We read the plan.\n"),
-            ("- First item\n- We read teh plan\n", "- First item\n- We read teh plan", "- First item\n- We read the plan.\n"),
-            ("## We read teh plan\n", "## We read teh plan", "## We read the plan.\n"),
-        ]
-        for (source, caretAfter, fixed) in cases {
-            let fixture = try await makeFixture(markdown: source, checker: checker)
-            try await fixture.setSelection((caretAfter as NSString).length)
+        let blocks = ["🙂 日本 We read teh plan", "- First item\n- We read teh plan", "## We read teh plan"]
+        let fixture = try await makeFixture(markdown: blocks.joined(separator: "\n\n") + "\n", checker: checker)
+        for (index, block) in blocks.enumerated() {
+            let before = fixture.store.documentText as NSString
+            let sentence = before.range(of: block)
+            let fixed = block.replacingOccurrences(of: "teh", with: "the") + "."
+            try await fixture.setSelection(NSMaxRange(sentence))
             fixture.type(".")
-            let applied = await waitUntil { fixture.store.documentText == fixed }
-            XCTAssertTrue(applied, "\(source.debugDescription) became \(fixture.store.documentText.debugDescription)")
+            let expected = before.replacingCharacters(in: sentence, with: fixed)
+            let applied = await waitUntil { fixture.store.documentText == expected }
+            XCTAssertTrue(applied, "\(block.debugDescription) became \(fixture.store.documentText.debugDescription)")
             let marked = try await fixture.evaluate("[...document.querySelectorAll('.mk-flow-settled')].map(e => e.textContent).join('|')") as? String
-            XCTAssertEqual(marked, "the", "The mark sits on the corrected word in \(source.debugDescription)")
+            XCTAssertEqual(marked, "the", "The mark sits on the corrected word in block \(index)")
             let caret = try await fixture.evaluate("window.MonknotEditor.selection().head") as? Int
-            XCTAssertEqual(caret, (fixed as NSString).length - 1, "The caret stays after the sentence")
-            fixture.close()
+            XCTAssertEqual(caret, sentence.location + (fixed as NSString).length, "The caret stays after the sentence")
         }
 
         let grammar = PreviewFlowChecker { text in
@@ -234,7 +227,7 @@ final class MarkdownPreviewFlowTests: WorkspaceStoreTestCase {
         XCTAssertTrue(typed)
         checker.holdsAnswers = false
         checker.releaseHeldAnswers()
-        try await Task.sleep(nanoseconds: 400_000_000)
+        try await fixture.settle(milliseconds: 150)
         XCTAssertEqual(
             fixture.store.documentText,
             "We read teh plan. Then\n",
@@ -258,7 +251,7 @@ final class MarkdownPreviewFlowTests: WorkspaceStoreTestCase {
         }
         try await fixture.evaluate(apply((version ?? 0) + 1, end))
         try await fixture.evaluate(apply(version ?? 0, end - 1))
-        try await Task.sleep(nanoseconds: 300_000_000)
+        try await fixture.settle(milliseconds: 150)
         XCTAssertEqual(fixture.store.documentText, "We read teh plan.\n", "A patch for an older text or another caret is refused")
 
         try await fixture.evaluate(apply(version ?? 0, end))
@@ -342,7 +335,7 @@ final class MarkdownPreviewFlowTests: WorkspaceStoreTestCase {
         }
         let fixture = try await makeFixture(markdown: "We read teh plan\n", checker: checker)
         try await fixture.setSelection(("We read teh plan" as NSString).length)
-        try await Task.sleep(nanoseconds: 200_000_000)
+        try await fixture.settle(milliseconds: 150)
         XCTAssertEqual(fixture.store.documentText, "We read teh plan\n", "An unfinished sentence waits")
 
         let commands = try XCTUnwrap((fixture.webView as? MarkdownEditorWebView)?.previewCommands)
@@ -367,10 +360,10 @@ final class MarkdownPreviewFlowTests: WorkspaceStoreTestCase {
         XCTAssertTrue(asked, "The finished sentence is checked")
 
         try await fixture.evaluate("window.scrollTo(0, document.documentElement.scrollHeight); true")
-        try await Task.sleep(nanoseconds: 100_000_000)
+        try await fixture.settle(milliseconds: 150)
         checker.holdsAnswers = false
         checker.releaseHeldAnswers()
-        try await Task.sleep(nanoseconds: 400_000_000)
+        try await fixture.settle(milliseconds: 150)
         XCTAssertEqual(
             fixture.store.documentText,
             "We read teh plan.\n\n" + filler,
@@ -378,7 +371,7 @@ final class MarkdownPreviewFlowTests: WorkspaceStoreTestCase {
         )
 
         try await fixture.evaluate("window.scrollTo(0, 0); true")
-        try await Task.sleep(nanoseconds: 100_000_000)
+        try await fixture.settle(milliseconds: 150)
         let commands = try XCTUnwrap((fixture.webView as? MarkdownEditorWebView)?.previewCommands)
         XCTAssertTrue(commands.checkDocumentNow())
         let fixed = await waitUntil { fixture.store.documentText == "We read the plan.\n\n" + filler }
@@ -411,6 +404,8 @@ final class MarkdownPreviewFlowTests: WorkspaceStoreTestCase {
         }
         dependencies.proseCompletionService = FlowProseCompletionService(isAvailable: { _ in false }) { _, _ in nil }
         dependencies.checkDelayNanoseconds = 0
+        dependencies.sentenceRepairDelayNanoseconds = 0
+        dependencies.fixDelayNanoseconds = 0
         dependencies.protectedRangesDelayNanoseconds = 0
         dependencies.protectedRangeProvider = { _, _ in [] }
         dependencies.windowFocusValidator = { _ in true }
@@ -466,46 +461,41 @@ final class MarkdownPreviewFlowTests: WorkspaceStoreTestCase {
         let noModel = try await makeFixture(markdown: "We can write\n", prose: unavailable, options: Self.onDevice)
         try await noModel.setSelection(("We can write" as NSString).length)
         noModel.type(" ")
-        try await Task.sleep(nanoseconds: 400_000_000)
-        XCTAssertEqual(unavailable.requestCount, 0, "No model, no request")
+        try await noModel.settle(milliseconds: 150)
+        XCTAssertEqual(unavailable.typedRequestCount, 0, "No model, no request")
         var state = await noModel.flowState()
         XCTAssertNil(state?.ghost)
         noModel.close()
 
-        let disabled = FlowProseCompletionSpy(result: "clearer prose.")
-        let settingOff = try await makeFixture(markdown: "We can write\n", prose: disabled)
-        try await settingOff.setSelection(("We can write" as NSString).length)
-        settingOff.type(" ")
-        try await Task.sleep(nanoseconds: 400_000_000)
-        XCTAssertEqual(disabled.requestCount, 0, "On-device writing assistance is off by default")
-        settingOff.close()
-
-        let predictionsOff = FlowProseCompletionSpy(result: "clearer prose.")
-        let masterOff = try await makeFixture(
-            markdown: "We can write\n",
-            prose: predictionsOff,
-            options: EditorTextCheckingOptions(checksSpelling: true, checksGrammar: true, inlinePredictions: false, onDeviceProseCompletions: true)
-        )
-        try await masterOff.setSelection(("We can write" as NSString).length)
-        masterOff.type(" ")
-        try await Task.sleep(nanoseconds: 400_000_000)
-        XCTAssertEqual(predictionsOff.requestCount, 0, "Inline predictions off turns completions off, as in Source")
-        masterOff.close()
-
         let available = FlowProseCompletionSpy(result: "clearer prose.")
-        let fixture = try await makeFixture(markdown: "We can write\n", prose: available, options: Self.onDevice)
+        let fixture = try await makeFixture(markdown: "We can write\n", prose: available)
         try await fixture.setSelection(("We can write" as NSString).length)
+        for (setting, options) in [
+            ("On-device writing assistance is off by default", nil),
+            ("Inline predictions off turns completions off, as in Source", EditorTextCheckingOptions(
+                checksSpelling: true, checksGrammar: true, inlinePredictions: false, onDeviceProseCompletions: true
+            )),
+        ] {
+            options.map(fixture.set)
+            fixture.type(" ")
+            try await fixture.settle(milliseconds: 150)
+            XCTAssertEqual(available.typedRequestCount, 0, setting)
+            fixture.press(.backspace)
+        }
+
+        fixture.set(Self.onDevice)
+        try await fixture.settle(milliseconds: 100)
         fixture.type(" ")
         let shown = await fixture.waitForFlowState { $0.ghost?.rendered == true }
         XCTAssertTrue(shown, "A completion shows after the caret")
-        XCTAssertEqual(available.requests.map(\.context), ["We can write "])
+        XCTAssertEqual(available.typedRequests.map(\.context), ["We can write "])
         state = await fixture.flowState()
         XCTAssertEqual(state?.ghost?.text, "clearer prose.")
         let page = try await fixture.evaluate("""
         JSON.stringify({
           ghost: document.querySelector('.mk-flow-ghost-text')?.textContent ?? '',
           editable: document.querySelector('.mk-flow-ghost')?.getAttribute('contenteditable'),
-          keys: [...document.querySelectorAll('.mk-flow-ghost .mk-flow-hint kbd')].map(e => e.textContent)
+          keys: [...document.querySelectorAll('.mk-flow-ghost .mk-flow-hint kbd')].map(e => e.dataset.mkKey)
         })
         """) as? String
         XCTAssertEqual(page, #"{"ghost":"clearer prose.","editable":"false","keys":["⇥"]}"#)
@@ -550,13 +540,19 @@ final class MarkdownPreviewFlowTests: WorkspaceStoreTestCase {
         XCTAssertTrue(shown)
 
         fixture.type("cl")
-        let consumed = await fixture.waitForFlowState { $0.ghost?.text == "earer prose." && $0.ghost?.rendered == true }
-        XCTAssertTrue(consumed, "Typed letters that match the completion consume it")
+        // The rest was on screen already: it is takeable at once and does not fade in again.
+        let rest = await fixture.flowState()?.ghost
+        XCTAssertEqual(rest?.text, "earer prose.", "Typed letters that match the completion consume it")
+        XCTAssertEqual(rest?.rendered, true, "Tab takes the rest without waiting for a paint")
+        let steady = try await fixture.evaluate(
+            "document.querySelector('.mk-flow-ghost.mk-flow-carried') !== null"
+        ) as? Bool
+        XCTAssertEqual(steady, true)
         XCTAssertEqual(fixture.store.documentText, "We can write cl\n")
         await fixture.hold(.tab, for: 0.6)
         let all = await waitUntil { fixture.store.documentText == "We can write clearer prose.\n" }
         XCTAssertTrue(all, "Tab takes what is still shown: \(fixture.store.documentText)")
-        XCTAssertEqual(prose.requestCount, 1, "Consuming the completion asks the model nothing new")
+        XCTAssertEqual(prose.typedRequestCount, 1, "Consuming the completion asks the model nothing new")
     }
 
     /// The tint on a word Tab just took must not touch a composition started right after it: a dead
@@ -632,7 +628,7 @@ final class MarkdownPreviewFlowTests: WorkspaceStoreTestCase {
         let typed = await waitUntil { fixture.store.documentText == "We can write x\n" }
         XCTAssertTrue(typed, "Typing something else keeps what was typed: \(fixture.store.documentText)")
         fixture.press(.tab)
-        try await Task.sleep(nanoseconds: 200_000_000)
+        try await fixture.settle(milliseconds: 150)
         XCTAssertFalse(fixture.store.documentText.contains("clearer"), "Nothing that is not shown is ever inserted")
     }
 
@@ -642,26 +638,30 @@ final class MarkdownPreviewFlowTests: WorkspaceStoreTestCase {
         let checker = PreviewFlowChecker { text in
             PreviewFlowChecker.corrections(in: text, ["teh": "the"])
         }
-        for source in ["Use `teh value` here", "Read [notes](teh.md) here", "See https://teh.example.com here"] {
-            let fixture = try await makeFixture(markdown: source + "\n", checker: checker)
-            try await fixture.setSelection((source as NSString).length)
+        let sentences = [
+            "Use `teh value` here", "Read [notes](teh.md) here", "See https://teh.example.com here",
+            // A link's text is prose, as in Source: only its address is protected.
+            "Read [teh notes](Notes.md) here",
+        ]
+        let fixture = try await makeFixture(markdown: sentences.joined(separator: "\n\n") + "\n", checker: checker)
+        for sentence in sentences {
+            let before = fixture.store.documentText
+            let end = NSMaxRange((before as NSString).range(of: sentence))
+            try await fixture.setSelection(end)
             fixture.type(".")
-            let checked = await waitUntil { checker.requests.contains(source + ".") }
-            XCTAssertTrue(checked, "The sentence is checked")
-            try await Task.sleep(nanoseconds: 300_000_000)
-            XCTAssertEqual(fixture.store.documentText, source + ".\n", "Code and link text are never changed")
-            let state = await fixture.flowState()
-            XCTAssertNil(state?.review)
-            XCTAssertNil(state?.settle)
-            fixture.close()
+            let checked = await waitUntil { checker.requests.contains(sentence + ".") }
+            XCTAssertTrue(checked, "\(sentence) is checked")
+            if sentence == sentences.last {
+                let fixed = await waitUntil { fixture.store.documentText.hasSuffix("Read [the notes](Notes.md) here.\n") }
+                XCTAssertTrue(fixed, fixture.store.documentText)
+            } else {
+                try await fixture.settle(milliseconds: 150)
+                XCTAssertEqual(fixture.store.documentText, (before as NSString).replacingCharacters(in: NSRange(location: end, length: 0), with: "."))
+                let state = await fixture.flowState()
+                XCTAssertNil(state?.review, sentence)
+                XCTAssertNil(state?.settle, sentence)
+            }
         }
-
-        // A link's text is prose, as in Source: only its address is protected.
-        let label = try await makeFixture(markdown: "Read [teh notes](Notes.md) here\n", checker: checker)
-        try await label.setSelection(("Read [teh notes](Notes.md) here" as NSString).length)
-        label.type(".")
-        let fixed = await waitUntil { label.store.documentText == "Read [the notes](Notes.md) here.\n" }
-        XCTAssertTrue(fixed, label.store.documentText)
     }
 
     func testCompletionNeverStartsInsideCode() async throws {
@@ -669,8 +669,8 @@ final class MarkdownPreviewFlowTests: WorkspaceStoreTestCase {
         let fixture = try await makeFixture(markdown: "Plain words `code value`\n", prose: prose, options: Self.onDevice)
         try await fixture.setSelection(("Plain words `code value" as NSString).length)
         fixture.type("x")
-        try await Task.sleep(nanoseconds: 400_000_000)
-        XCTAssertEqual(prose.requestCount, 0, "No completion is asked for inside code")
+        try await fixture.settle(milliseconds: 150)
+        XCTAssertEqual(prose.typedRequestCount, 0, "No completion is asked for inside code")
         let state = await fixture.flowState()
         XCTAssertNil(state?.ghost)
     }
@@ -697,10 +697,10 @@ final class MarkdownPreviewFlowTests: WorkspaceStoreTestCase {
         let writeEnd = NSMaxRange((fixture.store.documentText as NSString).range(of: "We can write"))
         try await fixture.setSelection(writeEnd)
         fixture.type(" ")
-        try await Task.sleep(nanoseconds: 400_000_000)
+        try await fixture.settle(milliseconds: 150)
         XCTAssertTrue(fixture.store.documentText.contains("| We read teh plan. |"), "Nothing in a cell is fixed")
         XCTAssertEqual(checker.requests, [], "Nothing in a cell is checked")
-        XCTAssertEqual(prose.requestCount, 0, "Nothing in a cell is completed")
+        XCTAssertEqual(prose.typedRequestCount, 0, "Nothing in a cell is completed")
         let state = await fixture.flowState()
         XCTAssertNil(state?.review)
         XCTAssertNil(state?.ghost)
@@ -760,11 +760,11 @@ final class MarkdownPreviewFlowTests: WorkspaceStoreTestCase {
 
         // Every character typed into the open menu could ask for a completion: "Project Plan " is
         // two words after the protected brackets, enough for the model.
-        let requestsBeforeMenu = prose.requestCount
+        let requestsBeforeMenu = prose.typedRequestCount
         let checksBeforeMenu = checker.requests.count
         fixture.type("Project Plan ")
-        try await Task.sleep(nanoseconds: 400_000_000)
-        XCTAssertEqual(prose.requestCount, requestsBeforeMenu, "The model is asked nothing while the note menu is open")
+        try await fixture.settle(milliseconds: 150)
+        XCTAssertEqual(prose.typedRequestCount, requestsBeforeMenu, "The model is asked nothing while the note menu is open")
         XCTAssertEqual(checker.requests.count, checksBeforeMenu, "Nothing is checked while the note menu is open")
         let state = await fixture.flowState()
         XCTAssertNil(state?.ghost, "No completion shows while a menu is over the text")
@@ -793,13 +793,13 @@ final class MarkdownPreviewFlowTests: WorkspaceStoreTestCase {
         let opened = await waitUntil { await menuIsOpen() }
         XCTAssertTrue(opened, "The slash menu opens at the start of a block")
 
-        let requestsBeforeMenu = prose.requestCount
+        let requestsBeforeMenu = prose.typedRequestCount
         let checksBeforeMenu = checker.requests.count
         fixture.type("bulleted lis")
-        try await Task.sleep(nanoseconds: 400_000_000)
+        try await fixture.settle(milliseconds: 150)
         let stillOpen = await menuIsOpen()
         XCTAssertTrue(stillOpen, "The query keeps the menu open")
-        XCTAssertEqual(prose.requestCount, requestsBeforeMenu, "The model is asked nothing while the slash menu is open")
+        XCTAssertEqual(prose.typedRequestCount, requestsBeforeMenu, "The model is asked nothing while the slash menu is open")
         XCTAssertEqual(checker.requests.count, checksBeforeMenu, "Nothing is checked while the slash menu is open")
 
         fixture.press(.escape)
@@ -828,9 +828,9 @@ final class MarkdownPreviewFlowTests: WorkspaceStoreTestCase {
         XCTAssertEqual(attribute, "false")
         try await fixture.setSelection(("We read teh plan" as NSString).length)
         fixture.type(". We")
-        try await Task.sleep(nanoseconds: 400_000_000)
+        try await fixture.settle(milliseconds: 150)
         XCTAssertEqual(checker.requests, [], "Nothing is checked")
-        XCTAssertEqual(prose.requestCount, 0, "Nothing is completed")
+        XCTAssertEqual(prose.typedRequestCount, 0, "Nothing is completed")
         XCTAssertEqual(fixture.store.documentText, "We read teh plan. We\n")
 
         fixture.set(EditorTextCheckingOptions(checksSpelling: true, checksGrammar: true, inlinePredictions: true, onDeviceProseCompletions: false))
@@ -904,12 +904,26 @@ final class MarkdownPreviewFlowTests: WorkspaceStoreTestCase {
         XCTAssertTrue(ignored, "The writing assistance ignores the selected word in its own spelling document")
     }
 
-    func testSystemInlinePredictionsStayOffInPreview() async throws {
-        let fixture = try await makeFixture(markdown: "Plain prose here\n")
+    func testWebKitMarksMistakesWhileCheckingIsOnAndNeverCorrectsByItself() async throws {
+        let fixture = try await makeFixture(markdown: "We recieved teh plan\n")
+        func state(_ action: String) -> Bool {
+            let item = NSMenuItem(title: "", action: NSSelectorFromString(action), keyEquivalent: "")
+            _ = fixture.webView.validateUserInterfaceItem(item)
+            return item.state == .on
+        }
+        let settled = await waitUntil { state("toggleContinuousSpellChecking:") }
+        XCTAssertTrue(settled, "Check Spelling While Typing turns on WebKit's own marks in the page")
+        XCTAssertTrue(state("toggleGrammarChecking:"))
+        XCTAssertFalse(state("toggleAutomaticSpellingCorrection:"), "WebKit never changes the text by itself")
         XCTAssertFalse(
             fixture.webView.configuration.allowsInlinePredictions,
             "WebKit's own predictions would write into the page outside a source patch (design.md §10.10)"
         )
+
+        fixture.set(EditorTextCheckingOptions(checksSpelling: false, checksGrammar: false, inlinePredictions: true, onDeviceProseCompletions: false))
+        let off = await waitUntil { !state("toggleContinuousSpellChecking:") }
+        XCTAssertTrue(off, "Turning the setting off takes the marks away")
+        XCTAssertFalse(state("toggleGrammarChecking:"))
     }
 
     private static let onDevice = EditorTextCheckingOptions(
@@ -918,6 +932,195 @@ final class MarkdownPreviewFlowTests: WorkspaceStoreTestCase {
         inlinePredictions: true,
         onDeviceProseCompletions: true
     )
+
+    // MARK: - Apple's real checker and model (opt-in)
+
+    /// Types sentences with real mistakes into Preview at a person's pace, with Apple's real spell
+    /// checker, the real on-device model and the real pauses, and records what the page offers once
+    /// each sentence ends: a fix it applied, a fix it shows for review, or nothing. With
+    /// `MONKNOT_FLOW_E2E_SNAPSHOT_DIR` set, it saves the page as the writer sees it then.
+    func testOptInRealWritingAssistanceOffersFixesAsSentencesEnd() async throws {
+        let environment = ProcessInfo.processInfo.environment
+        guard environment["MONKNOT_RUN_FLOW_E2E"] == "1" else {
+            throw XCTSkip("Set MONKNOT_RUN_FLOW_E2E=1 to type into Preview with Apple's real checker and model.")
+        }
+        let snapshots = environment["MONKNOT_FLOW_E2E_SNAPSHOT_DIR"].map { URL(fileURLWithPath: $0, isDirectory: true) }
+        if let snapshots {
+            try FileManager.default.createDirectory(at: snapshots, withIntermediateDirectories: true)
+        }
+        let usesModel = environment["MONKNOT_FLOW_E2E_MODEL"] != "0"
+        let sentences: [(typed: String, expected: String)] = [
+            ("I recieved teh package yesterday.", "I received the package yesterday."),
+            ("When asing a new question, please start a new thread.", "When asking a new question, please start a new thread."),
+            ("Their going to the store tomorow.", "They're going to the store tomorrow."),
+            ("I have alot of work to do this week.", "I have a lot of work to do this week."),
+            ("You have to be carefull not to overwrite them.", "You have to be careful not to overwrite them."),
+            ("We was late because of the traffic.", "We were late because of the traffic."),
+            ("He go to school every day.", "He goes to school every day."),
+            ("The meeting is on Thursday and everyone is invited.", "The meeting is on Thursday and everyone is invited."),
+        ]
+        var offered = 0
+        var expectedOffers = 0
+        for (index, item) in sentences.enumerated() {
+            let options = EditorTextCheckingOptions(
+                checksSpelling: true,
+                checksGrammar: true,
+                inlinePredictions: true,
+                onDeviceProseCompletions: usesModel
+            )
+            let fixture = try await makeFixture(markdown: "\n", options: options, realWritingAssistance: true)
+            try await fixture.setSelection(0)
+            for character in item.typed {
+                fixture.type(String(character))
+                // About 70 words a minute, with the gaps a person leaves.
+                try await Task.sleep(nanoseconds: UInt64.random(in: 90_000_000...150_000_000))
+            }
+            let endedAt = Date()
+            let original = item.typed + "\n"
+            var offeredAfter: TimeInterval?
+            let shown = await waitUntil(timeout: 5) {
+                if fixture.store.documentText != original { return true }
+                return await fixture.flowState()?.review?.rendered == true
+            }
+            if shown { offeredAfter = Date().timeIntervalSince(endedAt) }
+            // A review shows what Tab would make of the sentence.
+            let review = await fixture.flowState()?.review
+            let drawn = try await fixture.evaluate("""
+            JSON.stringify({
+              inserted: [...document.querySelectorAll('.mk-flow-insert')].map(e => e.textContent),
+              hidden: [...document.querySelectorAll('.mk-flow-hidden')].map(e => e.textContent)
+            })
+            """) as? String ?? ""
+            var outcome = "nothing"
+            var result = fixture.store.documentText.trimmingCharacters(in: .newlines)
+            if fixture.store.documentText != original {
+                outcome = "applied"
+            } else if review?.rendered == true {
+                outcome = "review"
+                if let snapshots {
+                    try await snapshot(fixture, to: snapshots.appendingPathComponent(String(format: "%02d-review.png", index)))
+                }
+                fixture.press(.tab)
+                _ = await waitUntil(timeout: 2) { fixture.store.documentText != original }
+                result = fixture.store.documentText.trimmingCharacters(in: .newlines)
+            }
+            if let snapshots, outcome != "review" {
+                try await snapshot(fixture, to: snapshots.appendingPathComponent(String(format: "%02d-%@.png", index, outcome)))
+            }
+            if outcome != "nothing" { offered += 1 }
+            if item.typed != item.expected { expectedOffers += 1 }
+            print(
+                "FLOW_E2E typed=\(String(reflecting: item.typed)) outcome=\(outcome) "
+                    + "afterMs=\(offeredAfter.map { String(format: "%.0f", $0 * 1000) } ?? "-") "
+                    + "drawn=\(drawn) result=\(String(reflecting: result)) "
+                    + "matchesExpected=\(result == item.expected)"
+            )
+            fixture.close()
+        }
+        print("FLOW_E2E offered=\(offered) of \(sentences.count) (sentences with mistakes: \(expectedOffers)) model=\(usesModel)")
+
+        // A paragraph typed without stopping between sentences, as people write: a sentence the
+        // writer pauses after is fixed even when the model is still busy with an earlier one.
+        let paragraph = [
+            "The team recieved the report on Monday.",
+            "Everyone agreed that the deadline was to soon.",
+            "We will definately ship the update next week.",
+        ]
+        let options = EditorTextCheckingOptions(
+            checksSpelling: true,
+            checksGrammar: true,
+            inlinePredictions: true,
+            onDeviceProseCompletions: usesModel
+        )
+        let fixture = try await makeFixture(markdown: "\n", options: options, realWritingAssistance: true)
+        try await fixture.setSelection(0)
+        for (index, sentence) in paragraph.enumerated() {
+            let typed = index == 0 ? sentence : " " + sentence
+            for character in typed {
+                fixture.type(String(character))
+                try await Task.sleep(nanoseconds: UInt64.random(in: 90_000_000...150_000_000))
+            }
+        }
+        let endedAt = Date()
+        let before = fixture.store.documentText
+        let shown = await waitUntil(timeout: 5) {
+            if fixture.store.documentText != before { return true }
+            return await fixture.flowState()?.review?.rendered == true
+        }
+        let after = shown ? String(format: "%.0f", Date().timeIntervalSince(endedAt) * 1000) : "-"
+        // WebKit marks misspellings in the background; give it a moment before the picture.
+        try await Task.sleep(nanoseconds: 1_500_000_000)
+        let drawn = try await fixture.evaluate("""
+        JSON.stringify([...document.querySelectorAll('.mk-flow-insert')].map(e => e.textContent))
+        """) as? String ?? ""
+        if let snapshots {
+            try await snapshot(fixture, to: snapshots.appendingPathComponent("paragraph.png"))
+        }
+        print("FLOW_E2E paragraph shown=\(shown) afterMs=\(after) inserted=\(drawn) text=\(String(reflecting: fixture.store.documentText))")
+        fixture.close()
+    }
+
+    /// Types into notes with a title, and earlier text, with the real on-device model, and records the
+    /// completion the page shows after a pause: it should follow the note, not just the paragraph.
+    func testOptInRealCompletionsReadTheNote() async throws {
+        let environment = ProcessInfo.processInfo.environment
+        guard environment["MONKNOT_RUN_FLOW_E2E"] == "1" else {
+            throw XCTSkip("Set MONKNOT_RUN_FLOW_E2E=1 to type into Preview with Apple's real model.")
+        }
+        let snapshots = environment["MONKNOT_FLOW_E2E_SNAPSHOT_DIR"].map { URL(fileURLWithPath: $0, isDirectory: true) }
+        let notes: [(markdown: String, typed: String)] = [
+            ("# Rental Enquiry\n\n", "Hi, I am writing"),
+            ("# Rental Enquiry\n\nHello,\n\nI am writing to ask about the garden flat you listed on Monday.\n\n", "I would like to know whether"),
+            ("# Trip to Lisbon\n\nWe land on Friday at 9 am and stay in Alfama.\n\n## Saturday\n\n", "In the morning we want to visit"),
+        ]
+        for (index, note) in notes.enumerated() {
+            let fixture = try await makeFixture(
+                markdown: note.markdown,
+                prose: nil,
+                options: Self.onDevice,
+                realWritingAssistance: true
+            )
+            try await fixture.setSelection((note.markdown as NSString).length)
+            for character in note.typed {
+                fixture.type(String(character))
+                try await Task.sleep(nanoseconds: UInt64.random(in: 90_000_000...150_000_000))
+            }
+            let typedAt = Date()
+            let shown = await waitUntil(timeout: 5) {
+                await fixture.flowState()?.ghost?.rendered == true
+            }
+            let ghost = await fixture.flowState()?.ghost?.text
+            if let snapshots {
+                try await snapshot(fixture, to: snapshots.appendingPathComponent(String(format: "completion-%02d.png", index)))
+            }
+            print(
+                "FLOW_E2E_COMPLETION note=\(String(reflecting: note.markdown.components(separatedBy: "\n").first ?? "")) "
+                    + "typed=\(String(reflecting: note.typed)) shown=\(shown) "
+                    + "afterMs=\(shown ? String(format: "%.0f", Date().timeIntervalSince(typedAt) * 1000) : "-") "
+                    + "completion=\(String(reflecting: ghost ?? ""))"
+            )
+            fixture.close()
+        }
+    }
+
+    private func snapshot(_ fixture: PreviewFlowFixture, to url: URL) async throws {
+        let image = try await fixture.webView.takeSnapshot(configuration: WKSnapshotConfiguration())
+        guard let tiff = image.tiffRepresentation,
+              let bitmap = NSBitmapImageRep(data: tiff),
+              let png = bitmap.representation(using: .png, properties: [:])
+        else { return }
+        try png.write(to: url)
+        // The window as the screen shows it, with WebKit's spelling marks, which its snapshot
+        // leaves out.
+        if let window = CGWindowListCreateImage(
+            .null,
+            .optionIncludingWindow,
+            CGWindowID(fixture.window.windowNumber),
+            [.boundsIgnoreFraming, .bestResolution]
+        ), let screen = NSBitmapImageRep(cgImage: window).representation(using: .png, properties: [:]) {
+            try screen.write(to: url.deletingPathExtension().appendingPathExtension("window.png"))
+        }
+    }
 
     // MARK: - Fixture
 
@@ -934,78 +1137,39 @@ final class MarkdownPreviewFlowTests: WorkspaceStoreTestCase {
         ),
         writingToolsAvailable: Bool = false,
         notes: [String] = [],
-        width: CGFloat = 800
+        width: CGFloat = 800,
+        realWritingAssistance: Bool = false
     ) async throws -> PreviewFlowFixture {
         let checker = suppliedChecker ?? PreviewFlowChecker { _ in [] }
-        let root = try makeWorkspaceStoreTemporaryDirectory(prefix: "MonknotPreviewFlow")
-        let file = root.appendingPathComponent("Note.md")
-        try markdown.write(to: file, atomically: true, encoding: .utf8)
-        for note in notes {
-            let url = root.appendingPathComponent(note)
-            try "# \(url.deletingPathExtension().lastPathComponent)\n".write(to: url, atomically: true, encoding: .utf8)
-        }
-        let store = makeWorkspaceStore()
-        store.openWorkspace(root, selecting: file)
-        let loaded = await waitUntil(timeout: 10) {
-            !store.isBusy && store.selectedDocument?.displayName == "Note.md" && !store.isDocumentLoading
-                && store.markdownDocuments.count == notes.count + 1
-        }
-        XCTAssertTrue(loaded, "Workspace did not load")
-        store.testing_stopFileWatcher()
-
+        let store = try await openNote(markdown, notes: notes)
         let suite = "Monknot.PreviewFlowTests.\(UUID().uuidString)"
         defaultsSuites.append(suite)
         let defaults = try XCTUnwrap(UserDefaults(suiteName: suite))
-        PreviewFlowHarnessModel.write(options, to: defaults)
+        PreviewFlowFixture.write(options, to: defaults)
 
         var dependencies = MarkdownPreviewFlowDependencies()
-        dependencies.checkingClient = checker.client
-        if let prose {
-            dependencies.proseCompletionService = prose.service
-        } else {
-            dependencies.proseCompletionService = FlowProseCompletionService(isAvailable: { _ in false }) { _, _ in nil }
+        // The test's checker and models and no pauses, or Apple's real ones and the real pauses.
+        if !realWritingAssistance {
+            dependencies.checkingClient = checker.client
+            if let prose {
+                dependencies.proseCompletionService = prose.service
+            } else {
+                dependencies.proseCompletionService = FlowProseCompletionService(isAvailable: { _ in false }) { _, _ in nil }
+            }
+            dependencies.sentenceRepairService = sentenceRepair
+                ?? FlowSentenceRepairService(isAvailable: { _ in false }) { _, _ in nil }
+            dependencies.checkDelayNanoseconds = 20_000_000
+            dependencies.proseCompletionDelayNanoseconds = 0
+            dependencies.sentenceRepairDelayNanoseconds = 0
+            dependencies.fixDelayNanoseconds = 0
+            dependencies.protectedRangesDelayNanoseconds = 0
         }
-        dependencies.sentenceRepairService = sentenceRepair
-            ?? FlowSentenceRepairService(isAvailable: { _ in false }) { _, _ in nil }
-        dependencies.checkDelayNanoseconds = 20_000_000
-        dependencies.proseCompletionDelayNanoseconds = 0
-        dependencies.proseOfferDelayNanoseconds = 0
-        dependencies.protectedRangesDelayNanoseconds = 0
         dependencies.windowFocusValidator = { _ in true }
         dependencies.writingToolsAvailability = { writingToolsAvailable }
 
-        let harness = PreviewFlowHarnessModel(store: store, defaults: defaults, dependencies: dependencies)
-        let window = KeyTestWindow(
-            contentRect: NSRect(x: 0, y: 0, width: width, height: 700),
-            styleMask: [.titled, .closable, .resizable],
-            backing: .buffered,
-            defer: false
-        )
-        window.isReleasedWhenClosed = false
-        // AppKit animates a window's ordering on a GCD worker thread. With the screen locked the
-        // animation never ends, so every test window would hold a worker for good, and once the
-        // pool runs dry WebKit's page loads stall in later tests.
-        window.animationBehavior = .none
-        let host = NSHostingView(rootView: PreviewFlowHarness(model: harness).frame(width: width, height: 700))
-        host.frame = NSRect(x: 0, y: 0, width: width, height: 700)
-        window.contentView = host
-        window.makeKeyAndOrderFront(nil)
-        hostWindows.append(window)
-        let fixture = PreviewFlowFixture(store: store, harness: harness, window: window, host: host, test: self)
-        _ = try await fixture.waitForEditor()
+        let fixture = PreviewFlowFixture(store: store, defaults: defaults, dependencies: dependencies, width: width)
+        try await show(fixture)
         return fixture
-    }
-
-    fileprivate func waitUntil(
-        timeout: TimeInterval = 5,
-        _ condition: @escaping @MainActor () async -> Bool
-    ) async -> Bool {
-        let deadline = Date().addingTimeInterval(timeout)
-        while Date() < deadline {
-            if await condition() { return true }
-            try? await Task.sleep(nanoseconds: 20_000_000)
-        }
-        return await condition()
     }
 }
 
@@ -1126,64 +1290,17 @@ final class PreviewFlowChecker {
     }
 }
 
+/// A Preview page whose writing assistance reads its settings from the test's own defaults and runs
+/// with the test's fakes.
 @MainActor
-final class PreviewFlowFixture {
-    let store: WorkspaceStore
-    let harness: PreviewFlowHarnessModel
-    let window: NSWindow
-    let host: NSView
-    unowned let test: MarkdownPreviewFlowTests
-    private(set) var webView: WKWebView!
+final class PreviewFlowFixture: PreviewPage {
+    private let defaults: UserDefaults
 
-    init(store: WorkspaceStore, harness: PreviewFlowHarnessModel, window: NSWindow, host: NSView, test: MarkdownPreviewFlowTests) {
-        self.store = store
-        self.harness = harness
-        self.window = window
-        self.host = host
-        self.test = test
-    }
-
-    func waitForEditor(timeout: TimeInterval = 10) async throws -> WKWebView {
-        let ready = await test.waitUntil(timeout: timeout) {
-            guard let webView = self.findWebView() else { return false }
-            let active = (try? await webView.evaluateJavaScript("Boolean(window.MonknotEditor && window.MonknotEditor.isActive() && window.MonknotEditor.source() !== null)")) as? Bool
-            if active == true {
-                self.webView = webView
-                return true
-            }
-            return false
+    init(store: WorkspaceStore, defaults: UserDefaults, dependencies: MarkdownPreviewFlowDependencies, width: CGFloat) {
+        self.defaults = defaults
+        super.init(EditorPaneModel(store: store), width: width) {
+            $0.preferenceDefaults(defaults).environment(\.markdownPreviewFlowDependencies, dependencies)
         }
-        XCTAssertTrue(ready, "The editor did not become active")
-        return try XCTUnwrap(webView)
-    }
-
-    func findWebView() -> WKWebView? {
-        descendants(of: WKWebView.self, in: host).first
-    }
-
-    func documentTextView() -> NSTextView? {
-        descendants(of: NSTextView.self, in: host).first { $0.identifier == .monknotDocumentFocusTarget }
-    }
-
-    private func descendants<T: NSView>(of type: T.Type, in view: NSView) -> [T] {
-        var result: [T] = []
-        if let match = view as? T { result.append(match) }
-        for subview in view.subviews { result += descendants(of: type, in: subview) }
-        return result
-    }
-
-    @discardableResult
-    func evaluate(_ script: String) async throws -> Any? {
-        try await webView.evaluateJavaScript(script)
-    }
-
-    func setSelection(_ anchor: Int, _ head: Int? = nil) async throws {
-        window.makeFirstResponder(webView)
-        let ok = try await evaluate("window.MonknotEditor.setSelection(\(anchor), \(head ?? anchor))") as? Bool
-        XCTAssertEqual(ok, true)
-        // The page reports a selection from a 16 ms timer, which a busy machine runs late; once a later
-        // timer has run, the report has reached the app.
-        _ = try await webView.callAsyncJavaScript("await new Promise((resolve) => setTimeout(resolve, 32)); return true", contentWorld: .page)
     }
 
     func flowState() async -> PreviewFlowPageState? {
@@ -1194,58 +1311,10 @@ final class PreviewFlowFixture {
         timeout: TimeInterval = 5,
         _ condition: @escaping (PreviewFlowPageState) -> Bool
     ) async -> Bool {
-        await test.waitUntil(timeout: timeout) {
+        await waitUntil(timeout: timeout) {
             guard let state = await self.flowState() else { return false }
             return condition(state)
         }
-    }
-
-    enum Key {
-        case `return`
-        case backspace
-        case escape
-        case tab
-        case shiftTab
-        case right
-        case character(String)
-
-        var characters: String {
-            switch self {
-            case .return: return "\r"
-            case .backspace: return "\u{7F}"
-            case .escape: return "\u{1B}"
-            case .tab, .shiftTab: return "\t"
-            case .right: return String(UnicodeScalar(NSRightArrowFunctionKey)!)
-            case .character(let value): return value
-            }
-        }
-
-        var keyCode: UInt16 {
-            switch self {
-            case .return: return 36
-            case .backspace: return 51
-            case .escape: return 53
-            case .tab, .shiftTab: return 48
-            case .right: return 124
-            case .character: return 0
-            }
-        }
-
-        var modifiers: NSEvent.ModifierFlags {
-            if case .shiftTab = self { return .shift }
-            return []
-        }
-    }
-
-    /// Types through AppKit's key handling, as a keyboard would.
-    func type(_ text: String) {
-        for character in text {
-            keyboard.send(characters: String(character), keyCode: 0)
-        }
-    }
-
-    func press(_ key: Key) {
-        keyboard.send(characters: key.characters, keyCode: key.keyCode, modifiers: key.modifiers)
     }
 
     /// Holds a key down for `duration` with a repeat or two, as a held key would.
@@ -1263,31 +1332,8 @@ final class PreviewFlowFixture {
         keyboard.send([.keyUp], characters: key.characters, keyCode: key.keyCode, modifiers: key.modifiers)
     }
 
-    private var keyboard: PageKeyboard {
-        PageKeyboard(window: window, webView: { self.webView })
-    }
-
     func set(_ options: EditorTextCheckingOptions) {
-        PreviewFlowHarnessModel.write(options, to: harness.defaults)
-    }
-
-    func close() {
-        window.contentView = nil
-        window.close()
-    }
-}
-
-@MainActor
-final class PreviewFlowHarnessModel: ObservableObject {
-    let store: WorkspaceStore
-    let defaults: UserDefaults
-    let dependencies: MarkdownPreviewFlowDependencies
-    @Published var editorMode = EditorMode.preview
-
-    init(store: WorkspaceStore, defaults: UserDefaults, dependencies: MarkdownPreviewFlowDependencies) {
-        self.store = store
-        self.defaults = defaults
-        self.dependencies = dependencies
+        Self.write(options, to: defaults)
     }
 
     static func write(_ options: EditorTextCheckingOptions, to defaults: UserDefaults) {
@@ -1295,66 +1341,6 @@ final class PreviewFlowHarnessModel: ObservableObject {
         defaults.set(options.checksGrammar, forKey: EditorTextCheckingOptions.grammarPreferenceKey)
         defaults.set(options.inlinePredictions, forKey: EditorTextCheckingOptions.inlinePredictionsPreferenceKey)
         defaults.set(options.onDeviceProseCompletions, forKey: EditorTextCheckingOptions.onDeviceProseCompletionsPreferenceKey)
-    }
-}
-
-/// The editor pane as `ContentView` mounts it, in Preview with no split, reading its settings from
-/// the test's own defaults and running the writing assistance with the test's fakes.
-private struct PreviewFlowHarness: View {
-    @ObservedObject var model: PreviewFlowHarnessModel
-    @State private var isSplitViewEnabled = false
-    @State private var sourceLocation: MarkdownSourceLocation?
-    @State private var previewLocation: MarkdownSourceLocation?
-    @State private var pdfSearchTarget: WorkspaceSearchPDFTarget?
-    @State private var documentSearch = DocumentSearchState()
-    @StateObject private var pdfViewportCaptureBridge = PDFViewportCaptureBridge()
-
-    var body: some View {
-        EditorPaneView(
-            store: model.store,
-            editorMode: $model.editorMode,
-            isSplitViewEnabled: $isSplitViewEnabled,
-            theme: .defaultLight,
-            zoomScale: 1,
-            codeFontSize: 13,
-            contentWidthPercent: 88,
-            showsDocumentOutline: false,
-            usePointerCursors: false,
-            fontSmoothing: true,
-            activeViewportState: nil,
-            pdfViewportCaptureBridge: pdfViewportCaptureBridge,
-            updateViewportState: { _, _ in },
-            pdfUndoCommandSerial: 0,
-            pdfRedoCommandSerial: 0,
-            updatePDFAnnotationUndoState: { _, _ in },
-            sourceLocation: $sourceLocation,
-            previewLocation: $previewLocation,
-            pdfSearchTarget: $pdfSearchTarget,
-            pdfPageNavigationRequest: nil,
-            pdfNavigatorToggleCommandSerial: 0,
-            documentSearch: $documentSearch,
-            searchOptions: MonknotSearchOptions(),
-            newMarkdown: {},
-            bootstrapStarterWorkspace: {},
-            openFolder: {},
-            saveDocument: {},
-            outlineItems: [],
-            textStatistics: nil,
-            selectOutlineItem: { _ in },
-            onPreviewSourceJump: { _ in },
-            copyPDFLinkedExcerpt: { _ in },
-            updatePDFSelectionSnapshot: { _ in },
-            consumePDFPageNavigationRequest: { _ in },
-            onMarkdownSelectionChange: { _ in },
-            onMarkdownLinkRequest: { _ in },
-            onInspectLinks: nil,
-            onMarkdownImagePasteRequest: { _ in },
-            onMarkdownFileDropRequest: { _ in },
-            onMarkdownPreviewLinkRequest: { _ in },
-            onMarkdownTaskRequest: { _ in }
-        )
-        .defaultAppStorage(model.defaults)
-        .environment(\.markdownPreviewFlowDependencies, model.dependencies)
     }
 }
 

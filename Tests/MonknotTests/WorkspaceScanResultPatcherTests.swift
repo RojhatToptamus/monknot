@@ -3,278 +3,75 @@ import Foundation
 import XCTest
 
 final class WorkspaceScanResultPatcherTests: XCTestCase {
-    func testAddsNewFileAndCreatesAncestorFolder() throws {
-        let root = try makeTemporaryDirectory()
-        defer { try? FileManager.default.removeItem(at: root) }
-
-        try write("# Existing", to: root.appendingPathComponent("Existing.md"))
-        let initial = try WorkspaceDocumentScanner().scan(rootURL: root)
-
-        let notes = root.appendingPathComponent("Notes", isDirectory: true)
-        try FileManager.default.createDirectory(at: notes, withIntermediateDirectories: true)
-        let newFile = notes.appendingPathComponent("New.md")
-        try write("# New", to: newFile)
-
-        let patched = try XCTUnwrap(WorkspaceScanResultPatcher.applyingFileChanges(
-            to: initial,
-            rootURL: root,
-            changedPaths: [newFile.standardizedFileURL.path]
-        ))
-
-        XCTAssertEqual(patched.documents.map(\.relativePath).sorted(), ["Existing.md", "Notes/New.md"])
-        let notesNode = try XCTUnwrap(patched.root.children?.first { $0.name == "Notes" })
-        XCTAssertEqual(notesNode.kind, .folder)
-        XCTAssertEqual(notesNode.children?.map(\.name), ["New.md"])
+    private struct Row {
+        let name: String
+        var before: [String] = []
+        let change: (URL) throws -> Void
+        /// The paths the file watcher reports for it.
+        let reported: [String]
+        let after: [String]
     }
 
-    /// Every file is listed: one Monknot does not show joins the tree, and a hidden one does not.
-    func testListsANewFileOfAnyTypeButNotAHiddenOne() throws {
-        let root = try makeTemporaryDirectory()
-        defer { try? FileManager.default.removeItem(at: root) }
-
-        try write("# Existing", to: root.appendingPathComponent("Existing.md"))
-        let initial = try WorkspaceDocumentScanner().scan(rootURL: root)
-
-        let archive = root.appendingPathComponent("archive.zip")
-        let hidden = root.appendingPathComponent(".env")
-        try write("PK", to: archive)
-        try write("SECRET=1", to: hidden)
-
-        let patched = try XCTUnwrap(WorkspaceScanResultPatcher.applyingFileChanges(
-            to: initial,
-            rootURL: root,
-            changedPaths: [archive.standardizedFileURL.path, hidden.standardizedFileURL.path]
-        ))
-
-        XCTAssertEqual(patched.documents.map(\.relativePath).sorted(), ["Existing.md", "archive.zip"])
-        XCTAssertEqual(patched.documents.first { $0.relativePath == "archive.zip" }?.kind, .unsupported)
-        XCTAssertEqual(patched.root.children?.map(\.name), ["archive.zip", "Existing.md"])
-        XCTAssertEqual(patched.documents.map(\.relativePath).sorted(), try WorkspaceDocumentScanner().scan(rootURL: root).documents.map(\.relativePath).sorted())
-    }
-
-    func testDirectoryRefreshListsEveryFileItHolds() throws {
-        let root = try makeTemporaryDirectory()
-        defer { try? FileManager.default.removeItem(at: root) }
-
-        let folder = root.appendingPathComponent("Folder", isDirectory: true)
-        try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
-        try write("# Nested", to: folder.appendingPathComponent("Nested.md"))
-        let initial = try WorkspaceDocumentScanner().scan(rootURL: root)
-
-        try write("# Added", to: folder.appendingPathComponent("Added.md"))
-        try write("{}", to: folder.appendingPathComponent("analysis.ipynb"))
-        try write("hidden", to: folder.appendingPathComponent(".DS_Store"))
-
-        let patched = try XCTUnwrap(WorkspaceScanResultPatcher.applyingFileChanges(
-            to: initial,
-            rootURL: root,
-            changedPaths: [folder.standardizedFileURL.path]
-        ))
-
-        XCTAssertEqual(
-            patched.documents.map(\.relativePath).sorted(),
-            ["Folder/Added.md", "Folder/Nested.md", "Folder/analysis.ipynb"]
-        )
-        let folderNode = try XCTUnwrap(patched.root.children?.first { $0.name == "Folder" })
-        XCTAssertEqual(folderNode.children?.map(\.name), ["Added.md", "analysis.ipynb", "Nested.md"])
-    }
-
-    func testRemovesDeletedFileWithoutFullScan() throws {
-        let root = try makeTemporaryDirectory()
-        defer { try? FileManager.default.removeItem(at: root) }
-
-        let keep = root.appendingPathComponent("Keep.md")
-        let delete = root.appendingPathComponent("Delete.md")
-        try write("# Keep", to: keep)
-        try write("# Delete", to: delete)
-        let initial = try WorkspaceDocumentScanner().scan(rootURL: root)
-
-        try FileManager.default.removeItem(at: delete)
-
-        let patched = try XCTUnwrap(WorkspaceScanResultPatcher.applyingFileChanges(
-            to: initial,
-            rootURL: root,
-            changedPaths: [delete.standardizedFileURL.path]
-        ))
-
-        XCTAssertEqual(patched.documents.map(\.relativePath), ["Keep.md"])
-        XCTAssertEqual(patched.root.children?.map(\.name), ["Keep.md"])
-    }
-
-    func testExistingDirectoryChangeRefreshesSubtreeWithoutFullScan() throws {
-        let root = try makeTemporaryDirectory()
-        defer { try? FileManager.default.removeItem(at: root) }
-
-        let folder = root.appendingPathComponent("Folder", isDirectory: true)
-        try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
-        try write("# Nested", to: folder.appendingPathComponent("Nested.md"))
-        try write("# Remove", to: folder.appendingPathComponent("Remove.md"))
-        let initial = try WorkspaceDocumentScanner().scan(rootURL: root)
-
-        try FileManager.default.removeItem(at: folder.appendingPathComponent("Remove.md"))
-        try write("# Added", to: folder.appendingPathComponent("Added.md"))
-
-        let patched = try XCTUnwrap(WorkspaceScanResultPatcher.applyingFileChanges(
-            to: initial,
-            rootURL: root,
-            changedPaths: [folder.standardizedFileURL.path]
-        ))
-
-        XCTAssertEqual(patched.documents.map(\.relativePath).sorted(), ["Folder/Added.md", "Folder/Nested.md"])
-        let folderNode = try XCTUnwrap(patched.root.children?.first { $0.name == "Folder" })
-        XCTAssertEqual(folderNode.children?.map(\.name), ["Added.md", "Nested.md"])
-    }
-
-    func testDeletedDirectoryRemovesSubtreeWithoutFullScan() throws {
-        let root = try makeTemporaryDirectory()
-        defer { try? FileManager.default.removeItem(at: root) }
-
-        let folder = root.appendingPathComponent("Folder", isDirectory: true)
-        try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
-        try write("# Nested", to: folder.appendingPathComponent("Nested.md"))
-        try write("# Keep", to: root.appendingPathComponent("Keep.md"))
-        let initial = try WorkspaceDocumentScanner().scan(rootURL: root)
-
-        try FileManager.default.removeItem(at: folder)
-
-        let patched = try XCTUnwrap(WorkspaceScanResultPatcher.applyingFileChanges(
-            to: initial,
-            rootURL: root,
-            changedPaths: [folder.standardizedFileURL.path]
-        ))
-
-        XCTAssertEqual(patched.documents.map(\.relativePath), ["Keep.md"])
-        XCTAssertEqual(patched.root.children?.map(\.name), ["Keep.md"])
-    }
-
-    func testDirectoryRenamePairPatchesRemovedAndCreatedSubtrees() throws {
-        let root = try makeTemporaryDirectory()
-        defer { try? FileManager.default.removeItem(at: root) }
-
-        let oldFolder = root.appendingPathComponent("Old", isDirectory: true)
-        try FileManager.default.createDirectory(at: oldFolder, withIntermediateDirectories: true)
-        try write("# Nested", to: oldFolder.appendingPathComponent("Nested.md"))
-        let initial = try WorkspaceDocumentScanner().scan(rootURL: root)
-
-        let newFolder = root.appendingPathComponent("New", isDirectory: true)
-        try FileManager.default.moveItem(at: oldFolder, to: newFolder)
-
-        let patched = try XCTUnwrap(WorkspaceScanResultPatcher.applyingFileChanges(
-            to: initial,
-            rootURL: root,
-            changedPaths: [
-                oldFolder.standardizedFileURL.path,
-                newFolder.standardizedFileURL.path
-            ]
-        ))
-
-        XCTAssertEqual(patched.documents.map(\.relativePath), ["New/Nested.md"])
-        XCTAssertEqual(patched.root.children?.map(\.name), ["New"])
-    }
-
-    func testIgnoredDirectoryEventRemovesExistingSubtree() throws {
-        let root = try makeTemporaryDirectory()
-        defer { try? FileManager.default.removeItem(at: root) }
-
-        let visible = root.appendingPathComponent("Visible", isDirectory: true)
-        try FileManager.default.createDirectory(at: visible, withIntermediateDirectories: true)
-        try write("# Nested", to: visible.appendingPathComponent("Nested.md"))
-        let initial = try WorkspaceDocumentScanner(ignoredDirectoryNames: []).scan(rootURL: root)
-
-        let ignored = root.appendingPathComponent(".git", isDirectory: true)
-        try FileManager.default.moveItem(at: visible, to: ignored)
-
-        let patched = try XCTUnwrap(WorkspaceScanResultPatcher.applyingFileChanges(
-            to: initial,
-            rootURL: root,
-            changedPaths: [
-                visible.standardizedFileURL.path,
-                ignored.standardizedFileURL.path
-            ]
-        ))
-
-        XCTAssertTrue(patched.documents.isEmpty)
-        XCTAssertTrue(patched.root.children?.isEmpty == true)
-    }
-
-    func testCreatedPackageIsSkippedLikeAFullScan() throws {
-        let root = try makeTemporaryDirectory()
-        defer { try? FileManager.default.removeItem(at: root) }
-        let initial = try WorkspaceDocumentScanner().scan(rootURL: root)
-
-        let package = root.appendingPathComponent("Release.app", isDirectory: true)
-        try FileManager.default.createDirectory(at: package, withIntermediateDirectories: true)
-        try write("# Inside", to: package.appendingPathComponent("Inside.md"))
-
-        let patched = try XCTUnwrap(WorkspaceScanResultPatcher.applyingFileChanges(
-            to: initial,
-            rootURL: root,
-            changedPaths: [package.standardizedFileURL.path]
-        ))
-        let full = try WorkspaceDocumentScanner().scan(rootURL: root)
-
-        XCTAssertEqual(patched.root, full.root)
-        XCTAssertTrue(patched.documents.isEmpty)
-    }
-
-    func testFileChangeInsideExistingPackageIsSkippedLikeAFullScan() throws {
-        let root = try makeTemporaryDirectory()
-        defer { try? FileManager.default.removeItem(at: root) }
-
-        let package = root.appendingPathComponent("Release.app", isDirectory: true)
-        let nested = package.appendingPathComponent("Contents", isDirectory: true)
-        try FileManager.default.createDirectory(at: nested, withIntermediateDirectories: true)
-        let initial = try WorkspaceDocumentScanner().scan(rootURL: root)
-
-        let inside = nested.appendingPathComponent("Inside.md")
-        try write("# Inside", to: inside)
-        let patched = try XCTUnwrap(WorkspaceScanResultPatcher.applyingFileChanges(
-            to: initial,
-            rootURL: root,
-            changedPaths: [inside.standardizedFileURL.path, nested.standardizedFileURL.path]
-        ))
-        let full = try WorkspaceDocumentScanner().scan(rootURL: root)
-
-        XCTAssertEqual(patched.root, full.root)
-        XCTAssertTrue(patched.documents.isEmpty)
-    }
-
-    func testSymlinkFileChangeRemovesExistingDocument() throws {
-        let root = try makeTemporaryDirectory()
-        let outside = try makeTemporaryDirectory()
-        defer {
-            try? FileManager.default.removeItem(at: root)
-            try? FileManager.default.removeItem(at: outside)
+    /// A change another app makes reaches the sidebar without reading the workspace again: the patched
+    /// tree is the one a full scan gives, hidden files, packages and links left out included.
+    func testAPatchedTreeIsTheOneAFullScanGives() throws {
+        let files = FileManager.default
+        func write(_ path: String, in root: URL) throws {
+            let url = root.appendingPathComponent(path)
+            try files.createDirectory(at: url.deletingLastPathComponent(), withIntermediateDirectories: true)
+            try "# \(path)".write(to: url, atomically: true, encoding: .utf8)
         }
+        let outside = try makeTemporaryDirectory()
+        try write("Outside.md", in: outside)
 
-        let linkedPath = root.appendingPathComponent("Linked.md")
-        try write("# Original", to: linkedPath)
-        let initial = try WorkspaceDocumentScanner().scan(rootURL: root)
+        let rows = [
+            Row(name: "a file in a new folder", before: ["Existing.md"], change: { try write("Notes/New.md", in: $0) },
+                reported: ["Notes/New.md"], after: ["Existing.md", "Notes/New.md"]),
+            Row(name: "a file Monknot does not show, and a hidden one", before: ["Existing.md"], change: {
+                try write("archive.zip", in: $0)
+                try write(".env", in: $0)
+            }, reported: ["archive.zip", ".env"], after: ["Existing.md", "archive.zip"]),
+            Row(name: "a file removed", before: ["Keep.md", "Delete.md"], change: {
+                try files.removeItem(at: $0.appendingPathComponent("Delete.md"))
+            }, reported: ["Delete.md"], after: ["Keep.md"]),
+            Row(name: "files added and removed in a folder", before: ["Folder/Nested.md", "Folder/Remove.md"], change: {
+                try files.removeItem(at: $0.appendingPathComponent("Folder/Remove.md"))
+                for file in ["Added.md", "analysis.ipynb", ".DS_Store"] { try write("Folder/\(file)", in: $0) }
+            }, reported: ["Folder"], after: ["Folder/Added.md", "Folder/Nested.md", "Folder/analysis.ipynb"]),
+            Row(name: "a folder removed", before: ["Folder/Nested.md", "Keep.md"], change: {
+                try files.removeItem(at: $0.appendingPathComponent("Folder"))
+            }, reported: ["Folder"], after: ["Keep.md"]),
+            Row(name: "a folder renamed", before: ["Old/Nested.md"], change: {
+                try files.moveItem(at: $0.appendingPathComponent("Old"), to: $0.appendingPathComponent("New"))
+            }, reported: ["Old", "New"], after: ["New/Nested.md"]),
+            Row(name: "a folder renamed to a hidden name", before: ["Visible/Nested.md"], change: {
+                try files.moveItem(at: $0.appendingPathComponent("Visible"), to: $0.appendingPathComponent(".git"))
+            }, reported: ["Visible", ".git"], after: []),
+            Row(name: "a package made", change: { try write("Release.app/Inside.md", in: $0) }, reported: ["Release.app"], after: []),
+            Row(name: "a change inside a package", before: ["Release.app/Contents/Info.plist"], change: {
+                try write("Release.app/Contents/Inside.md", in: $0)
+            }, reported: ["Release.app/Contents/Inside.md", "Release.app/Contents"], after: []),
+            Row(name: "a file replaced by a link out of the workspace", before: ["Linked.md"], change: {
+                let link = $0.appendingPathComponent("Linked.md")
+                try files.removeItem(at: link)
+                try files.createSymbolicLink(at: link, withDestinationURL: outside.appendingPathComponent("Outside.md"))
+            }, reported: ["Linked.md"], after: []),
+        ]
+        for row in rows {
+            let root = try makeTemporaryDirectory()
+            for path in row.before { try write(path, in: root) }
+            let initial = try WorkspaceDocumentScanner().scan(rootURL: root)
+            try row.change(root)
 
-        try FileManager.default.removeItem(at: linkedPath)
-        let outsideFile = outside.appendingPathComponent("Outside.md")
-        try write("# Outside", to: outsideFile)
-        try FileManager.default.createSymbolicLink(at: linkedPath, withDestinationURL: outsideFile)
-
-        let patched = try XCTUnwrap(WorkspaceScanResultPatcher.applyingFileChanges(
-            to: initial,
-            rootURL: root,
-            changedPaths: [linkedPath.standardizedFileURL.path]
-        ))
-
-        XCTAssertTrue(patched.documents.isEmpty)
-        XCTAssertTrue(patched.root.children?.isEmpty == true)
-    }
-
-    private func makeTemporaryDirectory() throws -> URL {
-        let url = FileManager.default.temporaryDirectory
-            .appendingPathComponent("monknot-tests")
-            .appendingPathComponent(UUID().uuidString, isDirectory: true)
-        try FileManager.default.createDirectory(at: url, withIntermediateDirectories: true)
-        return url
-    }
-
-    private func write(_ text: String, to url: URL) throws {
-        try text.write(to: url, atomically: true, encoding: .utf8)
+            let patched = try XCTUnwrap(WorkspaceScanResultPatcher.applyingFileChanges(
+                to: initial,
+                rootURL: root,
+                changedPaths: Set(row.reported.map { root.appendingPathComponent($0).standardizedFileURL.path })
+            ), row.name)
+            let full = try WorkspaceDocumentScanner().scan(rootURL: root)
+            XCTAssertEqual(patched.documents.map(\.relativePath).sorted(), row.after.sorted(), row.name)
+            XCTAssertEqual(patched.root, full.root, row.name)
+            XCTAssertEqual(Set(patched.documents), Set(full.documents), row.name)
+        }
     }
 }

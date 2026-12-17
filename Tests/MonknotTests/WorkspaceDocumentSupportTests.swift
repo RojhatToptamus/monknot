@@ -17,7 +17,6 @@ final class WorkspaceDocumentSupportTests: XCTestCase {
 
     func testAvailableCopyURLKeepsFolderNamesWholeAndExtensionsLast() throws {
         let root = try makeTemporaryDirectory()
-        defer { try? FileManager.default.removeItem(at: root) }
         for name in ["v1.2", "photo.png", "Release.app", "Makefile"] {
             try FileManager.default.createDirectory(
                 at: root.appendingPathComponent(name),
@@ -42,7 +41,6 @@ final class WorkspaceDocumentSupportTests: XCTestCase {
 
     func testAvailableCopyURLShortensALongNameToFitTheSuffix() throws {
         let root = try makeTemporaryDirectory()
-        defer { try? FileManager.default.removeItem(at: root) }
         let limit = WorkspaceDocumentSupport.maximumFileNameLength
         // Hangul syllables (3 code units each once decomposed) and an emoji (2), so a cut by code
         // unit could split either.
@@ -85,7 +83,6 @@ final class WorkspaceDocumentSupportTests: XCTestCase {
 
     func testValidatedRelativePathReturnsPlainPOSIXPathsForFilesAndFolders() throws {
         let root = try makeTemporaryDirectory()
-        defer { try? FileManager.default.removeItem(at: root) }
         let folder = root.appendingPathComponent("Sources/Notes ü", isDirectory: true)
         let file = folder.appendingPathComponent("My File.swift")
         try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
@@ -103,7 +100,6 @@ final class WorkspaceDocumentSupportTests: XCTestCase {
 
     func testValidatedRelativePathRejectsOutsidePrefixSiblingAndWorkspaceRoot() throws {
         let parent = try makeTemporaryDirectory()
-        defer { try? FileManager.default.removeItem(at: parent) }
         let root = parent.appendingPathComponent("Workspace", isDirectory: true)
         let prefixSibling = parent.appendingPathComponent("Workspace-Other", isDirectory: true)
         try FileManager.default.createDirectory(at: root, withIntermediateDirectories: true)
@@ -157,7 +153,6 @@ final class WorkspaceDocumentSupportTests: XCTestCase {
 
     func testValidatedRelativePathRejectsSymlinkReplacement() throws {
         let parent = try makeTemporaryDirectory()
-        defer { try? FileManager.default.removeItem(at: parent) }
         let root = parent.appendingPathComponent("Workspace", isDirectory: true)
         let outside = parent.appendingPathComponent("Outside.md")
         let link = root.appendingPathComponent("Note.md")
@@ -173,35 +168,6 @@ final class WorkspaceDocumentSupportTests: XCTestCase {
                 .itemUnavailable
             )
         }
-    }
-
-    private func makeTemporaryDirectory() throws -> URL {
-        let directory = FileManager.default.temporaryDirectory
-            .appendingPathComponent("WorkspaceDocumentSupportTests-\(UUID().uuidString)", isDirectory: true)
-        try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
-        return directory
-    }
-
-    func testSupportedExtensionsAreCaseInsensitive() {
-        let root = URL(fileURLWithPath: "/tmp", isDirectory: true)
-        func kind(_ name: String) -> WorkspaceDocumentKind {
-            WorkspaceDocument(url: root.appendingPathComponent(name), rootURL: root).kind
-        }
-        for name in ["README.MD", "spec.markdown", "note.mdown", "doc.mkd"] {
-            XCTAssertEqual(kind(name), .markdown, name)
-        }
-        for name in ["diagram.MMD", "Makefile", "notes.TXT", "Preview.HTML"] {
-            XCTAssertEqual(kind(name), .text, name)
-        }
-        XCTAssertEqual(kind("guide.PDF"), .pdf)
-        XCTAssertEqual(kind("image.PNG"), .image)
-        XCTAssertEqual(kind("movie.MP4"), .media)
-        XCTAssertEqual(kind("sound.M4A"), .media)
-        XCTAssertEqual(kind("movie.AVI"), .unsupported)
-        XCTAssertEqual(kind("archive.ZIP"), .unsupported)
-        XCTAssertTrue(WorkspaceDocumentSupport.isPDFDocument(URL(fileURLWithPath: "/tmp/guide.pdf")))
-        XCTAssertTrue(WorkspaceDocumentSupport.isMarkdownDocument(URL(fileURLWithPath: "/tmp/doc.mkd")))
-        XCTAssertTrue(WorkspaceDocument(url: root.appendingPathComponent("preview.html"), rootURL: root).capabilities.canPreviewHTML)
     }
 
     /// Every file is listed. Source formats the system does not know open as text; files the
@@ -284,6 +250,14 @@ final class WorkspaceDocumentSupportTests: XCTestCase {
         let media = WorkspaceDocument(url: root.appendingPathComponent("movie.mp4"), rootURL: root)
         let archive = WorkspaceDocument(url: root.appendingPathComponent("archive.zip"), rootURL: root)
 
+        for name in ["README.md", "spec.markdown", "note.mdown", "doc.mkd"] {
+            let note = WorkspaceDocument(url: root.appendingPathComponent(name), rootURL: root)
+            XCTAssertEqual(note.kind, .markdown, name)
+            XCTAssertTrue(WorkspaceDocumentSupport.isMarkdownDocument(note.url), name)
+        }
+        XCTAssertEqual([pdf, text, html, mermaid, image, media, archive].map(\.kind), [.pdf, .text, .text, .text, .image, .media, .unsupported])
+        XCTAssertTrue(WorkspaceDocumentSupport.isPDFDocument(pdf.url))
+
         XCTAssertTrue(markdown.capabilities.canEditText)
         XCTAssertTrue(markdown.capabilities.canExportPDF)
         XCTAssertTrue(markdown.capabilities.canShowOutline)
@@ -364,7 +338,8 @@ final class WorkspaceDocumentSupportTests: XCTestCase {
 
     func testUppercaseExtensionsClassifyLikeLowercaseOnes() {
         let root = URL(fileURLWithPath: "/tmp", isDirectory: true)
-        for name in ["photo.png", "notes.md", "guide.pdf", "page.html", "data.json", "clip.mov", "song.mp3", "app.swift", "logo.svg"] {
+        for name in ["photo.png", "notes.md", "note.mdown", "doc.mkd", "spec.markdown", "guide.pdf", "page.html", "data.json", "notes.txt",
+                     "diagram.mmd", "clip.mov", "song.mp3", "sound.m4a", "movie.avi", "archive.zip", "app.swift", "logo.svg"] {
             let lower = WorkspaceDocument(url: root.appendingPathComponent(name), rootURL: root)
             let upper = WorkspaceDocument(url: root.appendingPathComponent(name.uppercased()), rootURL: root)
             XCTAssertEqual(upper.kind, lower.kind, name)

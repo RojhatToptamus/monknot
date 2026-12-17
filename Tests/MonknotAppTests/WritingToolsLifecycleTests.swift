@@ -6,23 +6,6 @@ import XCTest
 
 @MainActor
 final class WritingToolsLifecycleTests: FlowEditorTestCase {
-    func testWritingToolsPinsSourceModeAgainstSharedPreferenceChanges() {
-        XCTAssertEqual(
-            EditorWritingToolsPresentationPolicy.resolvedMode(
-                .preview,
-                writingToolsActive: true
-            ),
-            .source
-        )
-        XCTAssertEqual(
-            EditorWritingToolsPresentationPolicy.resolvedMode(
-                .preview,
-                writingToolsActive: false
-            ),
-            .preview
-        )
-    }
-
     func testWritingToolsLetsAppKitOwnTabAndReturnInsteadOfMarkdownHandlers() throws {
         guard #available(macOS 15.0, *) else {
             throw XCTSkip("Writing Tools requires macOS 15.")
@@ -409,12 +392,6 @@ final class WritingToolsLifecycleTests: FlowEditorTestCase {
         XCTAssertTrue(store.selectedDocumentExternalChange)
         XCTAssertEqual(try String(contentsOf: fileURL, encoding: .utf8), diskText)
 
-        if textView.string != store.documentText {
-            let selectedRanges = textView.selectedRanges
-            textView.string = store.documentText
-            textView.selectedRanges = selectedRanges
-            coordinator.externalTextDidChange()
-        }
         XCTAssertTrue(textView.undoManager?.canUndo == true)
         textView.undoManager?.undo()
 

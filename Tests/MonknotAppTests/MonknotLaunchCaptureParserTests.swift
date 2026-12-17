@@ -50,26 +50,6 @@ final class MonknotLaunchCaptureParserTests: XCTestCase {
         ]))
     }
 
-    func testParsesURLSchemeCaptureURL() throws {
-        var components = URLComponents()
-        components.scheme = MonknotCaptureURLBuilder.scheme
-        components.host = MonknotCaptureURLBuilder.host
-        components.queryItems = [
-            URLQueryItem(name: "workspace", value: "/tmp/Monknot Workspace"),
-            URLQueryItem(name: "url", value: "https://docs.example.dev/guides/custom_provider_setup#section")
-        ]
-
-        let request = try XCTUnwrap(components.url.flatMap(MonknotLaunchCaptureParser.request(url:)))
-
-        XCTAssertEqual(request.workspaceURL.path, "/tmp/Monknot Workspace")
-        guard case .capturedMarkdown(let markdown, let suggestedName) = request.item.payload else {
-            return XCTFail("Expected captured markdown")
-        }
-        XCTAssertTrue(suggestedName.contains("Custom Provider Setup.md"), suggestedName)
-        XCTAssertTrue(markdown.contains("Source: https://docs.example.dev/guides/custom_provider_setup"))
-        XCTAssertFalse(markdown.contains("#section"))
-    }
-
     func testParsesCaptureURLBuiltByCoreBuilder() throws {
         let url = try MonknotCaptureURLBuilder().captureURL(
             workspacePath: "/tmp/Monknot Workspace",

@@ -25,7 +25,6 @@ final class WorkspacePasteboardExportServiceTests: XCTestCase {
 
     func testCopyRelativePathWritesUnquotedWorkspacePath() throws {
         let root = try makeTemporaryDirectory()
-        defer { try? FileManager.default.removeItem(at: root) }
         let folder = root.appendingPathComponent("Notes Folder", isDirectory: true)
         let file = folder.appendingPathComponent("Reader's Note.md")
         try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
@@ -47,7 +46,6 @@ final class WorkspacePasteboardExportServiceTests: XCTestCase {
 
     func testInvalidRelativePathDoesNotChangePasteboard() throws {
         let root = try makeTemporaryDirectory()
-        defer { try? FileManager.default.removeItem(at: root) }
         let missing = root.appendingPathComponent("Removed.md")
         let pasteboard = makePasteboard()
         defer { pasteboard.clearContents() }
@@ -120,7 +118,6 @@ final class WorkspacePasteboardExportServiceTests: XCTestCase {
 
     func testFailedPlainTextWriteKeepsRestoredFileTransferAlive() throws {
         let root = try makeTemporaryDirectory()
-        defer { try? FileManager.default.removeItem(at: root) }
         let sourceURL = root.appendingPathComponent("Source.md")
         try "source".write(to: sourceURL, atomically: true, encoding: .utf8)
         let pasteboard = makePasteboard()
@@ -144,7 +141,6 @@ final class WorkspacePasteboardExportServiceTests: XCTestCase {
 
     func testCopiedFileCarriesASnapshotAndItsWorkspaceURL() throws {
         let root = try makeTemporaryDirectory()
-        defer { try? FileManager.default.removeItem(at: root) }
         let sourceURL = root.appendingPathComponent("Source.md")
         let folderURL = root.appendingPathComponent("Folder", isDirectory: true)
         try "source".write(to: sourceURL, atomically: true, encoding: .utf8)
@@ -183,7 +179,6 @@ final class WorkspacePasteboardExportServiceTests: XCTestCase {
     /// A file's snapshot holds its unsaved text in place of the saved one; the file stays as saved.
     func testCopiedFileSnapshotHoldsItsUnsavedText() throws {
         let root = try makeTemporaryDirectory()
-        defer { try? FileManager.default.removeItem(at: root) }
         let sourceURL = root.appendingPathComponent("Source.md")
         try "saved".write(to: sourceURL, atomically: true, encoding: .utf8)
         let pasteboard = makePasteboard()
@@ -211,85 +206,8 @@ final class WorkspacePasteboardExportServiceTests: XCTestCase {
         XCTAssertTrue(WorkspacePasteboardExportService.holdsTransfer(stamp, on: pasteboard))
     }
 
-    func testValidatedLinkedExcerptCopiesExactMarkdown() throws {
-        let pasteboard = makePasteboard()
-        defer { pasteboard.clearContents() }
-        let pdfData = try makeTextPDFData("Selected PDF text")
-        let selection = try makeSelectionSnapshot(in: pdfData)
-        let markdown = try PDFLinkedExcerptFormatter().validatedMarkdown(
-            for: selection,
-            sourceRelativePath: "papers/example.pdf",
-            pdfData: pdfData
-        )
-
-        try WorkspacePasteboardExportService.copyPlainText(markdown, to: pasteboard)
-
-        XCTAssertEqual(
-            pasteboard.string(forType: .string),
-            "> Selected PDF text\n>\n> [[papers/example.pdf#page=1|Source: example.pdf, page 1]]"
-        )
-    }
-
-    func testStaleLinkedExcerptValidationLeavesClipboardUnchanged() throws {
-        let pasteboard = makePasteboard()
-        defer { pasteboard.clearContents() }
-        pasteboard.clearContents()
-        XCTAssertTrue(pasteboard.setString("keep me", forType: .string))
-        let selection = try makeSelectionSnapshot(
-            in: makeTextPDFData("Earlier text")
-        )
-
-        XCTAssertThrowsError(
-            try PDFLinkedExcerptFormatter().validatedMarkdown(
-                for: selection,
-                sourceRelativePath: "papers/example.pdf",
-                pdfData: try makeTextPDFData("Current text")
-            )
-        )
-        XCTAssertEqual(pasteboard.string(forType: .string), "keep me")
-    }
-
-    private func makeSelectionSnapshot(in data: Data) throws -> PDFSelectionSnapshot {
-        let document = try XCTUnwrap(PDFDocument(data: data))
-        let page = try XCTUnwrap(document.page(at: 0))
-        let text = try XCTUnwrap(page.string)
-        let range = NSRange(location: 0, length: (text as NSString).length)
-        let selection = try XCTUnwrap(page.selection(for: range))
-        let rangeCount = selection.numberOfTextRanges(on: page)
-        return PDFSelectionSnapshot(
-            documentID: "/workspace/papers/example.pdf",
-            text: try XCTUnwrap(selection.string),
-            pageNumber: 1,
-            textRanges: (0..<rangeCount).map { selection.range(at: $0, on: page) }
-        )
-    }
-
     private func makePasteboard() -> NSPasteboard {
         NSPasteboard(name: NSPasteboard.Name("monknot-export-\(UUID().uuidString)"))
-    }
-
-    private func makeTemporaryDirectory() throws -> URL {
-        let directory = FileManager.default.temporaryDirectory
-            .appendingPathComponent("WorkspacePasteboardExportServiceTests-\(UUID().uuidString)", isDirectory: true)
-        try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
-        return directory
-    }
-
-    private func makeTextPDFData(_ text: String) throws -> Data {
-        let data = NSMutableData()
-        var mediaBox = CGRect(x: 0, y: 0, width: 420, height: 240)
-        let consumer = try XCTUnwrap(CGDataConsumer(data: data))
-        let context = try XCTUnwrap(CGContext(consumer: consumer, mediaBox: &mediaBox, nil))
-        context.beginPDFPage(nil)
-        context.textPosition = CGPoint(x: 28, y: 180)
-        let line = CTLineCreateWithAttributedString(NSAttributedString(
-            string: text,
-            attributes: [.font: CTFontCreateWithName("Helvetica" as CFString, 14, nil)]
-        ))
-        CTLineDraw(line, context)
-        context.endPDFPage()
-        context.closePDF()
-        return data as Data
     }
 }
 

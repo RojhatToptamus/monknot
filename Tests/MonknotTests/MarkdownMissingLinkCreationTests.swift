@@ -9,15 +9,15 @@ final class MarkdownMissingLinkCreationTests: MarkdownWorkspaceLinkTestCase {
         let documents = [source]
 
         XCTAssertEqual(
-            creationURL("[[New Note#Plan]]", source: source, root: root, documents: documents),
+            try creationURL("[[New Note#Plan]]", source: source, root: root, documents: documents),
             root.appendingPathComponent("Notes/New Note.md").standardizedFileURL
         )
         XCTAssertEqual(
-            creationURL("[[/Reference/Guide.markdown]]", source: source, root: root, documents: documents),
+            try creationURL("[[/Reference/Guide.markdown]]", source: source, root: root, documents: documents),
             root.appendingPathComponent("Reference/Guide.markdown").standardizedFileURL
         )
         XCTAssertEqual(
-            creationURL("[[./Local]]", source: source, root: root, documents: documents),
+            try creationURL("[[./Local]]", source: source, root: root, documents: documents),
             root.appendingPathComponent("Notes/Local.md").standardizedFileURL
         )
     }
@@ -44,7 +44,7 @@ final class MarkdownMissingLinkCreationTests: MarkdownWorkspaceLinkTestCase {
             "[[Bad%ZZ]]",
         ] {
             XCTAssertNil(
-                creationURL(markdown, source: source, root: root, documents: documents),
+                try creationURL(markdown, source: source, root: root, documents: documents),
                 markdown
             )
         }

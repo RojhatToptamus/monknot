@@ -58,18 +58,6 @@ final class MarkdownLinkInspectionStateTests: XCTestCase {
         XCTAssertNil(state.errorMessage)
     }
 
-    private func waitUntil(
-        timeout: TimeInterval = 3,
-        condition: @escaping @MainActor () -> Bool
-    ) async -> Bool {
-        let deadline = Date().addingTimeInterval(timeout)
-        while Date() < deadline {
-            if condition() { return true }
-            try? await Task.sleep(nanoseconds: 20_000_000)
-        }
-        return condition()
-    }
-
     private func makeFixture(name: String, sourceText: String) throws -> Fixture {
         let root = FileManager.default.temporaryDirectory
             .appendingPathComponent("monknot-link-state-\(name)-\(UUID().uuidString)", isDirectory: true)

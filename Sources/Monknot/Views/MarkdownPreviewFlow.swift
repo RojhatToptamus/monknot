@@ -17,10 +17,12 @@ struct MarkdownPreviewFlowDependencies {
     var checkingClient: EditorFlowCheckingClient = .system
     var proseCompletionService: FlowProseCompletionService = .system
     var sentenceRepairService: FlowSentenceRepairService = .system
-    /// Replaces the planner's pause before a check, as `flowCheckDelayNanoseconds` does in Source.
+    /// Replace the typing cadence's pauses before a check, a completion, a repair and a fix, as
+    /// the matching `flow…DelayNanoseconds` do in Source.
     var checkDelayNanoseconds: UInt64?
-    var proseCompletionDelayNanoseconds = EditorFlowTiming.proseCompletionDelayNanoseconds
-    var proseOfferDelayNanoseconds = EditorFlowTiming.proseOfferDelayNanoseconds
+    var proseCompletionDelayNanoseconds: UInt64?
+    var sentenceRepairDelayNanoseconds: UInt64?
+    var fixDelayNanoseconds: UInt64?
     var checkingTimeoutNanoseconds = EditorFlowTiming.checkingTimeoutNanoseconds
     var protectedRangesDelayNanoseconds = EditorFlowTiming.protectedRangesDelayNanoseconds
     var protectedRangeProvider: @Sendable (String, FlowSourceMode) -> [NSRange] = { text, mode in
@@ -47,7 +49,8 @@ struct MarkdownPreviewFlowDependencies {
             protectedRangeProvider: protectedRangeProvider,
             checkDelayNanoseconds: checkDelayNanoseconds,
             proseCompletionDelayNanoseconds: proseCompletionDelayNanoseconds,
-            proseOfferDelayNanoseconds: proseOfferDelayNanoseconds,
+            sentenceRepairDelayNanoseconds: sentenceRepairDelayNanoseconds,
+            fixDelayNanoseconds: fixDelayNanoseconds,
             checkingTimeoutNanoseconds: checkingTimeoutNanoseconds,
             protectedRangesDelayNanoseconds: protectedRangesDelayNanoseconds
         )
@@ -550,6 +553,10 @@ final class MarkdownPreviewFlowCoordinator {
 
     private func sendConfiguration() {
         host?.sendFlow(["type": "configure", "spellcheck": options.checksSpelling])
+        (host?.flowFocusView as? MarkdownEditorWebView)?.applyNativeTextChecking(
+            spelling: options.checksSpelling,
+            grammar: options.checksGrammar
+        )
     }
 
     private func externalTextDidChange() {
@@ -639,6 +646,10 @@ final class MarkdownPreviewFlowCoordinator {
             settlement = nil
             if let ranges = pending.rebasedProtectedRanges {
                 flow.adoptProtectedRanges(ranges)
+            }
+            if remainder.isEmpty {
+                // Taking all of it: the next completion is asked for at once.
+                flow.noteCompletionTaken()
             }
             flow.scheduleCheck()
             guard !remainder.isEmpty, let documentID else { return }

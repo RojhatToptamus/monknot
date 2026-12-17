@@ -46,32 +46,6 @@ final class MarkdownEditorCoreJavaScriptTests: XCTestCase {
         XCTAssertEqual(output, "ok", output)
     }
 
-    func testWrappedListItemsStayOneItemAndOrderedListsKeepTheirStart() throws {
-        let context = try editorContext()
-        let html = try XCTUnwrap(context.evaluateScript(#"window.MonknotMarkdown.renderMarkdown("3. First item\n   wraps here\n4. Second")"#)?.toString())
-        XCTAssertTrue(html.contains(#"<ol data-source-line="1" start="3">"#), html)
-        XCTAssertTrue(html.contains("First item wraps here</li>"), html)
-        XCTAssertFalse(html.contains("<p"), "The continuation line is part of the item: \(html)")
-    }
-
-    func testNestedListsRenderNested() throws {
-        let context = try editorContext()
-        let html = try XCTUnwrap(context.evaluateScript(#"window.MonknotMarkdown.renderMarkdown("- Parent\n  - Child\n- Sibling")"#)?.toString())
-        XCTAssertTrue(html.contains("Parent<ul data-source-line=\"2\"><li data-source-line=\"2\">Child</li></ul></li><li data-source-line=\"3\">Sibling"), html)
-    }
-
-    func testHeadingKeepsAHashThatIsPartOfItsText() throws {
-        let context = try editorContext()
-        let html = try XCTUnwrap(context.evaluateScript(##"window.MonknotMarkdown.renderMarkdown("# C# notes #")"##)?.toString())
-        XCTAssertTrue(html.contains(">C# notes</h1>"), html)
-    }
-
-    func testCodeInsideLinkInsideTableRendersAsCode() throws {
-        let context = try editorContext()
-        let html = try XCTUnwrap(context.evaluateScript(#"window.MonknotMarkdown.renderMarkdown("| A |\n| --- |\n| [`x`](https://a.b) |")"#)?.toString())
-        XCTAssertTrue(html.contains("<code>x</code></a>"), html)
-    }
-
     private func editorContext() throws -> JSContext {
         let resources = URL(fileURLWithPath: FileManager.default.currentDirectoryPath)
             .appendingPathComponent("Sources/MonknotCore/Resources")

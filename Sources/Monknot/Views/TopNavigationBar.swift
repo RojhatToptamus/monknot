@@ -5,12 +5,12 @@ struct TopNavigationBar: View {
     static let markdownViewModeOptions = [
         MonknotSegmentOption(
             id: EditorMode.source.rawValue,
-            systemImage: EditorMode.source.resolvedSystemImage,
+            icon: EditorMode.source.icon,
             accessibilityLabel: "Source"
         ),
         MonknotSegmentOption(
             id: EditorMode.preview.rawValue,
-            systemImage: EditorMode.preview.resolvedSystemImage,
+            icon: EditorMode.preview.icon,
             accessibilityLabel: "Preview"
         )
     ]
@@ -25,6 +25,8 @@ struct TopNavigationBar: View {
     let zoomScale: Double
     let isTerminalPresented: Bool
     let isSidebarVisible: Bool
+    /// The window buttons leave the titlebar in full screen, and so does the room for them.
+    var isFullScreen = false
     let toggleTerminal: () -> Void
     let toggleSidebar: () -> Void
     let toggleSplitView: () -> Void
@@ -47,6 +49,7 @@ struct TopNavigationBar: View {
     var navigateForward: () -> Void = {}
     var canNavigateBack = false
     var canNavigateForward = false
+    @State private var rowWidth: CGFloat = 0
     @FocusState private var isSearchFocused: Bool
 
     private var hasPreviewMode: Bool {
@@ -64,10 +67,12 @@ struct TopNavigationBar: View {
     var body: some View {
         // Groups 8 apart, items within a group 2 apart, and never a rule (design.md §10.1).
         HStack(spacing: scaled(MonknotMetrics.barGroupGapBase)) {
-            Color.clear
-                .frame(width: MonknotMetrics.trafficLightReserveBase)
-                .allowsHitTesting(false)
-                .accessibilityHidden(true)
+            if !isFullScreen {
+                Color.clear
+                    .frame(width: MonknotMetrics.trafficLightReserveBase)
+                    .allowsHitTesting(false)
+                    .accessibilityHidden(true)
+            }
 
             sidebarToggleButton
                 .allowsTopBarWindowActivationEvents()
@@ -80,6 +85,7 @@ struct TopNavigationBar: View {
                 theme: theme,
                 zoomScale: zoomScale
             )
+            .fixedSize(horizontal: true, vertical: false)
             .allowsTopBarWindowActivationEvents()
 
             tabsOrEmptyTitle
@@ -114,6 +120,11 @@ struct TopNavigationBar: View {
                 .allowsTopBarWindowActivationEvents()
         }
         .monknotTitlebarRowLayout(theme: theme, zoomScale: zoomScale)
+        .onGeometryChange(for: CGFloat.self) { $0.size.width } action: { rowWidth = $0 }
+        .background {
+            WindowTitleBarDragArea()
+                .accessibilityHidden(true)
+        }
         .onChange(of: documentSearch.focusSerial) { _, _ in
             focusDocumentSearchField()
         }
@@ -134,7 +145,7 @@ struct TopNavigationBar: View {
 
     private var sidebarToggleButton: some View {
         MonknotIconButton(
-            systemImage: MonknotWorkspaceIcons.sidebarLeft,
+            icon: .sidebar,
             label: isSidebarVisible ? "Hide Sidebar" : "Show Sidebar",
             theme: theme,
             zoomScale: zoomScale,
@@ -146,7 +157,7 @@ struct TopNavigationBar: View {
     /// Like the sidebar toggle: the open panel shows its own state, so the button never lights up.
     private var drawerToggleButton: some View {
         MonknotIconButton(
-            systemImage: MonknotWorkspaceIcons.sidebarRight,
+            icon: .terminalPanel,
             label: isTerminalPresented ? "Hide Terminal Panel" : "Show Terminal Panel",
             theme: theme,
             zoomScale: zoomScale,
@@ -182,9 +193,15 @@ struct TopNavigationBar: View {
         .accessibilityValue(hasPreviewMode ? editorMode.rawValue : "Unavailable")
     }
 
+    /// The find bar needs the strip's room in a narrow window; a scrap of a tab beside it says nothing.
+    private var findBarTakesTheStrip: Bool {
+        documentSearch.isPresented && rowWidth > 0 && rowWidth < scaled(Self.narrowRowWidthBase)
+    }
+    private static let narrowRowWidthBase: CGFloat = 640
+
     @ViewBuilder
     private var tabsOrEmptyTitle: some View {
-        if tabs.isEmpty {
+        if tabs.isEmpty || findBarTakesTheStrip {
             WindowTitleBarDragArea()
                 .frame(maxWidth: .infinity, maxHeight: .infinity)
                 .accessibilityHidden(true)
@@ -244,7 +261,7 @@ struct TopNavigationBar: View {
                 findBarControls(showsOptions: false, showsCount: false, showsNavigation: false)
             }
 
-            findBarButton(systemImage: "xmark", label: "Close Search") {
+            findBarButton(icon: .close, label: "Close Search") {
                 dismissDocumentSearch()
             }
         }
@@ -266,7 +283,7 @@ struct TopNavigationBar: View {
             if showsOptions {
                 HStack(spacing: scaled(MonknotMetrics.barItemGapBase)) {
                     searchOptionButton(
-                        systemImage: "textformat",
+                        icon: .matchCase,
                         label: "Match Case",
                         isActive: searchOptions.isCaseSensitive
                     ) {
@@ -274,7 +291,7 @@ struct TopNavigationBar: View {
                     }
 
                     searchOptionButton(
-                        systemImage: "character.cursor.ibeam",
+                        icon: .wholeWord,
                         label: "Match Whole Word",
                         isActive: searchOptions.isWholeWord
                     ) {
@@ -296,7 +313,7 @@ struct TopNavigationBar: View {
             if showsNavigation {
                 HStack(spacing: scaled(MonknotMetrics.barItemGapBase)) {
                     findBarButton(
-                        systemImage: "chevron.up",
+                        icon: .chevronUp,
                         label: "Previous Match",
                         isDisabled: documentSearch.totalCount == 0
                     ) {
@@ -304,7 +321,7 @@ struct TopNavigationBar: View {
                     }
 
                     findBarButton(
-                        systemImage: "chevron.down",
+                        icon: .chevronDown,
                         label: "Next Match",
                         isDisabled: documentSearch.totalCount == 0
                     ) {
@@ -316,13 +333,13 @@ struct TopNavigationBar: View {
     }
 
     private func findBarButton(
-        systemImage: String,
+        icon: MonknotIcon,
         label: String,
         isDisabled: Bool = false,
         action: @escaping () -> Void
     ) -> some View {
         MonknotIconButton(
-            systemImage: systemImage,
+            icon: icon,
             label: label,
             theme: theme,
             zoomScale: zoomScale,
@@ -334,13 +351,13 @@ struct TopNavigationBar: View {
     }
 
     private func searchOptionButton(
-        systemImage: String,
+        icon: MonknotIcon,
         label: String,
         isActive: Bool,
         action: @escaping () -> Void
     ) -> some View {
         MonknotIconButton(
-            systemImage: systemImage,
+            icon: icon,
             label: label,
             theme: theme,
             zoomScale: zoomScale,
@@ -375,7 +392,7 @@ final class ChromeAlignmentModel: ObservableObject {
     @Published var documentLeadingEdge: CGFloat = 0
 }
 
-/// Starts the tab strip on the document card's leading edge, as in Linear: the first tab's chip sits
+/// Starts the tab strip on the document card's leading edge: the first tab's chip sits
 /// on the card's edge while the sidebar is open, and right after the navigation buttons when it is
 /// closed. Padding rather than a spacer, so the titlebar's own spacing is not added twice.
 private struct TitlebarCardAlignment: ViewModifier {

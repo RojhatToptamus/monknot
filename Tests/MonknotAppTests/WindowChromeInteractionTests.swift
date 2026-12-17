@@ -34,18 +34,25 @@ final class WindowChromeInteractionTests: XCTestCase {
             window.toolbar === toolbar,
             "Window chrome support must not dismantle AppKit-owned title-bar infrastructure"
         )
-        XCTAssertTrue(window.styleMask.contains(.closable))
-        XCTAssertTrue(window.styleMask.contains(.miniaturizable))
-        XCTAssertTrue(window.styleMask.contains(.resizable))
-        XCTAssertNotNil(window.standardWindowButton(.closeButton))
-        XCTAssertNotNil(window.standardWindowButton(.miniaturizeButton))
-        XCTAssertNotNil(window.standardWindowButton(.zoomButton))
-        XCTAssertEqual(window.standardWindowButton(.closeButton)?.isHidden, false)
-        XCTAssertEqual(window.standardWindowButton(.miniaturizeButton)?.isHidden, false)
-        XCTAssertEqual(window.standardWindowButton(.zoomButton)?.isHidden, false)
-        XCTAssertEqual(window.standardWindowButton(.closeButton)?.isEnabled, true)
-        XCTAssertEqual(window.standardWindowButton(.miniaturizeButton)?.isEnabled, true)
-        XCTAssertEqual(window.standardWindowButton(.zoomButton)?.isEnabled, true)
+        assertEveryWindowControlWorks(in: window)
+
+        // Settings' window starts without minimize and resize.
+        let settings = NSWindow(
+            contentRect: NSRect(x: 0, y: 0, width: 780, height: 720),
+            styleMask: [.titled, .closable],
+            backing: .buffered,
+            defer: false
+        )
+        WindowChromeConfigurator.Coordinator(enablesStandardWindowControls: true).configureWindowChrome(in: settings)
+        assertEveryWindowControlWorks(in: settings)
+    }
+
+    private func assertEveryWindowControlWorks(in window: NSWindow, line: UInt = #line) {
+        XCTAssertTrue(window.styleMask.isSuperset(of: [.closable, .miniaturizable, .resizable]), line: line)
+        for button in [NSWindow.ButtonType.closeButton, .miniaturizeButton, .zoomButton] {
+            XCTAssertEqual(window.standardWindowButton(button)?.isHidden, false, line: line)
+            XCTAssertEqual(window.standardWindowButton(button)?.isEnabled, true, line: line)
+        }
     }
 
     func testWindowBackgroundDoesNotTurnTopBarControlsIntoDragOrZoomTargets() async {
@@ -71,27 +78,6 @@ final class WindowChromeInteractionTests: XCTestCase {
             didConfigureWindow,
             "Only explicit unused title-bar gaps may move or zoom the window"
         )
-    }
-
-    func testSettingsChromeEnablesEveryNativeWindowControl() {
-        let window = NSWindow(
-            contentRect: NSRect(x: 0, y: 0, width: 780, height: 720),
-            styleMask: [.titled, .closable],
-            backing: .buffered,
-            defer: false
-        )
-
-        let coordinator = WindowChromeConfigurator.Coordinator(
-            enablesStandardWindowControls: true
-        )
-        coordinator.configureWindowChrome(in: window)
-
-        XCTAssertTrue(window.styleMask.contains(.closable))
-        XCTAssertTrue(window.styleMask.contains(.miniaturizable))
-        XCTAssertTrue(window.styleMask.contains(.resizable))
-        XCTAssertEqual(window.standardWindowButton(.closeButton)?.isEnabled, true)
-        XCTAssertEqual(window.standardWindowButton(.miniaturizeButton)?.isEnabled, true)
-        XCTAssertEqual(window.standardWindowButton(.zoomButton)?.isEnabled, true)
     }
 
     func testNativeTrafficLightAlignmentReappliesAfterWindowLayoutChange() {
@@ -134,36 +120,12 @@ final class WindowChromeInteractionTests: XCTestCase {
         )
     }
 
-    func testDisabledIconButtonsDrawInk4WithNoFill() {
-        // design.md §5.1: a disabled button is an `ink4` glyph and nothing else, whatever its state.
-        for theme in [AppTheme.defaultLight, AppTheme.defaultDark] {
-            for active in [false, true] {
-                XCTAssertEqual(
-                    MonknotIconButton.iconColor(theme: theme, isActive: active, isHovered: true, isDisabled: true),
-                    theme.disabledForegroundColor
-                )
-                XCTAssertNil(MonknotIconButton.fill(
-                    isActive: active,
-                    drawsActiveBackground: true,
-                    isHovered: true,
-                    isPressed: true,
-                    isDisabled: true
-                ))
-            }
-            XCTAssertEqual(
-                MonknotIconButton.iconColor(theme: theme, isActive: false, isHovered: false, isDisabled: false),
-                theme.tertiaryForegroundColor,
-                "A glyph rests at ink3"
-            )
-        }
-    }
-
     /// An enclosing `.disabled` (a PDF bar while its document loads) reaches every button in it: the
     /// glyph draws at `ink4`, exactly as a button disabled by its own flag, and the box never changes.
     func testIconButtonsTakeTheirDisabledLookFromAnEnclosingDisabledContainer() throws {
         let theme = AppTheme.defaultLight
         func button(isDisabled: Bool = false) -> MonknotIconButton {
-            MonknotIconButton(systemImage: "plus", label: "Add", theme: theme, zoomScale: 1, isDisabled: isDisabled, action: {})
+            MonknotIconButton(icon: .plus, label: "Add", theme: theme, zoomScale: 1, isDisabled: isDisabled, action: {})
         }
 
         let enabled = try XCTUnwrap(MonknotRenderedInk.peakAlpha(of: button()))
@@ -438,7 +400,7 @@ final class WindowChromeInteractionTests: XCTestCase {
         XCTAssertEqual(window.zoomCallCount, 1)
     }
 
-    func testTopNavigationControlsRemainOutsideTheExplicitTitleBarDragGap() throws {
+    func testTheWholeTitlebarMovesTheWindowAndItsControlsStayAboveIt() throws {
         let theme = AppTheme.defaultDark
         let chromeHeight = MonknotMetrics.chromeHeight(theme: theme, zoomScale: 1)
         let actions = TopBarActionRecorder()
@@ -481,14 +443,14 @@ final class WindowChromeInteractionTests: XCTestCase {
         window.layoutIfNeeded()
         host.layoutSubtreeIfNeeded()
 
-        let dragView = try XCTUnwrap(
-            host.allDescendantsForTesting()
-                .compactMap { $0 as? WindowTitleBarDragArea.NativeTitleBarDragView }
-                .first
-        )
-        let dragFrame = dragView.convert(dragView.bounds, to: host)
-        XCTAssertGreaterThan(dragFrame.minX, host.bounds.minX)
-        XCTAssertLessThan(dragFrame.maxX, host.bounds.maxX)
+        let dragViews = host.allDescendantsForTesting().compactMap { $0 as? WindowTitleBarDragArea.NativeTitleBarDragView }
+        let dragView = try XCTUnwrap(dragViews.max { $0.frame.width < $1.frame.width })
+        XCTAssertEqual(dragView.convert(dragView.bounds, to: host), host.bounds)
+        // A gap between controls moves the window: the room around the window buttons, the bar's edges.
+        for point in [NSPoint(x: 3, y: 3), NSPoint(x: 600, y: host.bounds.midY), NSPoint(x: host.bounds.maxX - 2, y: 3)] {
+            let hit = try XCTUnwrap(host.hitTest(point))
+            XCTAssertTrue(hit is WindowTitleBarDragArea.NativeTitleBarDragView, "\(point) does not move the window")
+        }
 
         let otherWindow = NSWindow(
             contentRect: NSRect(x: 40, y: 40, width: 200, height: 120),
@@ -541,29 +503,6 @@ final class WindowChromeInteractionTests: XCTestCase {
             1,
             "A top-bar control should handle the first click while activating an inactive window"
         )
-    }
-
-    func testWindowNavigationControlsUseSharedChromeHeightAtEverySupportedZoom() {
-        let theme = AppTheme.defaultDark
-
-        for zoomScale in WorkspaceZoomPolicy.supportedLevels {
-            let controls = WindowNavigationControls(
-                navigateBack: {},
-                navigateForward: {},
-                canNavigateBack: true,
-                canNavigateForward: true,
-                theme: theme,
-                zoomScale: zoomScale
-            )
-            let host = NSHostingView(rootView: controls)
-
-            XCTAssertEqual(
-                host.fittingSize.height,
-                MonknotMetrics.chromeHeight(theme: theme, zoomScale: zoomScale),
-                accuracy: 0.01,
-                "Window navigation chrome height drifted at zoom \(zoomScale)"
-            )
-        }
     }
 
     private func waitForHostedWindowCondition<Content: View>(

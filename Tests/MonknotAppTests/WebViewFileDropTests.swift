@@ -21,10 +21,7 @@ private final class LoadProbe: NSObject, WKNavigationDelegate {
 @MainActor
 final class WebViewFileDropTests: XCTestCase {
     func testFileDroppedOnTheTerminalDoesNotNavigateAway() async throws {
-        let dir = FileManager.default.temporaryDirectory
-            .appendingPathComponent("MonknotDropTest-\(UUID().uuidString)")
-        try FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
-        defer { try? FileManager.default.removeItem(at: dir) }
+        let dir = try makeTemporaryDirectory()
         let file = dir.appendingPathComponent("dropped.txt")
         try "dropped".write(to: file, atomically: true, encoding: .utf8)
 

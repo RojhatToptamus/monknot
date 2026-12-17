@@ -9,11 +9,24 @@ import XCTest
 /// Mac at a desk another app is in front, and CI's runner keeps it in the background too), so a plain
 /// window there never becomes key; this one does, as the app's window does in use, for the key
 /// handling, WebKit page focus and SwiftUI focus only a key window gets.
-final class KeyTestWindow: NSWindow {
+class KeyTestWindow: NSWindow {
     override var canBecomeKey: Bool { true }
     override var canBecomeMain: Bool { true }
     override var isKeyWindow: Bool { true }
     override var isMainWindow: Bool { true }
+
+    /// The size a test asks for, also on a screen smaller than it, such as a CI runner's.
+    override func constrainFrameRect(_ frameRect: NSRect, to screen: NSScreen?) -> NSRect {
+        frameRect
+    }
+
+    /// How often the app gave this window keyboard focus back.
+    private(set) var makeKeyCount = 0
+
+    override func makeKey() {
+        makeKeyCount += 1
+        super.makeKey()
+    }
 }
 
 /// Delivers AppKit's own pending events (a window shown, moved or activated) as the app's event loop
@@ -33,17 +46,6 @@ func skipFrameByFrameRecordingOnCI() throws {
     try XCTSkipIf(ProcessInfo.processInfo.environment["CI"] == "true", "Frame-by-frame motion is recorded on a Mac's display")
 }
 
-func interfaceScales(theme: AppTheme, zoomScale: Double) -> [CGFloat] {
-    [
-        theme.interfaceTextScale(zoomScale: zoomScale),
-        theme.interfaceGlyphScale(zoomScale: zoomScale),
-        theme.interfaceControlScale(zoomScale: zoomScale),
-        theme.interfaceRowScale(zoomScale: zoomScale),
-        theme.interfaceDensityScale(zoomScale: zoomScale),
-    ]
-}
-
-
 extension NSView {
     func allDescendantsForTesting() -> [NSView] {
         subviews + subviews.flatMap { $0.allDescendantsForTesting() }
@@ -58,48 +60,6 @@ extension NSView {
         return false
     }
 
-}
-
-struct ChromeColumnOriginFixture: View {
-    let chromeHeight: CGFloat
-
-    var body: some View {
-        HSplitView {
-            VStack(spacing: 0) {
-                ChromeOriginMarker(identifier: "sidebar")
-                    .frame(maxWidth: .infinity)
-                    .frame(height: chromeHeight)
-                Spacer(minLength: 0)
-            }
-                .frame(minWidth: 260, idealWidth: 320, maxWidth: 440)
-                .ignoresSafeArea(.container, edges: .top)
-
-            VStack(spacing: 0) {
-                ChromeOriginMarker(identifier: "detail")
-                    .frame(maxWidth: .infinity)
-                    .frame(height: chromeHeight)
-                Spacer(minLength: 0)
-            }
-                .ignoresSafeArea(.container, edges: .top)
-        }
-        .overlay(alignment: .topLeading) {
-            ChromeOriginMarker(identifier: "navigation")
-                .frame(width: 160, height: chromeHeight)
-        }
-        .ignoresSafeArea(.container, edges: .top)
-    }
-}
-
-struct ChromeOriginMarker: NSViewRepresentable {
-    let identifier: String
-
-    func makeNSView(context: Context) -> NSView {
-        let view = NSView(frame: .zero)
-        view.identifier = NSUserInterfaceItemIdentifier("Monknot.Test.Chrome.\(identifier)")
-        return view
-    }
-
-    func updateNSView(_ nsView: NSView, context: Context) {}
 }
 
 func keyEvent(

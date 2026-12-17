@@ -97,7 +97,7 @@ struct ExternalDocumentChangeBanner: View {
     /// The shared banner (design.md §13): `dangersoft` when the file is gone.
     var body: some View {
         MonknotBanner(
-            systemImage: isRemovedExternally ? "exclamationmark.triangle.fill" : "arrow.triangle.2.circlepath",
+            icon: isRemovedExternally ? .warningFilled : .reload,
             message: message,
             tone: isRemovedExternally ? .danger : .neutral,
             theme: theme,
@@ -188,7 +188,7 @@ struct ExternalDocumentChangeBanner: View {
             Button("Use Disk", role: .destructive, action: useDiskText)
             Button("Cancel", role: .cancel) {}
         } message: {
-            Text("This replaces your unsaved local text with the latest validated disk copy.")
+            Text("This discards your unsaved changes.")
         }
     }
 
@@ -219,7 +219,7 @@ struct ExternalDocumentReconciliationSheet: View {
                         baselinePane(state.review.baselineText)
                             .padding(.top, scaled(8))
                     } label: {
-                        Text("Baseline used for three-way comparison")
+                        Text("The version both started from")
                             .font(MonknotTypography.rowDetail(theme: theme, zoomScale: zoomScale))
                             .foregroundStyle(theme.tertiaryForegroundColor)
                     }
@@ -281,14 +281,11 @@ struct ExternalDocumentReconciliationSheet: View {
     private func diffFileHeader(_ state: ExternalDocumentReviewState) -> some View {
         let summary = ExternalDocumentDiffSummary(diff: state.diskToMineDiff)
         return HStack(spacing: scaled(MonknotMetrics.rowGlyphGapBase)) {
-            MonknotFileKindGlyph(systemImage: WorkspaceFileGlyph(path: state.documentID).systemImage, theme: theme, zoomScale: zoomScale)
+            MonknotRowGlyph(icon: WorkspaceFileGlyph(path: state.documentID).icon, theme: theme, zoomScale: zoomScale)
                 .foregroundStyle(theme.tertiaryForegroundColor)
                 .accessibilityHidden(true)
-            Text(state.displayName)
-                .font(MonknotTypography.rowTitle(theme: theme, zoomScale: zoomScale))
+            MonknotRowName(name: state.displayName, theme: theme, zoomScale: zoomScale)
                 .foregroundStyle(theme.foregroundColor)
-                .lineLimit(1)
-                .truncationMode(.middle)
             Text("Disk → Mine")
                 .font(MonknotTypography.rowDetail(theme: theme, zoomScale: zoomScale))
                 .foregroundStyle(theme.tertiaryForegroundColor)
@@ -346,7 +343,7 @@ struct ExternalDocumentReconciliationSheet: View {
                 .frame(width: metrics.oldLineNumberWidth)
             Text("")
                 .frame(width: metrics.newLineNumberWidth)
-            Text("⋯")
+            MonknotGlyph(icon: .more, size: .close, theme: theme, zoomScale: zoomScale)
                 .frame(width: metrics.markerWidth)
                 .foregroundStyle(theme.tertiaryForegroundColor)
             Text(hunkDescription(hunk))
@@ -518,35 +515,29 @@ struct ExternalDocumentReconciliationSheet: View {
         if state.review.diskRevision == nil {
             status(
                 "The disk file is unavailable. Save a copy or keep your local version.",
-                systemImage: "exclamationmark.triangle.fill",
+                icon: .warningFilled,
                 color: removedColor
             )
         } else if state.hasMergeConflict {
             status(
                 "The changes overlap and cannot be merged automatically.",
-                systemImage: "exclamationmark.triangle.fill",
+                icon: .warningFilled,
                 color: theme.mutedForegroundColor
             )
         } else if state.canMerge {
             status(
                 "Disk and local edits do not overlap.",
-                systemImage: "checkmark.circle",
+                icon: .success,
                 color: addedColor
-            )
-        } else {
-            status(
-                "Choose which validated version to keep.",
-                systemImage: "info.circle",
-                color: theme.mutedForegroundColor
             )
         }
     }
 
     /// A 12 status line with its glyph at label + 2 (design.md §6); a warning's triangle is filled
     /// (§8.7).
-    private func status(_ text: String, systemImage: String, color: Color) -> some View {
+    private func status(_ text: String, icon: MonknotIcon, color: Color) -> some View {
         HStack(alignment: .firstTextBaseline, spacing: scaled(6)) {
-            MonknotSystemGlyph(systemImage: systemImage, nominalPointSizeBase: 14, theme: theme, zoomScale: zoomScale)
+            MonknotGlyph(icon: icon, size: .label, theme: theme, zoomScale: zoomScale)
                 .accessibilityHidden(true)
             Text(text)
                 .font(MonknotTypography.rowDetail(theme: theme, zoomScale: zoomScale))

@@ -32,7 +32,7 @@ struct PDFPreviewView: View {
     let onViewportStateChange: (PDFDocumentViewportState) -> Void
     let updateAnnotationUndoState: (Bool, Bool) -> Void
 
-    @AppStorage(PDFPageAppearance.preferenceKey) private var pageAppearance = PDFPageAppearance.original
+    @StoredPreference(PDFPageAppearance.preferenceKey) private var pageAppearance = PDFPageAppearance.original
     /// The appearance the bar's menu highlights, shown until it closes (design.md §5.8).
     @State private var previewedPageAppearance: PDFPageAppearance?
     @State private var interactionMode: PDFAnnotationInteractionMode = .select
@@ -59,33 +59,36 @@ struct PDFPreviewView: View {
 
     var body: some View {
         VStack(spacing: 0) {
-            PDFAnnotationToolbar(
-                isImage: isImage,
-                isMarkupSupported: loadState.isMarkupSupported,
-                interactionMode: $interactionMode,
-                selectedColor: $selectedColor,
-                strokeWidth: $strokeWidth,
-                saveState: saveState,
-                canUndo: canUndo,
-                canRedo: canRedo,
-                isDocumentAvailable: loadState.isLoaded,
-                theme: theme,
-                zoomScale: zoomScale,
-                runMarkup: runMarkup(_:),
-                undo: runUndo,
-                redo: runRedo,
-                pageStatus: pageStatus,
-                zoomStatus: zoomStatus,
-                runZoom: runZoom(_:),
-                pageAppearance: $pageAppearance,
-                previewedPageAppearance: $previewedPageAppearance,
-                saveDocument: saveDocument,
-                isNavigatorPresented: isNavigatorPresented,
-                toggleNavigator: toggleNavigator,
-                selectedFreeTextFormatting: selectedFreeTextFormatting,
-                addFreeText: addFreeTextBox,
-                updateFreeTextFormatting: updateFreeTextFormatting(_:)
-            )
+            // Nothing in the bar works on a file that did not open.
+            if loadState != .failed {
+                PDFAnnotationToolbar(
+                    isImage: isImage,
+                    isMarkupSupported: loadState.isMarkupSupported,
+                    interactionMode: $interactionMode,
+                    selectedColor: $selectedColor,
+                    strokeWidth: $strokeWidth,
+                    saveState: saveState,
+                    canUndo: canUndo,
+                    canRedo: canRedo,
+                    isDocumentAvailable: loadState.isLoaded,
+                    theme: theme,
+                    zoomScale: zoomScale,
+                    runMarkup: runMarkup(_:),
+                    undo: runUndo,
+                    redo: runRedo,
+                    pageStatus: pageStatus,
+                    zoomStatus: zoomStatus,
+                    runZoom: runZoom(_:),
+                    pageAppearance: $pageAppearance,
+                    previewedPageAppearance: $previewedPageAppearance,
+                    saveDocument: saveDocument,
+                    isNavigatorPresented: isNavigatorPresented,
+                    toggleNavigator: toggleNavigator,
+                    selectedFreeTextFormatting: selectedFreeTextFormatting,
+                    addFreeText: addFreeTextBox,
+                    updateFreeTextFormatting: updateFreeTextFormatting(_:)
+                )
+            }
 
             ZStack {
                 PDFKitPreviewRepresentable(
@@ -141,6 +144,7 @@ struct PDFPreviewView: View {
             }
         }
         .background(theme.surfaceColor)
+        .focusedSceneValue(\.monknotPDFNavigatorIsPresented, isNavigatorPresented)
         .onChange(of: document.id) { _, _ in
             loadState = .loading
             markupHint = nil
@@ -173,7 +177,7 @@ struct PDFPreviewView: View {
 
     /// The document banner (design.md §13). It overlays the page, so the page never moves.
     private func markupHintBanner(_ hint: String) -> some View {
-        MonknotBanner(systemImage: "text.cursor", message: hint, theme: theme, zoomScale: zoomScale)
+        MonknotBanner(icon: .textCursor, message: hint, theme: theme, zoomScale: zoomScale)
     }
 
     private func runMarkup(_ kind: PDFTextMarkupKind) {
@@ -279,15 +283,14 @@ struct PDFPreviewView: View {
         case .loaded:
             EmptyView()
         case .failed:
-            MonknotEmptyState(
-                systemImage: "exclamationmark.triangle",
+            UnsupportedDocumentView(
+                document: document,
+                icon: .warning,
                 title: isImage ? "Unable to open image" : "Unable to open PDF",
                 detail: "The file may be damaged, incomplete, or unavailable.",
                 theme: theme,
                 zoomScale: zoomScale
-            ) {
-                EmptyView()
-            }
+            )
         }
     }
 
@@ -317,11 +320,22 @@ private enum PDFLoadState: Equatable {
     }
 }
 
-/// The PDF bar's three widths, widest first.
+/// The PDF bar's widths, widest first.
 private enum PDFToolbarLayout: Equatable {
     case regular
     case compact
     case minimal
+    /// Beside a side pane in a small window: the navigator, the page count and the pages' appearance
+    /// are in More too.
+    case narrow
+    /// At a large zoom there: More has the tools as well, and only zoom and Save stand beside it.
+    case tight
+
+    /// The bar's width, at scale 1, under which the view's group no longer fits beside the layouts.
+    static let narrowWidthBase: CGFloat = 390
+    static let tightWidthBase: CGFloat = 262
+
+    var isNarrow: Bool { self == .narrow || self == .tight }
 }
 
 enum PDFAnnotationStyleDisclosure: Equatable {
@@ -576,43 +590,6 @@ private struct PDFFreeTextFormattingCommand {
     let formatting: PDFFreeTextFormatting
 }
 
-/// The drawing tool's stroke width (design.md §10.7a), a form popover (§5.9): its title and value, then
-/// the shared slider, 210 wide with 12 padding.
-struct PDFStrokeWidthPopover: View {
-    @Binding var strokeWidth: Double
-    let theme: AppTheme
-    let zoomScale: Double
-
-    var body: some View {
-        VStack(alignment: .leading, spacing: MonknotMetrics.interfaceDensity(10, theme: theme, zoomScale: zoomScale)) {
-            HStack {
-                Text("Stroke Width")
-                    .font(MonknotTypography.panelTitle(theme: theme, zoomScale: zoomScale))
-                    .foregroundStyle(theme.foregroundColor)
-
-                Spacer(minLength: MonknotMetrics.interfaceDensity(12, theme: theme, zoomScale: zoomScale))
-
-                Text("\(Int(strokeWidth)) pt")
-                    .font(MonknotTypography.rowDetail(theme: theme, zoomScale: zoomScale))
-                    .monospacedDigit()
-                    .foregroundStyle(theme.tertiaryForegroundColor)
-            }
-
-            MonknotSlider(
-                title: "Stroke Width",
-                value: $strokeWidth,
-                range: 1...10,
-                step: 1,
-                valueDescription: "\(Int(strokeWidth)) points",
-                theme: theme,
-                zoomScale: zoomScale
-            )
-        }
-        .padding(MonknotMetrics.interfaceDensity(12, theme: theme, zoomScale: zoomScale))
-        .frame(width: MonknotMetrics.interfaceDensity(210, theme: theme, zoomScale: zoomScale))
-    }
-}
-
 /// A text box's style (design.md §10.7a): font and colour, size and emphasis, alignment, each the
 /// app's shared control, in a form popover (§5.9).
 struct PDFFreeTextFormattingPopover: View {
@@ -695,8 +672,8 @@ struct PDFFreeTextFormattingPopover: View {
     private var emphasisControls: some View {
         MonknotSegmentedControl(
             options: [
-                MonknotSegmentOption(id: "bold", systemImage: "bold", accessibilityLabel: "Bold"),
-                MonknotSegmentOption(id: "italic", systemImage: "italic", accessibilityLabel: "Italic")
+                MonknotSegmentOption(id: "bold", icon: .bold, accessibilityLabel: "Bold"),
+                MonknotSegmentOption(id: "italic", icon: .italic, accessibilityLabel: "Italic")
             ],
             toggled: Binding(
                 get: {
@@ -720,9 +697,9 @@ struct PDFFreeTextFormattingPopover: View {
     private var alignmentControls: some View {
         MonknotSegmentedControl(
             options: [
-                MonknotSegmentOption(id: "left", systemImage: "text.alignleft", accessibilityLabel: "Align Left"),
-                MonknotSegmentOption(id: "center", systemImage: "text.aligncenter", accessibilityLabel: "Align Center"),
-                MonknotSegmentOption(id: "right", systemImage: "text.alignright", accessibilityLabel: "Align Right")
+                MonknotSegmentOption(id: "left", icon: .alignLeft, accessibilityLabel: "Align Left"),
+                MonknotSegmentOption(id: "center", icon: .alignCenter, accessibilityLabel: "Align Center"),
+                MonknotSegmentOption(id: "right", icon: .alignRight, accessibilityLabel: "Align Right")
             ],
             selection: Binding(
                 get: {
@@ -780,7 +757,8 @@ private struct PDFAnnotationToolbar: View {
     let addFreeText: () -> Void
     let updateFreeTextFormatting: (PDFFreeTextFormatting) -> Void
 
-    @State private var strokeWidthPopoverLayout: PDFToolbarLayout?
+    @State private var barWidth: CGFloat = 0
+    @State private var markupStyleLayout: PDFToolbarLayout?
     @State private var isFreeTextFormattingPresented = false
     @State private var freeTextFontFamilies: [String] = []
 
@@ -791,21 +769,34 @@ private struct PDFAnnotationToolbar: View {
         )
     }
 
+    /// Decided by the bar's width alone, so a tool or a selection never moves the view's group.
+    private var narrowLayout: PDFToolbarLayout? {
+        let base = barWidth / MonknotMetrics.interfaceDensity(1, theme: theme, zoomScale: zoomScale)
+        guard barWidth > 0, base < PDFToolbarLayout.narrowWidthBase else { return nil }
+        return base < PDFToolbarLayout.tightWidthBase ? .tight : .narrow
+    }
+
     var body: some View {
         // The page appearance, zoom and Save sit outside the layouts, so changing tools, selecting
         // text or dirtying the document never moves them.
         MonknotBar(theme: theme, zoomScale: zoomScale) {
-            ViewThatFits(in: .horizontal) {
-                toolbar(.regular)
-                toolbar(.compact)
-                toolbar(.minimal)
+            Group {
+                if let narrowLayout {
+                    toolbar(narrowLayout)
+                } else {
+                    ViewThatFits(in: .horizontal) {
+                        toolbar(.regular)
+                        toolbar(.compact)
+                        toolbar(.minimal)
+                    }
+                }
             }
             .frame(maxWidth: .infinity, alignment: .leading)
 
             MonknotBarGroupGap(theme: theme, zoomScale: zoomScale)
 
             // How the pages look and how large: one group, the view's.
-            if !isImage {
+            if !isImage, narrowLayout == nil {
                 pageAppearancePopUp
             }
             PDFZoomToolbarGroup(
@@ -819,11 +810,14 @@ private struct PDFAnnotationToolbar: View {
 
             saveButton
         }
+        // The room the card gives, not what the controls would take.
+        .frame(minWidth: 0, maxWidth: .infinity, alignment: .leading)
+        .onGeometryChange(for: CGFloat.self) { $0.size.width } action: { barWidth = $0 }
         // Disabled while loading: every control draws itself at `ink4`, nothing is dimmed on top.
         .disabled(!isDocumentAvailable)
         .onChange(of: interactionMode) { _, mode in
             if mode != .pen {
-                strokeWidthPopoverLayout = nil
+                markupStyleLayout = nil
             }
             if mode != .select {
                 isFreeTextFormattingPresented = false
@@ -837,10 +831,10 @@ private struct PDFAnnotationToolbar: View {
     }
 
     /// The widest layout that fits wins. Compact moves Undo and Redo into More; minimal also folds
-    /// the modes and markup actions into the tool pop-up and More.
+    /// the modes and markup actions into the tool pop-up and More. Narrow and tight fold the rest.
     private func toolbar(_ layout: PDFToolbarLayout) -> some View {
         HStack(spacing: MonknotMetrics.interfaceDensity(MonknotMetrics.barItemGapBase, theme: theme, zoomScale: zoomScale)) {
-            if !isImage {
+            if !isImage, !layout.isNarrow {
                 navigatorButton
                 pageIndicator
                 groupGap
@@ -853,19 +847,23 @@ private struct PDFAnnotationToolbar: View {
             }
 
             Group {
-                if layout == .minimal {
-                    toolPopUp
-                } else {
+                switch layout {
+                case .regular, .compact:
                     modeControl
                     groupGap
                     markupButtons
+                    styleControls(layout)
+                case .minimal, .narrow:
+                    toolPopUp
+                    styleControls(layout)
+                case .tight:
+                    EmptyView()
                 }
-                styleControls(layout)
             }
             .disabled(!isMarkupSupported)
 
             if layout != .regular {
-                groupGap
+                if layout != .tight { groupGap }
                 moreMenu(layout)
             }
         }
@@ -879,7 +877,7 @@ private struct PDFAnnotationToolbar: View {
     private var navigatorButton: some View {
         // A panel toggle: the open navigator shows its own state, so the button never lights up.
         MonknotIconButton(
-            systemImage: "sidebar.left",
+            icon: .pageStrip,
             label: isNavigatorPresented ? "Hide PDF Navigator" : "Show PDF Navigator",
             theme: theme,
             zoomScale: zoomScale,
@@ -907,7 +905,7 @@ private struct PDFAnnotationToolbar: View {
 
     private var undoButton: some View {
         MonknotIconButton(
-            systemImage: "arrow.uturn.backward",
+            icon: .undo,
             label: "Undo",
             theme: theme,
             zoomScale: zoomScale,
@@ -918,7 +916,7 @@ private struct PDFAnnotationToolbar: View {
 
     private var redoButton: some View {
         MonknotIconButton(
-            systemImage: "arrow.uturn.forward",
+            icon: .redo,
             label: "Redo",
             theme: theme,
             zoomScale: zoomScale,
@@ -946,7 +944,7 @@ private struct PDFAnnotationToolbar: View {
     private var modeControl: some View {
         MonknotSegmentedControl(
             options: modes.map {
-                MonknotSegmentOption(id: $0.toolbarID, systemImage: $0.systemImage, accessibilityLabel: $0.title)
+                MonknotSegmentOption(id: $0.toolbarID, icon: $0.icon, accessibilityLabel: $0.title)
             },
             selection: modeSelection,
             theme: theme,
@@ -962,7 +960,7 @@ private struct PDFAnnotationToolbar: View {
             label: "Annotation Tool",
             selection: modeSelection,
             items: modes.map {
-                MonknotPopUpItem(id: $0.toolbarID, title: $0.title, systemImage: $0.systemImage)
+                MonknotPopUpItem(id: $0.toolbarID, title: $0.title, icon: $0.icon)
             },
             actions: [MonknotPopUpAction(title: "Add Text Box", action: addFreeText)],
             theme: theme,
@@ -970,7 +968,7 @@ private struct PDFAnnotationToolbar: View {
             leadingPaddingBase: 8
         ) { shown in
             MonknotPopUpGlyph(
-                systemImage: PDFAnnotationInteractionMode(toolbarID: shown)?.systemImage ?? interactionMode.systemImage,
+                icon: PDFAnnotationInteractionMode(toolbarID: shown)?.icon ?? interactionMode.icon,
                 theme: theme,
                 zoomScale: zoomScale
             )
@@ -983,7 +981,7 @@ private struct PDFAnnotationToolbar: View {
     private var markupButtons: some View {
         if !isImage {
             MonknotIconButton(
-                systemImage: "highlighter",
+                icon: .highlighter,
                 label: "Highlight Selection",
                 theme: theme,
                 zoomScale: zoomScale
@@ -991,7 +989,7 @@ private struct PDFAnnotationToolbar: View {
                 runMarkup(.highlight)
             }
             MonknotIconButton(
-                systemImage: "underline",
+                icon: .underline,
                 label: "Underline Selection",
                 theme: theme,
                 zoomScale: zoomScale
@@ -999,7 +997,7 @@ private struct PDFAnnotationToolbar: View {
                 runMarkup(.underline)
             }
             MonknotIconButton(
-                systemImage: "strikethrough",
+                icon: .strikethrough,
                 label: "Strike Through Selection",
                 theme: theme,
                 zoomScale: zoomScale
@@ -1008,7 +1006,7 @@ private struct PDFAnnotationToolbar: View {
             }
         }
         MonknotIconButton(
-            systemImage: "character.textbox",
+            icon: .textBox,
             label: "Add Text Box",
             theme: theme,
             zoomScale: zoomScale
@@ -1038,67 +1036,30 @@ private struct PDFAnnotationToolbar: View {
         }
     }
 
+    /// Each of the bar's layouts has its own button, so the popover belongs to the one it opened from.
     private func colorPopUp(_ layout: PDFToolbarLayout, offersStrokeWidth: Bool) -> some View {
-        MonknotPopUpButton(
-            label: offersStrokeWidth ? "Annotation Style" : "Markup Color",
-            selection: Binding(
-                get: { selectedColor.id },
-                set: { id in
-                    if let color = PDFAnnotationPaletteColor.all.first(where: { $0.id == id }) {
-                        selectedColor = color
+        PDFMarkupStyleButton(
+            color: $selectedColor,
+            strokeWidth: offersStrokeWidth ? $strokeWidth : nil,
+            isPresented: Binding(
+                get: { markupStyleLayout == layout },
+                set: { isPresented in
+                    if isPresented {
+                        markupStyleLayout = layout
+                    } else if markupStyleLayout == layout {
+                        markupStyleLayout = nil
                     }
                 }
             ),
-            items: PDFAnnotationPaletteColor.all.map {
-                MonknotPopUpItem(id: $0.id, title: $0.name, swatch: $0.color)
-            },
-            actions: offersStrokeWidth
-                ? [MonknotPopUpAction(title: "Stroke Width…") { strokeWidthPopoverLayout = layout }]
-                : [],
-            theme: theme,
-            zoomScale: zoomScale,
-            leadingPaddingBase: 8,
-            // Holds `press` while Stroke Width shows, as while its menu does (design.md §5.1).
-            isOpen: offersStrokeWidth && strokeWidthPopoverLayout == layout
-        ) { shown in
-            MonknotColorSwatch(
-                color: (PDFAnnotationPaletteColor.all.first { $0.id == shown } ?? selectedColor).color,
-                theme: theme,
-                zoomScale: zoomScale
-            )
-        }
-        .accessibilityValue(
-            offersStrokeWidth ? "\(selectedColor.name), \(Int(strokeWidth)) point stroke" : selectedColor.name
-        )
-        .monknotPopover(
-            isPresented: strokeWidthPopoverBinding(for: layout),
-            label: "Stroke Width",
             theme: theme,
             zoomScale: zoomScale
-        ) {
-            strokeWidthPopoverContent
-        }
-    }
-
-    private func strokeWidthPopoverBinding(for layout: PDFToolbarLayout) -> Binding<Bool> {
-        Binding(
-            get: { strokeWidthPopoverLayout == layout },
-            set: { isPresented in
-                if !isPresented, strokeWidthPopoverLayout == layout {
-                    strokeWidthPopoverLayout = nil
-                }
-            }
         )
-    }
-
-    private var strokeWidthPopoverContent: some View {
-        PDFStrokeWidthPopover(strokeWidth: $strokeWidth, theme: theme, zoomScale: zoomScale)
     }
 
     /// Opens the text box's style; its popover shows as the button's open state (design.md §5.1).
     private var freeTextStyleButton: some View {
         MonknotIconButton(
-            systemImage: "textformat",
+            icon: .textStyle,
             label: "Text Style",
             theme: theme,
             zoomScale: zoomScale,
@@ -1145,24 +1106,50 @@ private struct PDFAnnotationToolbar: View {
     /// What a narrower layout took out of the bar.
     private func moreMenu(_ layout: PDFToolbarLayout) -> some View {
         var commands = [[
-            MonknotPopUpAction(title: "Undo", systemImage: "arrow.uturn.backward", isEnabled: canUndo, action: undo),
-            MonknotPopUpAction(title: "Redo", systemImage: "arrow.uturn.forward", isEnabled: canRedo, action: redo)
+            MonknotPopUpAction(title: "Undo", icon: .undo, isEnabled: canUndo, action: undo),
+            MonknotPopUpAction(title: "Redo", icon: .redo, isEnabled: canRedo, action: redo)
         ]]
-        if layout == .minimal, !isImage {
+        if layout == .tight {
+            commands.append(modes.map { mode in
+                MonknotPopUpAction(
+                    title: mode.title,
+                    icon: mode.icon,
+                    isEnabled: isMarkupSupported,
+                    isChecked: mode == interactionMode
+                ) { interactionMode = mode }
+            } + [MonknotPopUpAction(title: "Add Text Box", icon: .textBox, isEnabled: isMarkupSupported, action: addFreeText)])
+        }
+        if layout == .minimal || layout.isNarrow, !isImage {
             commands.append([
-                MonknotPopUpAction(title: "Highlight Selection", systemImage: "highlighter", isEnabled: isMarkupSupported) {
+                MonknotPopUpAction(title: "Highlight Selection", icon: .highlighter, isEnabled: isMarkupSupported) {
                     runMarkup(.highlight)
                 },
-                MonknotPopUpAction(title: "Underline Selection", systemImage: "underline", isEnabled: isMarkupSupported) {
+                MonknotPopUpAction(title: "Underline Selection", icon: .underline, isEnabled: isMarkupSupported) {
                     runMarkup(.underline)
                 },
-                MonknotPopUpAction(title: "Strike Through Selection", systemImage: "strikethrough", isEnabled: isMarkupSupported) {
+                MonknotPopUpAction(title: "Strike Through Selection", icon: .strikethrough, isEnabled: isMarkupSupported) {
                     runMarkup(.strikeOut)
                 }
             ])
         }
+        if layout.isNarrow, !isImage {
+            commands.append([
+                MonknotPopUpAction(
+                    title: isNavigatorPresented ? "Hide PDF Navigator" : "Show PDF Navigator",
+                    icon: .pageStrip,
+                    action: toggleNavigator
+                )
+            ])
+            commands.append(PDFPageAppearance.allCases.map { appearance in
+                MonknotPopUpAction(
+                    title: "\(appearance.title) Pages",
+                    icon: appearance.icon,
+                    isChecked: appearance == pageAppearance
+                ) { pageAppearance = appearance }
+            })
+        }
         return MonknotMenuButton(
-            systemImage: "ellipsis",
+            icon: .more,
             label: isImage ? "More Image Actions" : "More PDF Actions",
             theme: theme,
             zoomScale: zoomScale,
@@ -1186,7 +1173,7 @@ private struct PDFAnnotationToolbar: View {
                 }
             ),
             items: PDFPageAppearance.allCases.map {
-                MonknotPopUpItem(id: $0.rawValue, title: $0.title, systemImage: $0.systemImage)
+                MonknotPopUpItem(id: $0.rawValue, title: $0.title, icon: $0.icon)
             },
             theme: theme,
             zoomScale: zoomScale,
@@ -1196,7 +1183,7 @@ private struct PDFAnnotationToolbar: View {
             onCancelPreview: { previewedPageAppearance = nil }
         ) { shown in
             MonknotPopUpGlyph(
-                systemImage: (PDFPageAppearance(rawValue: shown) ?? pageAppearance).systemImage,
+                icon: (PDFPageAppearance(rawValue: shown) ?? pageAppearance).icon,
                 theme: theme,
                 zoomScale: zoomScale
             )
@@ -1208,7 +1195,7 @@ private struct PDFAnnotationToolbar: View {
     /// is (design.md §1.3, §10.2).
     private var saveButton: some View {
         MonknotIconButton(
-            systemImage: MonknotWorkspaceIcons.save,
+            icon: .save,
             label: isImage ? "Save Image" : "Save PDF",
             theme: theme,
             zoomScale: zoomScale,
@@ -1276,12 +1263,12 @@ private extension PDFAnnotationInteractionMode {
         }
     }
 
-    var systemImage: String {
+    var icon: MonknotIcon {
         switch self {
-        case .select: return "cursorarrow"
-        case .highlighter: return "highlighter"
-        case .pen: return "pencil.tip"
-        case .eraser: return "eraser"
+        case .select: return .select
+        case .highlighter: return .highlighter
+        case .pen: return .pen
+        case .eraser: return .eraser
         }
     }
 
@@ -1379,10 +1366,23 @@ struct PDFNavigatorMetrics: Equatable {
         )
     }
 
-    func thumbnailSize(forPanelWidth panelWidth: CGFloat) -> NSSize {
+    /// `pageRatio` is a page's height over its width: a slide's cell is as low as the slide, so its
+    /// number stands right below it.
+    func thumbnailSize(forPanelWidth panelWidth: CGFloat, pageRatio: CGFloat) -> NSSize {
         let availableWidth = max(1, panelWidth - (contentInset * 2))
         let width = min(availableWidth, max(1, (panelWidth * 0.74).rounded()))
-        return NSSize(width: width, height: (width * sqrt(2)).rounded())
+        return NSSize(width: width, height: (width * pageRatio).rounded())
+    }
+
+    /// The ratio of the tallest of the document's first pages, which all get one cell size.
+    static func pageRatio(of document: PDFDocument?) -> CGFloat {
+        let ratios = (0..<min(40, document?.pageCount ?? 0)).compactMap { index -> CGFloat? in
+            guard let page = document?.page(at: index) else { return nil }
+            let size = page.bounds(for: .cropBox).size
+            guard size.width > 0, size.height > 0 else { return nil }
+            return page.rotation % 180 == 0 ? size.height / size.width : size.width / size.height
+        }
+        return min(2, max(0.4, ratios.max() ?? sqrt(2)))
     }
 }
 
@@ -1644,17 +1644,17 @@ struct PDFNavigatorSectionControl: View {
         [
             MonknotSegmentOption(
                 id: PDFNavigatorSection.pages.controlID,
-                systemImage: "rectangle.stack",
+                icon: .pages,
                 accessibilityLabel: "Pages"
             ),
             MonknotSegmentOption(
                 id: PDFNavigatorSection.outline.controlID,
-                systemImage: MonknotWorkspaceIcons.outline,
+                icon: .outline,
                 accessibilityLabel: "Outline"
             ),
             MonknotSegmentOption(
                 id: PDFNavigatorSection.annotations.controlID,
-                systemImage: "note.text",
+                icon: .comments,
                 accessibilityLabel: "Annotations"
             )
         ]
@@ -1832,6 +1832,8 @@ final class PDFNavigatorView: NSView, NSOutlineViewDataSource, NSOutlineViewDele
     private var labelColor = NSColor.secondaryLabelColor
     private(set) var metrics = PDFNavigatorMetrics(theme: .defaultLight, workspaceZoomScale: 1)
     private var appliedTheme: AppTheme?
+    private var pageRatio: CGFloat = sqrt(2)
+    private var panelWidth: CGFloat = 0
 
     override init(frame frameRect: NSRect) {
         super.init(frame: frameRect)
@@ -1868,6 +1870,8 @@ final class PDFNavigatorView: NSView, NSOutlineViewDataSource, NSOutlineViewDele
         outlineRoot = nil
         annotationsNeedReload = true
         annotationItems = []
+        pageRatio = PDFNavigatorMetrics.pageRatio(of: pdfView?.document)
+        updatePanelWidth(panelWidth)
         if isPresented {
             showSelectedSection()
         }
@@ -1950,7 +1954,8 @@ final class PDFNavigatorView: NSView, NSOutlineViewDataSource, NSOutlineViewDele
 
     func updatePanelWidth(_ panelWidth: CGFloat) {
         guard panelWidth > 0 else { return }
-        let thumbnailSize = metrics.thumbnailSize(forPanelWidth: panelWidth)
+        self.panelWidth = panelWidth
+        let thumbnailSize = metrics.thumbnailSize(forPanelWidth: panelWidth, pageRatio: pageRatio)
         if thumbnailView.thumbnailSize != thumbnailSize {
             thumbnailView.thumbnailSize = thumbnailSize
         }
@@ -2028,7 +2033,7 @@ final class PDFNavigatorView: NSView, NSOutlineViewDataSource, NSOutlineViewDele
 
     private func configureThumbnailView() {
         thumbnailView.translatesAutoresizingMaskIntoConstraints = false
-        thumbnailView.thumbnailSize = metrics.thumbnailSize(forPanelWidth: metrics.preferredWidth)
+        thumbnailView.thumbnailSize = metrics.thumbnailSize(forPanelWidth: metrics.preferredWidth, pageRatio: pageRatio)
         thumbnailView.maximumNumberOfColumns = 1
         thumbnailView.labelFont = .systemFont(
             ofSize: metrics.thumbnailLabelFontSize,
@@ -2448,7 +2453,7 @@ final class PDFNavigatorView: NSView, NSOutlineViewDataSource, NSOutlineViewDele
     }
 }
 
-struct PDFKitPreviewRepresentable: NSViewRepresentable {
+struct PDFKitPreviewRepresentable: FillingViewRepresentable {
     let documentID: String
     let url: URL
     /// The file is an image shown on a page of its own; see `ImageMarkupDocument`.
@@ -2735,6 +2740,11 @@ struct PDFKitPreviewRepresentable: NSViewRepresentable {
         private var lastSearchRequest: DocumentSearchRequest?
         private var lastSearchHighlightTheme: SearchHighlightTheme?
         private var matches: [PDFSelection] = []
+        /// A search of a long document that has not reached its end.
+        private var runningFind: PDFIncrementalFind?
+        private var highlightedMatchCount = 0
+        /// The current match changed and is not in view yet.
+        private var needsReveal = false
         private var currentMatchIndex = 0
         private var pendingSearchTarget: WorkspaceSearchPDFTarget?
         private var lastMarkupCommandSerial = 0
@@ -2799,7 +2809,7 @@ struct PDFKitPreviewRepresentable: NSViewRepresentable {
             onSelectionSnapshotChange = { _ in }
             onPageNavigationRequestConsumed = { _ in }
             viewportCaptureBridge = nil
-            matches = []
+            forgetMatches()
             pendingSearchTarget = nil
             awaitsOpeningImageFit = false
         }
@@ -2863,10 +2873,8 @@ struct PDFKitPreviewRepresentable: NSViewRepresentable {
             guard documentLoadIdentity != nextIdentity else { return false }
 
             documentLoadIdentity = nextIdentity
-            matches = []
-            currentMatchIndex = 0
+            forgetMatches()
             lastSearchRequest = nil
-            lastSearchHighlightTheme = nil
             var loadedDocument: PDFDocument?
             var loadedSourceData: Data?
             var isMarkupSupported = true
@@ -2990,16 +2998,31 @@ struct PDFKitPreviewRepresentable: NSViewRepresentable {
             let queryDidChange = request.query != lastSearchRequest?.query
                 || request.options != lastSearchRequest?.options
             let navigationDidChange = request.navigationSerial != lastSearchRequest?.navigationSerial
+            lastSearchRequest = request
+            if queryDidChange || navigationDidChange {
+                needsReveal = true
+            }
             if queryDidChange {
-                matches = document.findString(
-                    request.query,
-                    withOptions: request.options.comparisonOptions
-                )
-                if request.options.isWholeWord {
-                    matches = matches.filter(Self.isWholeWordSelection)
+                forgetMatches()
+                if document.pageCount > PDFIncrementalFind.minimumPageCount {
+                    runningFind = PDFIncrementalFind(request.query, options: request.options, in: document) { [weak self, weak pdfView] found, isFinished in
+                        guard let self, let pdfView else { return }
+                        let theme = self.lastAppliedTheme ?? theme
+                        if isFinished { self.runningFind = nil }
+                        self.addMatches(found, options: request.options, theme: theme)
+                        self.showMatches(theme: theme, in: pdfView)
+                    }
+                    // The match to open is marked once the search reaches its page.
+                    if let target = pendingSearchTarget, let page = document.page(at: target.page - 1) {
+                        pdfView.go(to: page)
+                    }
+                    return
                 }
-                currentMatchIndex = matches.isEmpty ? 0 : 0
-                lastSearchHighlightTheme = nil
+                addMatches(
+                    document.findString(request.query, withOptions: request.options.comparisonOptions),
+                    options: request.options,
+                    theme: theme
+                )
             } else if navigationDidChange, !matches.isEmpty {
                 switch request.navigationDirection {
                 case .next:
@@ -3008,22 +3031,52 @@ struct PDFKitPreviewRepresentable: NSViewRepresentable {
                     currentMatchIndex = (currentMatchIndex - 1 + matches.count) % matches.count
                 }
             }
+            showMatches(theme: theme, in: pdfView)
+        }
 
-            var shouldRevealSelection = queryDidChange || navigationDidChange
-            if let targetIndex = pendingTargetIndex(in: pdfView), !matches.isEmpty {
+        private func addMatches(_ found: [PDFSelection], options: MonknotSearchOptions, theme: AppTheme) {
+            let found = options.isWholeWord ? found.filter(Self.isWholeWordSelection) : found
+            Self.color(found, theme: theme)
+            matches += found
+        }
+
+        private static func color(_ matches: [PDFSelection], theme: AppTheme) {
+            let color = NSColor(hex: theme.accent).withAlphaComponent(theme.isDark ? 0.38 : 0.28)
+            // PDFKit redraws the pages on screen for each selection, so they are sent as one change.
+            CATransaction.begin()
+            matches.forEach { $0.color = color }
+            CATransaction.commit()
+        }
+
+        private func forgetMatches() {
+            runningFind?.cancel()
+            runningFind = nil
+            matches = []
+            highlightedMatchCount = 0
+            currentMatchIndex = 0
+            lastSearchHighlightTheme = nil
+        }
+
+        private func showMatches(theme: AppTheme, in pdfView: AnnotatingPDFView) {
+            // Until a search finds something or ends, the document keeps the marks of the one before.
+            guard runningFind == nil || !matches.isEmpty else { return }
+            if let targetIndex = pendingTargetIndex(in: pdfView) {
                 currentMatchIndex = targetIndex
                 pendingSearchTarget = nil
-                shouldRevealSelection = true
+                needsReveal = true
                 onSearchTargetConsumed()
             }
 
             let highlightTheme = SearchHighlightTheme(theme: theme)
-            if lastSearchHighlightTheme != highlightTheme {
-                let highlightColor = NSColor(hex: theme.accent).withAlphaComponent(theme.isDark ? 0.38 : 0.28)
-                matches.forEach { selection in
-                    selection.color = highlightColor
-                }
+            if let lastSearchHighlightTheme, lastSearchHighlightTheme != highlightTheme {
+                Self.color(matches, theme: theme)
+            }
+            // Handing PDFKit thousands of matches takes a while, so a running search does it ever less often.
+            let hasNewMatches = matches.count > highlightedMatchCount
+                && (runningFind == nil || matches.count < 5_000 || matches.count > highlightedMatchCount * 2)
+            if hasNewMatches || lastSearchHighlightTheme != highlightTheme {
                 pdfView.highlightedSelections = matches
+                highlightedMatchCount = matches.count
                 lastSearchHighlightTheme = highlightTheme
             }
 
@@ -3032,15 +3085,15 @@ struct PDFKitPreviewRepresentable: NSViewRepresentable {
                 onSearchResult(.init())
             } else {
                 let selection = matches[currentMatchIndex]
-                if shouldRevealSelection {
+                // A match to open may still be further on.
+                if needsReveal, runningFind == nil || pendingSearchTarget == nil {
+                    needsReveal = false
                     pdfView.setCurrentSelection(selection, animate: true)
                     pdfView.go(to: selection)
                     publishViewportState(from: pdfView)
                 }
                 onSearchResult(DocumentSearchResult(currentIndex: currentMatchIndex + 1, totalCount: matches.count))
             }
-
-            lastSearchRequest = request
         }
 
         private static func isWholeWordSelection(_ selection: PDFSelection) -> Bool {
@@ -3281,13 +3334,11 @@ struct PDFKitPreviewRepresentable: NSViewRepresentable {
         }
 
         private func clearSearch(in pdfView: AnnotatingPDFView) {
-            matches = []
-            currentMatchIndex = 0
+            forgetMatches()
             if pendingSearchTarget != nil {
                 pendingSearchTarget = nil
                 onSearchTargetConsumed()
             }
-            lastSearchHighlightTheme = nil
             pdfView.highlightedSelections = nil
             pdfView.clearSelection()
             onSearchResult(.init())
@@ -3295,6 +3346,7 @@ struct PDFKitPreviewRepresentable: NSViewRepresentable {
 
         private func shouldClearSearch(for request: DocumentSearchRequest) -> Bool {
             return !matches.isEmpty
+                || runningFind != nil
                 || lastSearchHighlightTheme != nil
                 || pendingSearchTarget != nil
                 || (lastSearchRequest?.isPresented == true && !request.isPresented)
@@ -3302,6 +3354,7 @@ struct PDFKitPreviewRepresentable: NSViewRepresentable {
 
         private func pendingTargetIndex(in pdfView: AnnotatingPDFView) -> Int? {
             guard let target = pendingSearchTarget, !matches.isEmpty else { return nil }
+            guard runningFind == nil || matches.count > target.matchIndex else { return nil }
 
             if target.matchIndex >= 0,
                target.matchIndex < matches.count,
@@ -4169,6 +4222,10 @@ extension PDFPageColorTransform {
 /// the screen's resolution. A filter on PDFKit's own views would render them first, at the 1× their
 /// layers draw at, and blur them. The layer is its own, so AppKit never resets it; the lens takes no
 /// clicks and is no element for accessibility.
+///
+/// The lens always fills the scroll view it is in. A scroll view lays out only its own parts and
+/// ignores the autoresizing mask of a view added to it, so the lens follows the scroll view's frame:
+/// AppKit posts the change as it happens, before the screen shows it.
 final class PDFPageAppearanceLens: NSView {
     var filters: [CIFilter] = [] {
         didSet { layer?.backgroundFilters = filters }
@@ -4181,13 +4238,32 @@ final class PDFPageAppearanceLens: NSView {
         // A backdrop filter reaches past its view unless its layer clips to its bounds, which AppKit
         // sets from this.
         clipsToBounds = true
-        autoresizingMask = [.width, .height]
         setAccessibilityElement(false)
     }
 
     @available(*, unavailable)
     required init?(coder: NSCoder) {
         fatalError("init(coder:) has not been implemented")
+    }
+
+    override func viewDidMoveToSuperview() {
+        super.viewDidMoveToSuperview()
+        let center = NotificationCenter.default
+        center.removeObserver(self, name: NSView.frameDidChangeNotification, object: nil)
+        guard let superview else { return }
+        superview.postsFrameChangedNotifications = true
+        center.addObserver(
+            self,
+            selector: #selector(fillSuperview),
+            name: NSView.frameDidChangeNotification,
+            object: superview
+        )
+        fillSuperview()
+    }
+
+    @objc private func fillSuperview() {
+        guard let superview, frame != superview.bounds else { return }
+        frame = superview.bounds
     }
 
     override func hitTest(_ point: NSPoint) -> NSView? {
@@ -4197,11 +4273,11 @@ final class PDFPageAppearanceLens: NSView {
 
 extension PDFPageAppearance {
     /// A brightness scale: the brightness keys' two suns, then a moon.
-    var systemImage: String {
+    var icon: MonknotIcon {
         switch self {
-        case .original: return "sun.max"
-        case .dim: return "sun.min"
-        case .dark: return "moon"
+        case .original: return .brightPage
+        case .dim: return .dimPage
+        case .dark: return .darkPage
         }
     }
 
@@ -4331,7 +4407,6 @@ final class AnnotatingPDFView: PDFView, NSTextViewDelegate {
         if let scrollView = documentView?.enclosingScrollView {
             MonknotScrollbarStyle.applyDocument(to: scrollView, thumbColor: scrollThumbColor)
         }
-        // It can retile its scroll view's subviews, too.
         applyPageAppearanceFilters()
         updateFreeTextSelectionOverlay()
         updateFreeTextEditorFrame()
@@ -4341,19 +4416,22 @@ final class AnnotatingPDFView: PDFView, NSTextViewDelegate {
         onLayout()
     }
 
-    /// The lens sits right above PDFKit's clip view, under its scroll bars, while there is an
-    /// appearance to show; the editor is a text box being edited, whose text must look like the page
-    /// around it.
+    /// The lens is in PDFKit's scroll view while there is an appearance to show. The scroll view
+    /// orders its subviews itself and puts the lens in front of its scroll bars, so the layers of what
+    /// it shows over the pages (the scroll bars and the corner between them) are raised above the lens.
+    /// The editor is a text box being edited, whose text must look like the page around it.
     private func applyPageAppearanceFilters() {
         let lens = pageAppearanceLens
         if pageAppearanceFilters.isEmpty {
             lens.removeFromSuperview()
         } else if let scrollView = documentView?.enclosingScrollView {
-            let subviews = scrollView.subviews
-            if lens.superview !== scrollView
-                || subviews.firstIndex(of: lens) != subviews.firstIndex(of: scrollView.contentView).map({ $0 + 1 }) {
-                lens.frame = scrollView.bounds
-                scrollView.addSubview(lens, positioned: .above, relativeTo: scrollView.contentView)
+            if lens.superview !== scrollView {
+                scrollView.addSubview(lens)
+            }
+            for view in scrollView.subviews.drop(while: { $0 !== scrollView.contentView }).dropFirst()
+            where view !== lens {
+                view.wantsLayer = true
+                view.layer?.zPosition = 1
             }
             if lens.filters != pageAppearanceFilters {
                 lens.filters = pageAppearanceFilters
@@ -6408,24 +6486,19 @@ private enum PDFAnnotationToolCursor {
         }
     }
 
-    private static let pen = symbolCursor(systemName: "pencil.tip", fallback: .crosshair, hotSpot: CGPoint(x: 3, y: 21))
-    private static let eraser = symbolCursor(systemName: "eraser", fallback: .pointingHand, hotSpot: CGPoint(x: 5, y: 18))
+    private static let pen = cursor(.pen, hotSpot: CGPoint(x: 5, y: 19))
+    private static let eraser = cursor(.eraser, hotSpot: CGPoint(x: 7, y: 18))
 
-    private static func symbolCursor(systemName: String, fallback: NSCursor, hotSpot: CGPoint) -> NSCursor {
-        guard let symbol = NSImage(systemSymbolName: systemName, accessibilityDescription: nil) else {
-            return fallback
+    /// The tool's glyph in black on a white edge, so it shows on a white page, a dark one and a photo.
+    private static func cursor(_ icon: MonknotIcon, hotSpot: CGPoint) -> NSCursor {
+        let image = NSImage(size: NSSize(width: 24, height: 24), flipped: true) { bounds in
+            guard let context = NSGraphicsContext.current?.cgContext else { return false }
+            let box = bounds.insetBy(dx: 1, dy: 1)
+            for (color, lineWidth) in [(CGColor.white, 4.0), (CGColor.black, 1.5)] {
+                MonknotIconRenderer.draw(icon, in: box, lineWidth: lineWidth, color: color, context: context)
+            }
+            return true
         }
-
-        let image = NSImage(size: NSSize(width: 24, height: 24))
-        image.lockFocus()
-        NSColor.labelColor.set()
-        symbol.draw(
-            in: NSRect(x: 2, y: 2, width: 20, height: 20),
-            from: .zero,
-            operation: .sourceOver,
-            fraction: 1
-        )
-        image.unlockFocus()
         return NSCursor(image: image, hotSpot: hotSpot)
     }
 }
@@ -6462,29 +6535,6 @@ private struct PDFTextMarkupCommand: Equatable {
     let serial: Int
     let kind: PDFTextMarkupKind
     let color: PDFAnnotationPaletteColor
-}
-
-private struct PDFAnnotationPaletteColor: Identifiable, Equatable {
-    let id: String
-    let name: String
-    let hex: String
-
-    var color: Color {
-        Color(hex: hex)
-    }
-
-    var nsColor: NSColor {
-        NSColor(hex: hex)
-    }
-
-    static let yellow = PDFAnnotationPaletteColor(id: "yellow", name: "Yellow", hex: "#ffd84d")
-    static let green = PDFAnnotationPaletteColor(id: "green", name: "Green", hex: "#76d672")
-    static let blue = PDFAnnotationPaletteColor(id: "blue", name: "Blue", hex: "#66b8ff")
-    static let pink = PDFAnnotationPaletteColor(id: "pink", name: "Pink", hex: "#ff6fae")
-    static let red = PDFAnnotationPaletteColor(id: "red", name: "Red", hex: "#ef5350")
-    static let graphite = PDFAnnotationPaletteColor(id: "graphite", name: "Graphite", hex: "#d8dee9")
-
-    static let all: [PDFAnnotationPaletteColor] = [.yellow, .green, .blue, .pink, .red, .graphite]
 }
 
 private enum PDFAnnotationOperationError: LocalizedError {

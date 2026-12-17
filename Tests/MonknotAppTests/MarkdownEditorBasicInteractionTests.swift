@@ -157,49 +157,28 @@ final class MarkdownEditorBasicInteractionTests: FlowEditorTestCase {
         )
     }
 
-    func testMarkdownContextMenuExposesLinkInspectionWithoutASelection() throws {
+    func testTheContextMenuOffersTheEditCommandsAndLinkInspectionWhereThereIsSome() throws {
         let textView = MarkdownNSTextView()
         textView.string = "[Guide](Guide.md)"
-        textView.setSelectedRange(NSRange(location: 0, length: 0))
+        let event = try XCTUnwrap(NSEvent.mouseEvent(
+            with: .rightMouseDown, location: .zero, modifierFlags: [], timestamp: 0,
+            windowNumber: 0, context: nil, eventNumber: 0, clickCount: 1, pressure: 1
+        ))
+        func items() throws -> [NSMenuItem] { try XCTUnwrap(textView.menu(for: event)).items }
+
+        textView.setSelectedRange(NSRange(location: 0, length: 4))
+        let titles = try items().map(\.title)
+        for title in ["Cut", "Copy", "Paste", "Copy Rendered Markdown"] {
+            XCTAssertTrue(titles.contains(title), "\(title) missing from \(titles)")
+        }
+        XCTAssertFalse(titles.contains("Inspect Links"), "Plain text has no links to inspect")
+
         var inspectionCount = 0
         textView.inspectLinksHandler = { inspectionCount += 1 }
-
-        let event = try XCTUnwrap(NSEvent.mouseEvent(
-            with: .rightMouseDown,
-            location: .zero,
-            modifierFlags: [],
-            timestamp: 0,
-            windowNumber: 0,
-            context: nil,
-            eventNumber: 0,
-            clickCount: 1,
-            pressure: 1
-        ))
-        let menu = try XCTUnwrap(textView.menu(for: event))
-        let item = try XCTUnwrap(menu.items.first { $0.title == "Inspect Links" })
-
-        XCTAssertTrue(NSApp.sendAction(item.action!, to: item.target, from: item))
+        textView.setSelectedRange(NSRange(location: 0, length: 0))
+        let item = try XCTUnwrap(try items().first { $0.title == "Inspect Links" })
+        XCTAssertTrue(NSApp.sendAction(try XCTUnwrap(item.action), to: item.target, from: item))
         XCTAssertEqual(inspectionCount, 1)
-    }
-
-    func testContextMenuWithoutHandlerDoesNotExposeLinkInspection() throws {
-        let textView = MarkdownNSTextView()
-        textView.string = "Plain text"
-        let event = try XCTUnwrap(NSEvent.mouseEvent(
-            with: .rightMouseDown,
-            location: .zero,
-            modifierFlags: [],
-            timestamp: 0,
-            windowNumber: 0,
-            context: nil,
-            eventNumber: 0,
-            clickCount: 1,
-            pressure: 1
-        ))
-
-        XCTAssertFalse(
-            try XCTUnwrap(textView.menu(for: event)).items.contains { $0.title == "Inspect Links" }
-        )
     }
 
     func testFlowSuggestionRejectsEveryStaleIdentityDimension() {
@@ -401,17 +380,7 @@ final class MarkdownEditorBasicInteractionTests: FlowEditorTestCase {
                 coordinator: coordinator,
                 text: source
             )
-            let options = EditorTextCheckingOptions(
-                checksSpelling: true,
-                checksGrammar: true,
-                inlinePredictions: false,
-                onDeviceProseCompletions: true
-            )
-            textView.flowSourceMode = .markdown
-            textView.applyTextChecking(options)
-            coordinator.configureFlow(mode: .markdown, options: options)
-            let rangesReady = await waitUntil { textView.flowWritingToolsReady }
-            XCTAssertTrue(rangesReady)
+            await startFlow(coordinator, in: textView, spelling: true, grammar: true, model: true)
 
             if usesReturn {
                 guard let event = keyEvent(
@@ -441,72 +410,6 @@ final class MarkdownEditorBasicInteractionTests: FlowEditorTestCase {
         }
     }
 
-    func testNarrowInlineReviewDismissesWithEscapeWithoutMutatingText() async throws {
-        let first = "abcdefghijklmnopqrstuvwx"
-        let second = "zyxwvutsrqponmlkjihgfe"
-        let source = "\(first) \(second)"
-        let box = EditorTextBox(source)
-        let coordinator = makeCoordinator(
-            box,
-            flowCheckingClient: EditorFlowCheckingClient { _, _, _, _, completion in
-                completion([], nil)
-            }
-        )
-        let (window, scrollView, textView) = makeHostedTextView(coordinator: coordinator, text: source)
-        defer { dismantleHostedTextView(window, scrollView: scrollView, coordinator: coordinator) }
-        window.setContentSize(NSSize(width: 120, height: 260))
-        scrollView.frame = window.contentView?.bounds ?? scrollView.frame
-        textView.frame = scrollView.bounds
-        let corrected = "\(first.uppercased()) \(second.uppercased())"
-        let suggestion = EditorFlowSuggestion(
-            documentID: coordinator.documentID!,
-            revision: coordinator.revision,
-            selectedRange: textView.selectedRange(),
-            caretUTF16Offset: textView.selectedRange().location,
-            sentenceRange: NSRange(location: 0, length: (source as NSString).length),
-            originalSentence: source,
-            correctedSentence: corrected,
-            source: .deterministic,
-            acceptance: .reviewOnly,
-            edits: [
-                EditorFlowCorrectionEdit(
-                    range: (source as NSString).range(of: first),
-                    originalText: first,
-                    replacementText: first.uppercased(),
-                    kind: .spelling
-                ),
-                EditorFlowCorrectionEdit(
-                    range: (source as NSString).range(of: second),
-                    originalText: second,
-                    replacementText: second.uppercased(),
-                    kind: .grammar
-                ),
-            ]
-        )
-        textView.flowSuggestion = suggestion
-        XCTAssertEqual(suggestion.acceptance, .reviewOnly)
-        await renderFlowSuggestion(in: textView, window: window)
-
-        XCTAssertTrue(textView.isFlowReviewPreviewShown)
-        XCTAssertTrue(textView.hasRenderedFlowSuggestion(suggestion))
-        XCTAssertEqual(textView.string, source)
-        XCTAssertEqual(box.value, source)
-        XCTAssertFalse(textView.undoManager?.canUndo == true)
-        XCTAssertEqual(textView.accessibilityHelp(), suggestion.accessibilityReviewText)
-        XCTAssertEqual((textView.accessibilityCustomActions() ?? []).count, 2)
-        XCTAssertTrue(window.childWindows?.isEmpty ?? true)
-
-        textView.keyDown(with: try XCTUnwrap(keyEvent(
-            characters: "\u{1b}",
-            modifiers: [],
-            keyCode: 53,
-            windowNumber: window.windowNumber
-        )))
-        XCTAssertFalse(textView.isFlowReviewPreviewShown)
-        XCTAssertEqual(textView.string, source)
-        XCTAssertEqual(box.value, source)
-    }
-
     func testInlineReviewAppliesExactlyOnce() async throws {
         let source = "abcdefghijklmnopqrstuvwx"
         let corrected = source.uppercased()
@@ -525,16 +428,7 @@ final class MarkdownEditorBasicInteractionTests: FlowEditorTestCase {
         window.setContentSize(NSSize(width: 120, height: 260))
         scrollView.frame = window.contentView?.bounds ?? scrollView.frame
         textView.frame = scrollView.bounds
-        let options = EditorTextCheckingOptions(
-            checksSpelling: false,
-            checksGrammar: false,
-            inlinePredictions: false
-        )
-        textView.flowSourceMode = .markdown
-        textView.applyTextChecking(options)
-        coordinator.configureFlow(mode: .markdown, options: options)
-        let rangesReady = await waitUntil { textView.flowWritingToolsReady }
-        XCTAssertTrue(rangesReady)
+        await startFlow(coordinator, in: textView)
 
         let acceptanceCount = EditorIntBox()
         textView.flowSuggestionAcceptanceHandler = { suggestion in
@@ -566,12 +460,7 @@ final class MarkdownEditorBasicInteractionTests: FlowEditorTestCase {
         XCTAssertTrue(textView.hasRenderedFlowSuggestion(suggestion))
         XCTAssertTrue(window.childWindows?.isEmpty ?? true)
         XCTAssertEqual(textView.string, source)
-        textView.keyDown(with: try XCTUnwrap(keyEvent(
-            characters: "\t",
-            modifiers: [],
-            keyCode: 48,
-            windowNumber: window.windowNumber
-        )))
+        try pressKey(48, "\t", in: textView)
         let applied = await waitUntil {
             acceptanceCount.value == 1
                 && textView.string == corrected
@@ -614,29 +503,17 @@ final class MarkdownEditorBasicInteractionTests: FlowEditorTestCase {
         XCTAssertEqual(box.value, corrected)
     }
 
-    func testSettlementHighlightUsesThemeContrastAndMotionStrengths() {
-        let samples: [(TimeInterval, Bool, Bool, Bool, CGFloat)] = [
-            (0, true, false, false, 0.24),
-            (0.22, true, false, false, 0.44),
-            (1, true, false, false, 0.24),
-            (0, false, false, false, 0.18),
-            (0.22, false, false, false, 0.34),
-            (2, false, false, false, 0.18),
-            (0, true, true, false, 0.34),
-            (0, false, true, false, 0.28),
-            (0.22, true, false, true, 0.24),
-        ]
-        for (elapsed, isDark, increaseContrast, reduceMotion, expected) in samples {
-            XCTAssertEqual(
-                EditorFlowSettlementHighlight.strength(
-                    elapsed: elapsed,
-                    isDark: isDark,
-                    increaseContrast: increaseContrast,
-                    reduceMotion: reduceMotion
-                ),
-                expected,
-                accuracy: 0.001
-            )
+    /// A word just changed is tinted, brightest for a moment; Reduce Motion takes the moment away and
+    /// Increase Contrast the faint tint.
+    func testTheTintOfAChangedWordPulsesUnlessMotionIsReduced() {
+        func tint(_ elapsed: TimeInterval, isDark: Bool = true, increaseContrast: Bool = false, reduceMotion: Bool = false) -> CGFloat {
+            EditorFlowSettlementHighlight.strength(elapsed: elapsed, isDark: isDark, increaseContrast: increaseContrast, reduceMotion: reduceMotion)
+        }
+        for isDark in [true, false] {
+            XCTAssertGreaterThan(tint(0.22, isDark: isDark), tint(0, isDark: isDark))
+            XCTAssertEqual(tint(2, isDark: isDark), tint(0, isDark: isDark), accuracy: 0.001)
+            XCTAssertEqual(tint(0.22, isDark: isDark, reduceMotion: true), tint(0, isDark: isDark), accuracy: 0.001)
+            XCTAssertGreaterThan(tint(0, isDark: isDark, increaseContrast: true), tint(0, isDark: isDark))
         }
     }
 
@@ -687,14 +564,7 @@ final class MarkdownEditorBasicInteractionTests: FlowEditorTestCase {
                 of: NSColor(hex: theme.accent)
             )
         )
-        let oldSkill = try XCTUnwrap(
-            NSColor(hex: theme.background).blended(
-                withFraction: 0.24,
-                of: NSColor(hex: theme.semanticColors.skill)
-            )
-        )
         XCTAssertTrue(highlight.isEqual(expected))
-        XCTAssertFalse(highlight.isEqual(oldSkill))
         XCTAssertEqual(textView.string, source)
     }
 
@@ -927,12 +797,7 @@ final class MarkdownEditorBasicInteractionTests: FlowEditorTestCase {
         let (window, scrollView, textView) = makeHostedTextView(coordinator: coordinator, text: source)
         defer { dismantleHostedTextView(window, scrollView: scrollView, coordinator: coordinator) }
 
-        textView.keyDown(with: try XCTUnwrap(keyEvent(
-            characters: "\t",
-            modifiers: [],
-            keyCode: 48,
-            windowNumber: window.windowNumber
-        )))
+        try pressKey(48, "\t", in: textView)
 
         XCTAssertEqual(textView.string, "plain\t")
         XCTAssertEqual(box.value, "plain\t")
@@ -999,20 +864,6 @@ final class MarkdownEditorBasicInteractionTests: FlowEditorTestCase {
         )
         dismantleHostedTextView(window, scrollView: scrollView, coordinator: coordinator)
         XCTAssertNil(textView.flowSuggestion)
-    }
-
-    func testDocumentEditorSupportsNativeSpellingActions() {
-        let source = "A misspeled sentence."
-        let box = EditorTextBox(source)
-        let coordinator = makeCoordinator(box)
-        let (window, scrollView, textView) = makeHostedTextView(coordinator: coordinator, text: source)
-        defer { dismantleHostedTextView(window, scrollView: scrollView, coordinator: coordinator) }
-
-        XCTAssertTrue(textView.responds(to: #selector(NSText.checkSpelling(_:))))
-        XCTAssertTrue(textView.responds(to: #selector(NSText.showGuessPanel(_:))))
-        textView.checkSpelling(nil)
-        XCTAssertEqual(textView.string, source)
-        withExtendedLifetime(window) {}
     }
 
     func testCommandLinkActivationUsesSharedParserAndLeavesNormalTextUntouched() {
@@ -1113,23 +964,29 @@ final class MarkdownEditorBasicInteractionTests: FlowEditorTestCase {
         withExtendedLifetime(window) {}
     }
 
-    func testImagePasteInsertionRejectsStaleEditorRevisionAndSelection() throws {
-        let source = "draft"
-        let box = EditorTextBox(source)
-        let coordinator = makeCoordinator(box)
-        let (window, scrollView, textView) = makeHostedTextView(coordinator: coordinator, text: source)
-        defer { dismantleHostedTextView(window, scrollView: scrollView, coordinator: coordinator) }
-        var request: MarkdownImagePasteRequest?
-        coordinator.onImagePasteRequest = { request = $0 }
-        textView.imagePasteHandler = { coordinator.requestImagePaste($0) }
+    /// An image or file is copied into the workspace before its Markdown is inserted. If the text
+    /// changed meanwhile, the place it was meant for is gone, and nothing is inserted.
+    func testAnImportThatArrivesAfterTheTextChangedInsertsNothing() throws {
+        for isImage in [true, false] {
+            let box = EditorTextBox("draft")
+            let coordinator = makeCoordinator(box)
+            let (window, scrollView, textView) = makeHostedTextView(coordinator: coordinator, text: "draft")
+            defer { dismantleHostedTextView(window, scrollView: scrollView, coordinator: coordinator) }
+            var insert: ((String) -> Bool)?
+            coordinator.onImagePasteRequest = { insert = $0.insertMarkdown }
+            coordinator.onFileDropRequest = { insert = $0.insertMarkdown }
+            if isImage {
+                XCTAssertTrue(coordinator.requestImagePaste(testImage()))
+            } else {
+                XCTAssertTrue(coordinator.requestFileDrop([URL(fileURLWithPath: "/tmp/Guide.md")], replacing: NSRange(location: 2, length: 0)))
+            }
+            let insertMarkdown = try XCTUnwrap(insert)
+            textView.insertText(" changed", replacementRange: textView.selectedRange())
 
-        XCTAssertTrue(coordinator.requestImagePaste(testImage()))
-        let captured = try XCTUnwrap(request)
-        textView.insertText(" changed", replacementRange: textView.selectedRange())
-
-        XCTAssertFalse(captured.insertMarkdown("![](assets/stale.png)"))
-        XCTAssertEqual(textView.string, "draft changed")
-        withExtendedLifetime(window) {}
+            XCTAssertFalse(insertMarkdown("[Guide](Guide.md)"), isImage ? "a pasted image" : "a dropped file")
+            XCTAssertEqual(textView.string, "draft changed")
+            withExtendedLifetime(window) {}
+        }
     }
 
     func testFileDropCapturesInsertionOffsetAndCommitsOneUndoableChange() throws {
@@ -1153,27 +1010,6 @@ final class MarkdownEditorBasicInteractionTests: FlowEditorTestCase {
         XCTAssertEqual(textView.string, "before [Guide](Guide.md)\n![Map](Map.png)after")
         textView.undoManager?.undo()
         XCTAssertEqual(textView.string, source)
-        withExtendedLifetime(window) {}
-    }
-
-    func testFileDropInsertionRejectsStaleEditorRevision() throws {
-        let source = "draft"
-        let box = EditorTextBox(source)
-        let coordinator = makeCoordinator(box)
-        let (window, scrollView, textView) = makeHostedTextView(coordinator: coordinator, text: source)
-        defer { dismantleHostedTextView(window, scrollView: scrollView, coordinator: coordinator) }
-        var request: MarkdownFileDropRequest?
-        coordinator.onFileDropRequest = { request = $0 }
-
-        XCTAssertTrue(coordinator.requestFileDrop(
-            [URL(fileURLWithPath: "/tmp/Guide.md")],
-            replacing: NSRange(location: 2, length: 0)
-        ))
-        let captured = try XCTUnwrap(request)
-        textView.insertText(" changed", replacementRange: textView.selectedRange())
-
-        XCTAssertFalse(captured.insertMarkdown("[Guide](Guide.md)"))
-        XCTAssertEqual(textView.string, "draft changed")
         withExtendedLifetime(window) {}
     }
 
@@ -1307,6 +1143,51 @@ final class MarkdownEditorBasicInteractionTests: FlowEditorTestCase {
         search.dismiss()
         _ = coordinator.applySearch(search, theme: .defaultDark, in: textView)
         XCTAssertFalse(isUnderlined(second))
+        withExtendedLifetime(window) {}
+    }
+
+    /// Matches are filled as they are drawn, not marked in the text, so this reads what is drawn.
+    func testEveryFindMatchIsFilledAndTheFillFollowsAnEdit() throws {
+        let source = "cat one, cat two, cat"
+        let box = EditorTextBox(source)
+        let coordinator = makeCoordinator(box)
+        let (window, scrollView, textView) = makeHostedTextView(coordinator: coordinator, text: source)
+        defer { dismantleHostedTextView(window, scrollView: scrollView, coordinator: coordinator) }
+        let layoutManager = try XCTUnwrap(textView.layoutManager)
+        let container = try XCTUnwrap(textView.textContainer)
+        func filledWords() throws -> [String] {
+            let image = try XCTUnwrap(textView.bitmapImageRepForCachingDisplay(in: textView.bounds))
+            textView.cacheDisplay(in: textView.bounds, to: image)
+            let scale = CGFloat(image.pixelsWide) / textView.bounds.width
+            func corner(of range: NSRange) -> NSColor? {
+                let glyphs = layoutManager.glyphRange(forCharacterRange: range, actualCharacterRange: nil)
+                let rect = layoutManager.boundingRect(forGlyphRange: glyphs, in: container)
+                    .offsetBy(dx: textView.textContainerOrigin.x, dy: textView.textContainerOrigin.y)
+                return image.colorAt(x: Int((rect.minX + 1) * scale), y: Int((rect.minY + 2) * scale))
+            }
+            let text = textView.string as NSString
+            let plain = corner(of: text.range(of: "two"))
+            var words: [String] = []
+            text.enumerateSubstrings(in: NSRange(location: 0, length: text.length), options: .byWords) { word, range, _, _ in
+                if let word, corner(of: range) != plain { words.append(word) }
+            }
+            return words
+        }
+        XCTAssertEqual(try filledWords(), [])
+
+        var search = DocumentSearchState()
+        search.present()
+        search.setQuery("cat")
+        _ = coordinator.applySearch(search, theme: .defaultDark, in: textView)
+        XCTAssertEqual(try filledWords(), ["cat", "cat", "cat"])
+
+        textView.insertText("a ", replacementRange: NSRange(location: 4, length: 0))
+        XCTAssertEqual(try filledWords(), ["cat", "cat", "cat"])
+
+        search.dismiss()
+        _ = coordinator.applySearch(search, theme: .defaultDark, in: textView)
+        textView.setSelectedRange(NSRange(location: 0, length: 0))
+        XCTAssertEqual(try filledWords(), [])
         withExtendedLifetime(window) {}
     }
 

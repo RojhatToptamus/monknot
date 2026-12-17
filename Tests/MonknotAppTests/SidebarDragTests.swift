@@ -30,7 +30,7 @@ final class SidebarDragTests: FileOperationsTestCase {
     }
 
     private func rowCenter(_ h: SidebarMenuHarness, _ relativePath: String) throws -> NSPoint {
-        let index = try XCTUnwrap(h.visibleRowPaths(maxRows: 40).firstIndex(of: relativePath), "\(relativePath) is not a row: \(h.visibleRowPaths(maxRows: 40))")
+        let index = try XCTUnwrap(h.rowIndex(relativePath), "\(relativePath) is not a row: \(h.rowPaths)")
         return try XCTUnwrap(h.rowCenter(index))
     }
 
@@ -52,15 +52,15 @@ final class SidebarDragTests: FileOperationsTestCase {
         h.window.sendEvent(event)
     }
 
-    /// Mouse down at `start` and twelve steps to `end`, the button still down.
+    /// Mouse down at `start` and six steps to `end`, the button still down.
     private func press(_ h: SidebarMenuHarness, from start: NSPoint, to end: NSPoint, modifiers: NSEvent.ModifierFlags = []) async {
         timestamp = max(timestamp, ProcessInfo.processInfo.systemUptime)
         send(.leftMouseDown, h, at: start, modifiers: modifiers)
         try? await Task.sleep(nanoseconds: 30_000_000)
-        for step in 1...12 {
-            let fraction = CGFloat(step) / 12
+        for step in 1...6 {
+            let fraction = CGFloat(step) / 6
             send(.leftMouseDragged, h, at: NSPoint(x: start.x + (end.x - start.x) * fraction, y: start.y + (end.y - start.y) * fraction), modifiers: modifiers)
-            try? await Task.sleep(nanoseconds: 30_000_000)
+            try? await Task.sleep(nanoseconds: 20_000_000)
         }
     }
 
@@ -78,8 +78,8 @@ final class SidebarDragTests: FileOperationsTestCase {
         let (root, store, h) = try await makeFixture()
         try write("# x\n", "pack/inner/x.md", in: root)
         store.refresh()
-        _ = await wait { self.doc(store, "pack/inner/x.md") != nil && !store.isBusy }
-        _ = await wait { h.visibleRowPaths(maxRows: 40).contains("pack/inner") }
+        _ = await waitUntil { self.doc(store, "pack/inner/x.md") != nil && !store.isBusy }
+        _ = await waitUntil { h.rowPaths.contains("pack/inner") }
         let start = try rowCenter(h, "pack/inner")
         let target = try rowCenter(h, "docs")
 
@@ -87,7 +87,7 @@ final class SidebarDragTests: FileOperationsTestCase {
         XCTAssertNotNil(dragCopy(of: h), "The drag started")
         try write("# new\n", "pack/new.md", in: root)
         store.refresh()
-        let changed = await wait { self.doc(store, "pack/new.md") != nil && !store.isBusy }
+        let changed = await waitUntil { self.doc(store, "pack/new.md") != nil && !store.isBusy }
         XCTAssertTrue(changed, "The tree changed under the drag")
         send(.leftMouseDragged, h, at: target)
         try? await Task.sleep(nanoseconds: 60_000_000)
@@ -109,12 +109,12 @@ final class SidebarDragTests: FileOperationsTestCase {
         XCTAssertNotNil(dragCopy(of: h), "A copy of the row rides under the pointer while it drags")
         send(.leftMouseUp, h, at: target)
 
-        let moved = await wait { self.names("other", in: root).contains("top.md") }
+        let moved = await waitUntil { self.names("other", in: root).contains("top.md") }
         XCTAssertTrue(moved, "\(names("other", in: root))")
-        try? await Task.sleep(nanoseconds: 300_000_000)
-        XCTAssertNil(dragCopy(of: h), "The copy is gone once the drop lands")
-        let shown = await wait(timeout: 3) { h.visibleRowPaths(maxRows: 40).contains("other/top.md") }
-        XCTAssertTrue(shown, "The destination opens to show what landed: \(h.visibleRowPaths(maxRows: 40))")
+        let landed = await waitUntil { self.dragCopy(of: h) == nil }
+        XCTAssertTrue(landed, "The copy is gone once the drop lands")
+        let shown = await waitUntil(timeout: 3) { h.rowPaths.contains("other/top.md") }
+        XCTAssertTrue(shown, "The destination opens to show what landed: \(h.rowPaths)")
         XCTAssertEqual(store.selectedDocumentID, selectedBefore, "Moving a file never opens it")
     }
 
@@ -132,40 +132,35 @@ final class SidebarDragTests: FileOperationsTestCase {
         ))
         NSApp.sendEvent(escape)
         // The button is still down: dragging on after the copy has glided back starts nothing.
-        try await Task.sleep(nanoseconds: 400_000_000)
+        let returned = await waitUntil { self.dragCopy(of: h) == nil }
+        XCTAssertTrue(returned, "The copy glides back and goes")
         send(.leftMouseDragged, h, at: NSPoint(x: target.x, y: target.y + 2))
-        try await Task.sleep(nanoseconds: 100_000_000)
+        try await Task.sleep(nanoseconds: 50_000_000)
         XCTAssertNil(dragCopy(of: h), "The rest of a press Esc cancelled drags nothing")
         send(.leftMouseUp, h, at: target)
-        try await Task.sleep(nanoseconds: 600_000_000)
+        try await Task.sleep(nanoseconds: 150_000_000)
 
         XCTAssertTrue(names("", in: root).contains("top.md"), "Esc leaves the file where it was")
         XCTAssertFalse(names("other", in: root).contains("top.md"))
-        XCTAssertNil(dragCopy(of: h), "The copy glides back and goes")
+        XCTAssertNil(dragCopy(of: h))
     }
 
-    func testADropOnNoTargetChangesNothing() async throws {
+    /// Dropped in the folder it is in, an item stays; with Option it is duplicated there, as Finder does.
+    func testADropInItsOwnFolderChangesNothingWithoutOption() async throws {
         let (root, _, h) = try await makeFixture()
         let source = try rowCenter(h, "docs/b.md")
-        // Its own folder's other file: the drop would change nothing.
         let ownFolder = try rowCenter(h, "docs/a.md")
         await press(h, from: source, to: ownFolder)
         XCTAssertNotNil(dragCopy(of: h), "The drag started")
         send(.leftMouseUp, h, at: ownFolder)
-        let returned = await wait { self.dragCopy(of: h) == nil }
+        let returned = await waitUntil { self.dragCopy(of: h) == nil }
         XCTAssertTrue(returned, "The copy glides back and goes")
         XCTAssertEqual(names("docs", in: root), ["a.md", "b.md"])
-    }
 
-    func testOptionCopiesEvenIntoTheFolderItIsIn() async throws {
-        let (root, _, h) = try await makeFixture()
-        let source = try rowCenter(h, "docs/b.md")
-        let ownFolder = try rowCenter(h, "docs/a.md")
         await press(h, from: source, to: ownFolder, modifiers: .option)
         send(.leftMouseUp, h, at: ownFolder, modifiers: .option)
-        let copied = await wait { self.names("docs", in: root).contains("b copy.md") }
-        XCTAssertTrue(copied, "Option duplicates the item where it is dropped, as Finder does: \(names("docs", in: root))")
-        XCTAssertTrue(names("docs", in: root).contains("b.md"), "Copying leaves the original")
+        let copied = await waitUntil { self.names("docs", in: root) == ["a.md", "b.md", "b copy.md"] }
+        XCTAssertTrue(copied, "\(names("docs", in: root))")
     }
 
     func testLettingGoOfOptionBeforeTheDropMovesAgain() async throws {
@@ -176,9 +171,8 @@ final class SidebarDragTests: FileOperationsTestCase {
         send(.leftMouseDragged, h, at: NSPoint(x: target.x, y: target.y + 1))
         try await Task.sleep(nanoseconds: 100_000_000)
         send(.leftMouseUp, h, at: target)
-        let moved = await wait { self.names("docs", in: root).contains("top.md") }
+        let moved = await waitUntil { self.names("docs", in: root).contains("top.md") && !h.store.isBusy }
         XCTAssertTrue(moved)
-        try await Task.sleep(nanoseconds: 300_000_000)
         XCTAssertFalse(names("", in: root).contains("top.md"), "Option was let go before the drop, so it moves: \(names("", in: root))")
     }
 
@@ -186,14 +180,18 @@ final class SidebarDragTests: FileOperationsTestCase {
         let (root, _, h) = try await makeFixture()
         let source = try rowCenter(h, "top.md")
         let other = try rowCenter(h, "other")
-        XCTAssertFalse(h.visibleRowPaths(maxRows: 40).contains("other/o.md"))
+        XCTAssertFalse(h.rowPathsOnScreen().contains("other/o.md"))
 
-        guard let delay = SidebarDragSession.springLoadingDelay else {
-            throw XCTSkip("Spring-loading is off in System Settings › Accessibility, so a resting drag opens nothing")
-        }
+        // Spring-loading as a Mac has it, whatever this one's Accessibility settings say.
+        let saved = UserDefaults.standard.volatileDomain(forName: UserDefaults.argumentDomain)
+        UserDefaults.standard.setVolatileDomain(
+            saved.merging(["com.apple.springing.enabled": true, "com.apple.springing.delay": 0.1]) { $1 },
+            forName: UserDefaults.argumentDomain
+        )
+        defer { UserDefaults.standard.setVolatileDomain(saved, forName: UserDefaults.argumentDomain) }
         await press(h, from: source, to: other)
-        try await Task.sleep(nanoseconds: UInt64((delay + 0.4) * 1_000_000_000))
-        XCTAssertTrue(h.visibleRowPaths(maxRows: 40).contains("other/o.md"), "Resting on a closed folder opens it: \(h.visibleRowPaths(maxRows: 40))")
+        let opened = await waitUntil { h.rowPathsOnScreen().contains("other/o.md") }
+        XCTAssertTrue(opened, "Resting on a closed folder opens it: \(h.rowPathsOnScreen())")
 
         // Dropped on another folder: it lands there, and the folder the drag opened closes again.
         let docs = try rowCenter(h, "docs")
@@ -203,10 +201,10 @@ final class SidebarDragTests: FileOperationsTestCase {
             try? await Task.sleep(nanoseconds: 30_000_000)
         }
         send(.leftMouseUp, h, at: docs)
-        let movedIntoDocs = await wait { self.names("docs", in: root).contains("top.md") }
+        let movedIntoDocs = await waitUntil { self.names("docs", in: root).contains("top.md") }
         XCTAssertTrue(movedIntoDocs)
-        try await Task.sleep(nanoseconds: 300_000_000)
-        XCTAssertFalse(h.visibleRowPaths(maxRows: 40).contains("other/o.md"), "A folder the drag opened closes when the drop lands elsewhere")
+        let closed = await waitUntil { !h.rowPathsOnScreen().contains("other/o.md") }
+        XCTAssertTrue(closed, "A folder the drag opened closes when the drop lands elsewhere")
     }
 
     func testTheListScrollsNearItsBottomEdge() async throws {
@@ -217,8 +215,8 @@ final class SidebarDragTests: FileOperationsTestCase {
         let source = try rowCenter(h, "top.md")
         let nearBottom = NSPoint(x: source.x, y: visible.minY + 6)
         await press(h, from: source, to: nearBottom)
-        try await Task.sleep(nanoseconds: 700_000_000)
-        XCTAssertGreaterThan(scroll.contentView.bounds.origin.y, 40, "Held near the bottom edge, the tree scrolls")
+        let scrolled = await waitUntil { scroll.contentView.bounds.origin.y > 40 }
+        XCTAssertTrue(scrolled, "Held near the bottom edge, the tree scrolls")
         send(.leftMouseUp, h, at: nearBottom)
     }
 
@@ -234,7 +232,7 @@ final class SidebarDragTests: FileOperationsTestCase {
         let directory = URL(fileURLWithPath: path)
         try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
         for (name, theme) in [("light", AppTheme.defaultLight), ("dark", AppTheme.defaultDark)] {
-            let chip = SidebarDragChip(title: "Roadmap.md", systemImage: "doc.text", theme: theme, zoomScale: 1)
+            let chip = SidebarDragChip(title: "Roadmap.md", icon: .note, theme: theme, zoomScale: 1)
                 .padding(SidebarDragSession.shadowMargin)
                 .background(theme.chromeSurfaceColor)
                 .environment(\.colorScheme, theme.isDark ? .dark : .light)
@@ -306,10 +304,10 @@ final class SidebarDragTests: FileOperationsTestCase {
     func testTheCopyIsTheRowOnTheFloatingSurface() throws {
         for zoom in [1.0, 2.0] {
             let theme = AppTheme.defaultLight
-            let hosting = NSHostingView(rootView: SidebarDragChip(title: "Roadmap.md", systemImage: "doc.text", theme: theme, zoomScale: zoom))
+            let hosting = NSHostingView(rootView: SidebarDragChip(title: "Roadmap.md", icon: .note, theme: theme, zoomScale: zoom))
             let size = hosting.fittingSize
             XCTAssertEqual(size.height, MonknotMetrics.scale(28, theme: theme, zoomScale: zoom), "zoom \(zoom): the 28 row")
-            let long = NSHostingView(rootView: SidebarDragChip(title: String(repeating: "A long file name ", count: 8), systemImage: "doc.text", theme: theme, zoomScale: zoom))
+            let long = NSHostingView(rootView: SidebarDragChip(title: String(repeating: "A long file name ", count: 8), icon: .note, theme: theme, zoomScale: zoom))
             XCTAssertLessThanOrEqual(long.fittingSize.width, MonknotMetrics.interfaceDensity(240, theme: theme, zoomScale: zoom) + 0.5, "zoom \(zoom): at most 240 wide")
         }
     }

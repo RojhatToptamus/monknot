@@ -25,8 +25,12 @@ final class WorkspaceQuickOpenState: ObservableObject {
         selectedIndex = index
     }
 
-    func present(documents: [WorkspaceDocument]) {
+    /// The files opened last, newest first, which the list starts with until something is typed.
+    private var recentIDs: [String] = []
+
+    func present(documents: [WorkspaceDocument], recentIDs: [String] = []) {
         isPresented = true
+        self.recentIDs = recentIDs
         query = ""
         focusSerial += 1
         refresh(documents: documents)
@@ -51,7 +55,7 @@ final class WorkspaceQuickOpenState: ObservableObject {
     /// stays chosen so Return never opens a row the user did not pick.
     func refresh(documents: [WorkspaceDocument]) {
         let selectedID = selectedMatch?.id
-        matches = WorkspaceQuickOpenMatcher.rankedDocuments(query: query, documents: documents)
+        matches = WorkspaceQuickOpenMatcher.rankedDocuments(query: query, documents: documents, recentIDs: recentIDs)
         selectedIndex = selectedID.flatMap { id in matches.firstIndex { $0.id == id } } ?? 0
     }
 }

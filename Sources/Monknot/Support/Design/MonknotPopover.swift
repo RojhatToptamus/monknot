@@ -6,15 +6,17 @@ import SwiftUI
 
 /// What a popover holds, which decides where its edge sits beside its control (design.md §5.9).
 enum MonknotPopoverContentKind {
-    /// Controls (Stroke Width, Text Style): the surface's leading edge on the control's.
+    /// Controls (Text Style): the surface's leading edge on the control's.
     case form
     /// Menu rows in the 6 list inset (the workspace switcher): the surface sits 6 outside the
     /// control, so its rows share the control's edges and glyph column.
     case list
+    /// A row of choices side by side (markup colours): ← and → move over them as ↑ and ↓ do over a list.
+    case strip
 
     var leadingOutsetBase: CGFloat {
         switch self {
-        case .form: return 0
+        case .form, .strip: return 0
         case .list: return MonknotMetrics.menuListInsetBase
         }
     }
@@ -106,6 +108,8 @@ final class MonknotPopoverListModel: ObservableObject {
         }
     }
 
+    /// The rows stand side by side, so ← and → move over them.
+    var isStrip = false
     @Published private(set) var highlighted: String?
     /// The row the pointer last moved onto, enabled or not: a workspace row shows Remove there.
     @Published private(set) var pointerRow: String?
@@ -346,7 +350,7 @@ final class MonknotPopoverContainerView: NSView {
 // MARK: - Controller
 
 /// Shows every popover in the chrome on Monknot's floating surface (design.md §5.9): the workspace
-/// switcher and the PDF bar's Stroke Width and Text Style. One shows at a time. It closes as a context
+/// switcher and the PDF bar's markup colours and Text Style. One shows at a time. It closes as a context
 /// menu does — a click outside, Esc, scrolling outside, the window moving, resizing or closing, another
 /// window or app taking focus — and gives keyboard focus back to the window and the control it had.
 @MainActor
@@ -414,6 +418,7 @@ final class MonknotPopoverController {
 
         let model = MonknotPopoverModel(content: content, theme: theme, zoomScale: zoomScale)
         model.list.rows = listRows
+        model.list.isStrip = contentKind == .strip
         model.list.holdPointer()
         let hosting = MonknotPopoverHostingView(rootView: MonknotPopoverSurface(model: model))
         let margin = Self.shadowMargin
@@ -613,7 +618,7 @@ final class MonknotPopoverController {
 
     private func panelResignedKey() {
         guard let presentation, !presentation.panel.isKeyWindow else { return }
-        guard let key = NSApp.keyWindow else { return }
+        guard let key = MonknotKeyFocus.window() else { return }
         if belongsToPopover(key) {
             return
         }
@@ -716,6 +721,12 @@ final class MonknotPopoverController {
         let plain = modifiers.subtracting([.function, .numericPad]).isEmpty
         let control = modifiers == .control
         switch event.keyCode {
+        case 123 where plain && list.isStrip && list.focus != .control:
+            list.moveHighlight(forward: false)
+        case 124 where plain && list.isStrip && list.focus != .control:
+            list.moveHighlight(forward: true)
+        case 125 where list.focus == .control && list.isStrip, 126 where list.focus == .control && list.isStrip:
+            return false
         case 125 where plain, 45 where control:
             list.moveHighlight(forward: true)
         case 126 where plain, 35 where control:
@@ -904,7 +915,7 @@ extension View {
 }
 
 /// The control's frame, as AppKit sees it: the popover opens beside it and closes with it.
-struct MonknotPopoverAnchor: NSViewRepresentable {
+struct MonknotPopoverAnchor: FillingViewRepresentable {
     @Binding var isPresented: Bool
     let label: String
     let contentKind: MonknotPopoverContentKind
@@ -935,7 +946,9 @@ struct MonknotPopoverAnchor: NSViewRepresentable {
                 let opensFromKeyboard = [.keyDown, .keyUp].contains(NSApp.currentEvent?.type)
                 DispatchQueue.main.async { [weak view, weak coordinator] in
                     guard let coordinator else { return }
-                    coordinator.isPresentationScheduled = false
+                    // Still opening until the panel is up: showing it can redraw the control, which
+                    // would otherwise open a second popover, and the two would close each other.
+                    defer { coordinator.isPresentationScheduled = false }
                     guard coordinator.parent.isPresented else { return }
                     guard let view, view.window != nil else {
                         coordinator.parent.isPresented = false

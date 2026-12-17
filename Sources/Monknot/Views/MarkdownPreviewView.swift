@@ -25,7 +25,7 @@ enum MarkdownPreviewBridgeInteraction: Equatable {
     case task(MarkdownPreviewTaskRequest)
 }
 
-struct MarkdownPreviewView: NSViewRepresentable {
+struct MarkdownPreviewView: FillingViewRepresentable {
     let documentID: String
     let markdown: String
     let baseURL: URL?
@@ -673,7 +673,7 @@ struct MarkdownPreviewView: NSViewRepresentable {
         }
 
         private func sendEditorIcons(to webView: WKWebView) {
-            guard let json = try? WebViewBridge.literal(MarkdownEditorSymbolAssets.icons()) else { return }
+            guard let json = try? WebViewBridge.literal(MarkdownEditorIconAssets.icons()) else { return }
             webView.evaluateJavaScript("window.MonknotEditor && window.MonknotEditor.setIcons(\(json));")
         }
 

@@ -166,11 +166,12 @@
 
 .mk-editing .mk-toggle-arrow::before {
   content: "";
-  width: 0;
-  height: 0;
-  border-top: 0.3em solid transparent;
-  border-bottom: 0.3em solid transparent;
-  border-left: 0.44em solid currentColor;
+  flex: none;
+  width: 1em;
+  height: 1em;
+  background: currentColor;
+  -webkit-mask: var(--mk-glyph-disclosure) center / contain no-repeat;
+  mask: var(--mk-glyph-disclosure) center / contain no-repeat;
   transform: translateX(0.06em);
   transition: transform 120ms ease-out;
 }
@@ -218,12 +219,12 @@
   transition: background-color 120ms ease-out;
 }
 
-/* Its menu's chevron.down, as the format bar's block selector draws it beside its label: the app's
+/* Its menu's chevron, as the format bar's block selector draws it beside its label: the app's
    glyph, sent to the page as --mk-chevron-down (editor.js setIcons). */
 .mk-editing .callout-title::after {
   content: "";
-  width: 1em;
-  height: 0.62em;
+  width: calc(13px * var(--mk-z));
+  height: calc(13px * var(--mk-z));
   background: currentColor;
   -webkit-mask: var(--mk-chevron-down, linear-gradient(transparent, transparent)) center / contain no-repeat;
   mask: var(--mk-chevron-down, linear-gradient(transparent, transparent)) center / contain no-repeat;
@@ -463,9 +464,8 @@
   cursor: grab;
 }
 
-/* The handles' two glyphs are one drawing (design.md §8.9, item 4): a 16 pt box, the + a 1.5 pt cross
-   with 9 pt arms, the grip six 2.6 pt dots on whole points (SF Symbols has no 2×3 grid), so they
-   match in size and weight. Masks, so they take the handle's ink. */
+/* The handles' glyphs, from the app's set (MarkdownRenderService.glyphCSS). Masks, so they take the
+   handle's ink. */
 .mk-handle-glyph {
   display: block;
   flex: none;
@@ -477,13 +477,11 @@
 }
 
 .mk-handle-plus {
-  --mk-handle-glyph: url("data:image/svg+xml;utf8,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16'><path d='M8 3.5v9M3.5 8h9' fill='none' stroke='black' stroke-width='1.5' stroke-linecap='round'/></svg>");
+  --mk-handle-glyph: var(--mk-glyph-plus);
 }
 
-/* Six dots, the drag affordance every block editor uses. */
 .mk-grip {
-  width: calc(10px * var(--mk-z));
-  --mk-handle-glyph: url("data:image/svg+xml;utf8,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 10 16'><g fill='black'><circle cx='3' cy='3.5' r='1.3'/><circle cx='7' cy='3.5' r='1.3'/><circle cx='3' cy='8' r='1.3'/><circle cx='7' cy='8' r='1.3'/><circle cx='3' cy='12.5' r='1.3'/><circle cx='7' cy='12.5' r='1.3'/></g></svg>");
+  --mk-handle-glyph: var(--mk-glyph-grip);
 }
 
 .mk-tooltip {
@@ -577,6 +575,8 @@
 .mk-floating {
   position: absolute;
   box-sizing: border-box;
+  /* A surface wider than a narrow page would make the page scroll sideways, even while hidden. */
+  max-width: calc(100vw - 16px);
   border-radius: calc(12px * var(--mk-z));
   background: var(--mk-floating);
   box-shadow: inset 0 0 0 1px var(--mk-ring), var(--mk-shadow);
@@ -811,32 +811,6 @@
   line-height: 1.4;
 }
 
-.mk-menu-footer {
-  display: flex;
-  flex: none;
-  align-items: center;
-  gap: calc(14px * var(--mk-z));
-  height: calc(32px * var(--mk-z));
-  padding: 0 calc(14px * var(--mk-z));
-  border-top: 1px solid var(--mk-line2);
-  color: var(--mk-ink3);
-  font-size: calc(12px * var(--mk-tz));
-  line-height: 1.35;
-  white-space: nowrap;
-}
-
-.mk-menu-footer span {
-  display: inline-flex;
-  align-items: baseline;
-  gap: calc(5px * var(--mk-z));
-}
-
-/* A quiet hint, as the window's overlays draw it (design.md §4.4). */
-.mk-menu-footer kbd {
-  font: 400 calc(12px * var(--mk-tz)) / 1 ui-rounded, var(--ui-font);
-  color: var(--mk-ink3);
-}
-
 .mk-menu-search {
   display: flex;
   flex: none;
@@ -1060,14 +1034,6 @@
   box-shadow: 0 0 0 3px var(--mk-accsoft);
 }
 
-.mk-link-editor::after {
-  content: "↩";
-  flex: none;
-  padding-right: calc(4px * var(--mk-z));
-  color: var(--mk-ink3);
-  font: 400 calc(12px * var(--mk-tz)) / 1 ui-rounded, var(--ui-font);
-}
-
 /* ---------------------------------------------------------------------
    Writing assistance (design.md §10.10): a reviewed correction drawn in
    place of the words it changes, a completion after the caret, and the
@@ -1162,6 +1128,11 @@
   animation: mk-flow-reveal 180ms ease-out;
 }
 
+/* The rest of a completion the writer is typing out does not fade in again. */
+.mk-editing .mk-flow-ghost.mk-flow-carried {
+  animation: none;
+}
+
 @keyframes mk-flow-reveal {
   from {
     opacity: 0.3;
@@ -1197,6 +1168,8 @@
 }
 
 .mk-editing .mk-flow-hint kbd {
+  display: inline-flex;
+  align-items: center;
   padding: calc(2px * var(--mk-z)) calc(6px * var(--mk-z));
   border-radius: calc(6px * var(--mk-z));
   background: var(--mk-flow-key);

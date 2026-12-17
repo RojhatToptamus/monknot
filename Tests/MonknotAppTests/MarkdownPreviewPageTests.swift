@@ -150,7 +150,7 @@ final class MarkdownPreviewPageTests: XCTestCase {
         })()
         """)
         // The anchor is recorded from the scroll, then the edit replaces the text it was in.
-        try await Task.sleep(nanoseconds: 300_000_000)
+        _ = try await webView.callAsyncJavaScript("await new Promise((resolve) => setTimeout(resolve, 200)); return true", contentWorld: .page)
         _ = try await webView.evaluateJavaScript("""
         (() => {
           const start = window.MonknotEditor.source().indexOf('Item 120:');
@@ -160,7 +160,7 @@ final class MarkdownPreviewPageTests: XCTestCase {
         """)
         let kept = try await webView.evaluateJavaScript("window.__item.isConnected && window.__item.textContent.startsWith('Edited. Item 120')") as? Bool
         XCTAssertEqual(kept, true, "The edit kept the item's <li> and replaced what it holds")
-        try await Task.sleep(nanoseconds: 1_200_000_000)
+        _ = try await webView.callAsyncJavaScript("await new Promise((resolve) => setTimeout(resolve, 200)); return true", contentWorld: .page)
         let itemTop = "window.__item.getBoundingClientRect().top"
         let top = try await number(webView, itemTop)
         XCTAssertEqual(top, -5, accuracy: 2)
@@ -187,7 +187,7 @@ final class MarkdownPreviewPageTests: XCTestCase {
         })()
         """)
         // The page records a new anchor shortly after the edit.
-        try await Task.sleep(nanoseconds: 1_200_000_000)
+        _ = try await webView.callAsyncJavaScript("await new Promise((resolve) => setTimeout(resolve, 200)); return true", contentWorld: .page)
         let probe = """
         window.__probe = (() => {
           const box = document.querySelector('#content').getBoundingClientRect();
@@ -210,33 +210,6 @@ final class MarkdownPreviewPageTests: XCTestCase {
         try await resize(webView, to: 480)
         let topAfterResize = try await number(webView, probeTop)
         XCTAssertEqual(topAfterResize, top, accuracy: 2, "The edited block's line stays at the top")
-    }
-
-    /// A PDF cannot be clicked open: a closed toggle prints with its body.
-    func testPDFExportPrintsClosedTogglesOpen() async throws {
-        let root = FileManager.default.temporaryDirectory
-            .appendingPathComponent("MarkdownPreviewPageTests-\(UUID().uuidString)", isDirectory: true)
-        try FileManager.default.createDirectory(at: root, withIntermediateDirectories: true)
-        defer { try? FileManager.default.removeItem(at: root) }
-        let destination = root.appendingPathComponent("Toggles.pdf")
-
-        try await MarkdownPDFExportService.makeDefault().exportPDF(
-            for: MarkdownPDFExportRequest(
-                markdown: "# Toggles\n\n<details>\n<summary>Closed title</summary>\n\nClosed body sentinel.\n\n</details>\n\nAfter the toggle.",
-                baseURL: root,
-                resourceRoot: root,
-                theme: .defaultLight,
-                usePointerCursors: false,
-                fontSmoothing: true,
-                options: MarkdownPDFExportOptions(pageSize: .letter, marginPreset: .normal, themeMode: .light, scalePercent: 100, textSizePoints: 12, contentWidthPercent: 92)
-            ),
-            to: destination
-        )
-
-        let text = try XCTUnwrap(PDFDocument(url: destination)?.string)
-        XCTAssertTrue(text.contains("Closed title"))
-        XCTAssertTrue(text.contains("Closed body sentinel."), text)
-        XCTAssertTrue(text.contains("After the toggle."))
     }
 
     // MARK: - Fixture

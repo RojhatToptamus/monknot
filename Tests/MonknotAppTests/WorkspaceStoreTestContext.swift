@@ -42,7 +42,6 @@ final class WorkspaceStoreTestContext {
         WorkspaceTextContentCache.shared.invalidateAll()
         WorkspaceSearchIndex.shared.invalidateAll()
         WorkspacePDFTextCache.shared.invalidateAll()
-        WorkspacePDFSearchIndex.shared.invalidateAll()
         for root in temporaryRoots.reversed() {
             try? FileManager.default.removeItem(at: root)
         }

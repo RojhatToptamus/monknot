@@ -824,9 +824,188 @@ private struct EditorFlowAcceptanceFlash: Equatable {
 struct EditorFlowProseContext: Equatable {
     let range: NSRange
     let text: String
+    /// What the model reads about the rest of the note.
+    var document: FlowCompletionDocument = .none
 }
 
 enum EditorFlowProseContextPlanner {
+    /// How much of the text before the current paragraph a completion request carries, nearest
+    /// first, and how far back the section heading is looked for.
+    static let earlierTextBudget = 1_200
+    static let headingSearchLimit = 16_384
+
+    /// The text a completion continues (the paragraph before the caret), with what the model
+    /// reads about the rest of the note: its title (the first `#` heading, or `documentName`),
+    /// the heading of the section the caret is in, and the text before the paragraph.
+    static func context(
+        in text: String,
+        selectedRange: NSRange,
+        protectedRanges: [NSRange],
+        documentName: String?
+    ) -> EditorFlowProseContext? {
+        guard var context = context(in: text, selectedRange: selectedRange, protectedRanges: protectedRanges) else {
+            return nil
+        }
+        context.document = document(
+            in: text,
+            before: context.range.location,
+            documentName: documentName,
+            protectedRanges: protectedRanges
+        )
+        return context
+    }
+
+    /// The title, section and earlier text of the note before `location`, the start of the
+    /// paragraph a completion continues. A line whose text lies inside `protectedRanges` (code,
+    /// front matter, HTML) is neither prose nor a heading. Reads at most `headingSearchLimit`
+    /// characters from each end, so a long note costs what a short one does.
+    static func document(
+        in text: String,
+        before location: Int,
+        documentName: String?,
+        protectedRanges: [NSRange] = []
+    ) -> FlowCompletionDocument {
+        let source = text as NSString
+        let end = min(max(0, location), source.length)
+
+        // The title: the note's first line after any front matter, when it is a `#` heading.
+        // The body starts after both.
+        var title: String?
+        var bodyStart = 0
+        var isFirstLine = true
+        var inFrontMatter = false
+        enumerateLines(in: source, from: 0, to: min(end, headingSearchLimit)) { range, line in
+            let trimmed = line.trimmingCharacters(in: .whitespacesAndNewlines)
+            defer { isFirstLine = false }
+            if isFirstLine, trimmed == "---" {
+                inFrontMatter = true
+                return true
+            }
+            if inFrontMatter {
+                if trimmed == "---" || trimmed == "..." {
+                    inFrontMatter = false
+                    bodyStart = NSMaxRange(range)
+                }
+                return true
+            }
+            guard !trimmed.isEmpty else { return true }
+            if let heading = headingText(trimmed, level: 1) {
+                title = heading
+                bodyStart = NSMaxRange(range)
+            }
+            return false
+        }
+        if title == nil, let name = documentName?.trimmingCharacters(in: .whitespacesAndNewlines),
+           !name.isEmpty, !name.lowercased().hasPrefix("untitled") {
+            title = name
+        }
+
+        // The section: the nearest heading above the paragraph, other than the title.
+        var section: String?
+        let sectionStart = max(bodyStart, end - headingSearchLimit)
+        let sectionStartCutsALine = sectionStart > bodyStart && source.character(at: sectionStart - 1) != 0x0A
+        enumerateLinesBackward(in: source, from: sectionStart, to: end) { range, line in
+            if range.location == sectionStart, sectionStartCutsALine { return false }
+            guard let heading = headingText(line.trimmingCharacters(in: .whitespacesAndNewlines), level: nil),
+                  !isProtectedLine(range, in: source, protectedRanges: protectedRanges)
+            else { return true }
+            section = heading
+            return false
+        }
+
+        // The earlier text: the lines before the paragraph that are prose, within the budget.
+        let earlierStart = max(bodyStart, end - earlierTextBudget)
+        var kept: [(range: NSRange, text: String)] = []
+        enumerateLines(in: source, from: earlierStart, to: end) { range, line in
+            if !isProtectedLine(range, in: source, protectedRanges: protectedRanges) {
+                kept.append((range, line.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty ? "" : line))
+            }
+            return true
+        }
+        if let first = kept.first, first.range.location == earlierStart, earlierStart > bodyStart,
+           source.character(at: earlierStart - 1) != 0x0A {
+            // The budget cut this line: it starts at its first whole sentence, or word.
+            if let sentenceEnd = first.text.range(of: #"[.!?]["')\]]*\s+"#, options: .regularExpression) {
+                kept[0].text = String(first.text[sentenceEnd.upperBound...])
+            } else if let space = first.text.firstIndex(where: \.isWhitespace) {
+                kept[0].text = String(first.text[space...]).trimmingCharacters(in: .whitespaces)
+            } else {
+                kept.removeFirst()
+            }
+        }
+        let earlier = kept.map(\.text).joined(separator: "\n")
+            .replacingOccurrences(of: "\n\n\n+", with: "\n\n", options: .regularExpression)
+            .trimmingCharacters(in: .whitespacesAndNewlines)
+        return FlowCompletionDocument(title: title, section: section == title ? nil : section, earlier: earlier)
+    }
+
+    /// Calls `body` with each line from `start` to `end`, without its line break, until it returns false.
+    private static func enumerateLines(
+        in source: NSString,
+        from start: Int,
+        to end: Int,
+        _ body: (NSRange, String) -> Bool
+    ) {
+        var location = start
+        while location < end {
+            let newline = source.range(of: "\n", range: NSRange(location: location, length: end - location))
+            let line = NSRange(location: location, length: (newline.location == NSNotFound ? end : newline.location) - location)
+            guard body(line, source.substring(with: line)), newline.location != NSNotFound else { return }
+            location = NSMaxRange(newline)
+        }
+    }
+
+    /// Calls `body` with each line from `end` back to `start`, nearest first, until it returns false.
+    private static func enumerateLinesBackward(
+        in source: NSString,
+        from start: Int,
+        to end: Int,
+        _ body: (NSRange, String) -> Bool
+    ) {
+        var lineEnd = end
+        while lineEnd >= start {
+            let newline = source.range(
+                of: "\n",
+                options: .backwards,
+                range: NSRange(location: start, length: lineEnd - start)
+            )
+            let lineStart = newline.location == NSNotFound ? start : NSMaxRange(newline)
+            let line = NSRange(location: lineStart, length: lineEnd - lineStart)
+            guard body(line, source.substring(with: line)), newline.location != NSNotFound else { return }
+            lineEnd = newline.location
+        }
+    }
+
+    /// Whether a line's text, past its indentation, lies inside one protected range (sorted and
+    /// merged, as `FlowProtectedRangeService` returns them): code, front matter or HTML, not prose.
+    private static func isProtectedLine(_ line: NSRange, in source: NSString, protectedRanges: [NSRange]) -> Bool {
+        var start = line.location
+        let end = NSMaxRange(line)
+        while start < end, source.character(at: start) == 0x20 || source.character(at: start) == 0x09 {
+            start += 1
+        }
+        guard start < end, !protectedRanges.isEmpty else { return false }
+        var low = 0
+        var high = protectedRanges.count
+        while low < high {
+            let middle = (low + high) / 2
+            if protectedRanges[middle].location <= start { low = middle + 1 } else { high = middle }
+        }
+        return low > 0 && NSMaxRange(protectedRanges[low - 1]) >= end
+    }
+
+    /// The text of an ATX heading (`## Notes`), of `level` when given.
+    private static func headingText(_ line: String, level: Int?) -> String? {
+        let hashes = line.prefix { $0 == "#" }.count
+        guard (1...6).contains(hashes), level == nil || hashes == level else { return nil }
+        let rest = line.dropFirst(hashes)
+        guard rest.first == " " else { return nil }
+        let text = rest.trimmingCharacters(in: .whitespaces)
+            .replacingOccurrences(of: "\\s+#+$", with: "", options: .regularExpression)
+            .trimmingCharacters(in: .whitespaces)
+        return text.isEmpty ? nil : text
+    }
+
     static func context(
         in text: String,
         selectedRange: NSRange,
@@ -1367,14 +1546,13 @@ enum EditorFlowCorrectionResolver {
 
 }
 
+/// Which text a check covers: the sentence at the caret, as far back as its block starts or 900
+/// UTF-16 units. When to check is the pipeline's (`EditorFlowTypingCadence`).
 enum EditorFlowCheckPlanner {
-    static let boundaryDelayNanoseconds: UInt64 = 820_000_000
-    static let idleDelayNanoseconds: UInt64 = 820_000_000
     private static let maximumCheckedUTF16Length = 900
 
     struct Plan: Equatable {
         let range: NSRange
-        let delayNanoseconds: UInt64
         let coversWholeCurrentSentence: Bool
         let offersSentenceBatch: Bool
         let isBatchSafe: Bool
@@ -1422,14 +1600,8 @@ enum EditorFlowCheckPlanner {
         let isBatchSafe = coversWholeCurrentSentence
             && !containsAmbiguousInternalTerminal(in: source, range: range)
 
-        let precedingCharacter = UnicodeScalar(source.character(at: caret - 1))
-        let isBoundary = precedingCharacter.map {
-            CharacterSet.whitespacesAndNewlines.contains($0) ||
-                CharacterSet.punctuationCharacters.contains($0)
-        } ?? false
         return Plan(
             range: range,
-            delayNanoseconds: isBoundary ? boundaryDelayNanoseconds : idleDelayNanoseconds,
             coversWholeCurrentSentence: coversWholeCurrentSentence,
             offersSentenceBatch: isBatchSafe
                 && endsAtSentenceBoundary(source, caret: caret),
@@ -1610,6 +1782,14 @@ enum EditorFlowCheckPlanner {
     }
 }
 
+/// Apple's suggestions for one misspelled word.
+struct EditorFlowSpellingSuggestions: Equatable, Sendable {
+    /// The word AppKit's autocorrection would choose, or nil.
+    let autocorrection: String?
+    /// Apple's spelling guesses, best first.
+    let guesses: [String]
+}
+
 struct EditorFlowCheckingClient {
     typealias Completion = ([NSTextCheckingResult], NSOrthography?) -> Void
     typealias CandidateCompletion = ([NSTextCheckingResult]) -> Void
@@ -1627,19 +1807,41 @@ struct EditorFlowCheckingClient {
         _ documentTag: Int,
         _ completion: @escaping CandidateCompletion
     ) -> Void
+    /// What Apple has for the misspelled word at `wordRange`, for text in `language`: the word its
+    /// autocorrection would put in its place (nil when it would leave the word alone, often a name
+    /// or a term) and its spelling guesses.
+    typealias CorrectionRequest = (
+        _ text: String,
+        _ wordRange: NSRange,
+        _ language: String,
+        _ documentTag: Int,
+        _ completion: @escaping (EditorFlowSpellingSuggestions) -> Void
+    ) -> Void
 
     let request: Request
     let requestCandidates: CandidateRequest
+    let requestCorrection: CorrectionRequest
 
     init(
         _ request: @escaping Request,
         requestCandidates: @escaping CandidateRequest = { _, _, _, _, completion in
             completion([])
+        },
+        requestCorrection: @escaping CorrectionRequest = { _, _, _, _, completion in
+            completion(EditorFlowSpellingSuggestions(autocorrection: nil, guesses: []))
         }
     ) {
         self.request = request
         self.requestCandidates = requestCandidates
+        self.requestCorrection = requestCorrection
     }
+
+    /// Where Apple's autocorrection is asked, one word at a time and off the main thread: the call
+    /// waits for the spell server (about 2 ms a word).
+    private static let correctionQueue = DispatchQueue(
+        label: "Monknot.Flow.SpellingCorrection",
+        qos: .userInitiated
+    )
 
     static let system = EditorFlowCheckingClient(
         { text, range, checkingTypes, documentTag, completion in
@@ -1650,21 +1852,92 @@ struct EditorFlowCheckingClient {
                 options: nil,
                 inSpellDocumentWithTag: documentTag
             ) { _, results, orthography, _ in
-                completion(results, orthography)
+                completion(
+                    keepingWordsOfThePreferredVariant(results, in: text, orthography: orthography, documentTag: documentTag),
+                    orthography
+                )
             }
         },
-        requestCandidates: { text, range, checkingTypes, documentTag, completion in
-            NSSpellChecker.shared.requestCandidates(
-                forSelectedRange: range,
-                in: text,
-                types: checkingTypes,
-                options: nil,
-                inSpellDocumentWithTag: documentTag
-            ) { _, candidates in
-                completion(candidates)
+        // The guesses come from `requestCorrection`: the touch bar's candidates, which this would
+        // ask for, include completions of the word ("dichotomy" for "dich").
+        requestCandidates: { _, _, _, _, completion in
+            completion([])
+        },
+        requestCorrection: { text, range, language, documentTag, completion in
+            // The choice AppKit's own autocorrection makes ("careful" for "carefull", where the
+            // guesses offer "carefully" too), and Apple's spelling guesses, in the writer's own
+            // variant of the language.
+            // https://developer.apple.com/documentation/appkit/nsspellchecker/correction(forwordrange:in:language:inspelldocumentwithtag:)
+            // https://developer.apple.com/documentation/appkit/nsspellchecker/guesses(forwordrange:in:language:inspelldocumenttag:)
+            EditorFlowCheckingClient.correctionQueue.async {
+                let variant = preferredVariant(of: language)
+                let checker = NSSpellChecker.shared
+                completion(EditorFlowSpellingSuggestions(
+                    autocorrection: checker.correction(
+                        forWordRange: range,
+                        in: text,
+                        language: variant,
+                        inSpellDocumentWithTag: documentTag
+                    ),
+                    guesses: checker.guesses(
+                        forWordRange: range,
+                        in: text,
+                        language: variant,
+                        inSpellDocumentWithTag: documentTag
+                    ) ?? []
+                ))
             }
         }
     )
+
+    /// The writer's own variant of `language` ("en_GB" for "en"), from their spelling languages in
+    /// System Settings, or `language` itself.
+    static func preferredVariant(of language: String) -> String {
+        let code = Locale(identifier: language).language.languageCode?.identifier ?? language
+        return NSSpellChecker.shared.userPreferredLanguages.first {
+            (Locale(identifier: $0).language.languageCode?.identifier ?? $0) == code
+        } ?? language
+    }
+
+    /// Apple's results without the misspellings of words the writer's own variant of the language
+    /// spells that way. The checker identifies a sentence's language as "en" and checks it with
+    /// American spelling even when the writer's spelling language is British English, so it flags
+    /// "colour", "realise" and "optimise", which Flow would then "fix" ("optimise" to "optimism").
+    /// Each flagged word is asked again in the writer's variant (about 0.1 ms a word).
+    /// https://developer.apple.com/documentation/appkit/nsspellchecker/checkspelling(of:startingat:language:wrap:inspelldocumentwithtag:wordcount:)
+    static func keepingWordsOfThePreferredVariant(
+        _ results: [NSTextCheckingResult],
+        in text: String,
+        orthography: NSOrthography?,
+        documentTag: Int
+    ) -> [NSTextCheckingResult] {
+        guard let language = orthography?.dominantLanguage, !language.isEmpty else { return results }
+        let variant = preferredVariant(of: language)
+        guard variant != language else { return results }
+        let source = text as NSString
+        func spellsCorrectly(_ word: String) -> Bool {
+            NSSpellChecker.shared.checkSpelling(
+                of: word,
+                startingAt: 0,
+                language: variant,
+                wrap: false,
+                inSpellDocumentWithTag: documentTag,
+                wordCount: nil
+            ).location == NSNotFound
+        }
+        return results.filter { result in
+            guard result.resultType == .spelling || result.resultType == .correction,
+                  result.range.location != NSNotFound,
+                  NSMaxRange(result.range) <= source.length
+            else { return true }
+            let word = source.substring(with: result.range)
+            guard spellsCorrectly(word) else { return true }
+            // A correction of a word spelled right ("Their" to "They're") is a grammar fix; one to
+            // a spelling the variant does not use ("colour" to "color") is not a fix at all.
+            guard result.resultType == .correction, let replacement = result.replacementString else { return false }
+            return spellsCorrectly(replacement)
+        }
+    }
 }
 
 enum MarkdownTextEditorCommand: Equatable {
@@ -1761,7 +2034,7 @@ struct MarkdownFileDropRequest {
     }
 }
 
-struct MarkdownTextEditor: NSViewRepresentable {
+struct MarkdownTextEditor: FillingViewRepresentable {
     let documentID: String
     @Binding var text: String
     let theme: AppTheme
@@ -2119,7 +2392,7 @@ struct MarkdownTextEditor: NSViewRepresentable {
         return .monospacedSystemFont(ofSize: size, weight: .regular)
     }
 
-    final class Coordinator: NSObject, NSTextViewDelegate {
+    final class Coordinator: NSObject, NSTextViewDelegate, NSLayoutManagerDelegate {
         @Binding private var text: String
         /// Writing assistance (Flow) over this text view; this coordinator is its host.
         private let flow: EditorFlowPipeline
@@ -2154,7 +2427,6 @@ struct MarkdownTextEditor: NSViewRepresentable {
         var syncScrollEnabled = false
         private var lastNavigatedLocation: MarkdownSourceLocation?
         private var searchMatches: [NSRange] = []
-        private var highlightedRanges: [NSRange] = []
         private var lastSearchQuery = ""
         private var lastSearchOptions = MonknotSearchOptions()
         private var lastSearchedText = ""
@@ -2232,6 +2504,8 @@ struct MarkdownTextEditor: NSViewRepresentable {
         private var pendingInlinePredictionEdit: InlinePredictionEditCandidate?
         private var inlinePredictionContinuation: InlinePredictionContinuation?
         private var pendingFlowAutocompleteIntent = false
+        /// The protected ranges past a keystroke that may type what the completion shows.
+        private var pendingTypedThroughRanges: [NSRange]?
         private var pendingFlowTrailingSpace: PendingFlowTrailingSpace?
         private var writingToolsDocumentID: String?
         private var writingToolsProtectedRanges: [NSRange]?
@@ -2244,8 +2518,9 @@ struct MarkdownTextEditor: NSViewRepresentable {
             flowCheckingClient: EditorFlowCheckingClient = .system,
             flowProseCompletionService: FlowProseCompletionService = .system,
             flowSentenceRepairService: FlowSentenceRepairService = .system,
-            flowProseCompletionDelayNanoseconds: UInt64 = EditorFlowTiming.proseCompletionDelayNanoseconds,
-            flowProseOfferDelayNanoseconds: UInt64 = EditorFlowTiming.proseOfferDelayNanoseconds,
+            flowProseCompletionDelayNanoseconds: UInt64? = nil,
+            flowSentenceRepairDelayNanoseconds: UInt64? = nil,
+            flowFixDelayNanoseconds: UInt64? = nil,
             flowCheckingTimeoutNanoseconds: UInt64 = EditorFlowTiming.checkingTimeoutNanoseconds,
             flowCheckDelayNanoseconds: UInt64? = nil,
             protectedRangeProvider: @escaping @Sendable (String, FlowSourceMode) -> [NSRange] = { text, mode in
@@ -2272,7 +2547,8 @@ struct MarkdownTextEditor: NSViewRepresentable {
                 protectedRangeProvider: protectedRangeProvider,
                 checkDelayNanoseconds: flowCheckDelayNanoseconds,
                 proseCompletionDelayNanoseconds: flowProseCompletionDelayNanoseconds,
-                proseOfferDelayNanoseconds: flowProseOfferDelayNanoseconds,
+                sentenceRepairDelayNanoseconds: flowSentenceRepairDelayNanoseconds,
+                fixDelayNanoseconds: flowFixDelayNanoseconds,
                 checkingTimeoutNanoseconds: flowCheckingTimeoutNanoseconds
             ))
             self.flowFocusValidator = flowFocusValidator
@@ -2328,15 +2604,19 @@ struct MarkdownTextEditor: NSViewRepresentable {
             let storage = textView?.textStorage
             guard storage !== observedTextStorage else { return }
             if let observedTextStorage {
-                NotificationCenter.default.removeObserver(
-                    self,
-                    name: NSTextStorage.didProcessEditingNotification,
-                    object: observedTextStorage
-                )
+                for name in [NSTextStorage.willProcessEditingNotification, NSTextStorage.didProcessEditingNotification] {
+                    NotificationCenter.default.removeObserver(self, name: name, object: observedTextStorage)
+                }
             }
             observedTextStorage = storage
             nativeTextCache = nil
             guard let storage else { return }
+            NotificationCenter.default.addObserver(
+                self,
+                selector: #selector(observedStorageWillProcessEditing(_:)),
+                name: NSTextStorage.willProcessEditingNotification,
+                object: storage
+            )
             NotificationCenter.default.addObserver(
                 self,
                 selector: #selector(observedStorageDidProcessEditing(_:)),
@@ -2353,6 +2633,23 @@ struct MarkdownTextEditor: NSViewRepresentable {
             // recorded range may have shifted, so styling falls back to a full pass.
             pendingSyntaxEditRange = lastSyntaxEditCount == storageEditCount ? storage.editedRange : nil
             storageEditCount &+= 1
+        }
+
+        /// Keeps the matches on their words from an edit until the next search, which follows it. Once
+        /// the edit is processed its range covers the whole paragraph, so this comes before.
+        @objc private func observedStorageWillProcessEditing(_ notification: Notification) {
+            guard !searchMatches.isEmpty,
+                  let storage = notification.object as? NSTextStorage,
+                  storage.editedMask.contains(.editedCharacters)
+            else { return }
+            lastSearchedText = ""
+            let edited = storage.editedRange
+            let replacedEnd = NSMaxRange(edited) - storage.changeInLength
+            searchMatches = searchMatches.compactMap { match in
+                if NSMaxRange(match) <= edited.location { return match }
+                guard match.location >= replacedEnd else { return nil }
+                return NSRange(location: match.location + storage.changeInLength, length: match.length)
+            }
         }
 
         /// The text view's text as native UTF-8, converted at most once per character edit.
@@ -2383,6 +2680,7 @@ struct MarkdownTextEditor: NSViewRepresentable {
             flow.suppression = nil
             NotificationCenter.default.removeObserver(self)
             NSWorkspace.shared.notificationCenter.removeObserver(self)
+            textView?.layoutManager?.delegate = nil
             // The storage observer went with the others; stop trusting its edit count.
             observedTextStorage = nil
             nativeTextCache = nil
@@ -2800,6 +3098,18 @@ struct MarkdownTextEditor: NSViewRepresentable {
             pendingFlowTrailingSpace = nil
             pendingInlinePredictionEdit = nil
             pendingFlowAutocompleteIntent = EditorFlowRepairPolicy.isFlowAutocompleteTrigger(replacementString)
+            // Typing what a completion shows keeps it on screen; its protected ranges move past
+            // the typed text, so taking the rest needs no new scan.
+            pendingTypedThroughRanges = affectedCharRange.length == 0
+                && textView.flowProseSuggestion != nil
+                ? currentProtectedRanges.map {
+                    EditorFlowRepairPolicy.rebasedProtectedRanges(
+                        $0,
+                        insertingAt: affectedCharRange.location,
+                        length: (replacementString as NSString).length
+                    )
+                }
+                : nil
             let source = textView.string as NSString
             if replacementString == " ",
                affectedCharRange.length == 0,
@@ -2965,6 +3275,8 @@ struct MarkdownTextEditor: NSViewRepresentable {
             }
             let requestsAutocompleteAfterClear = pendingFlowAutocompleteIntent
             pendingFlowAutocompleteIntent = false
+            let typedThroughRanges = pendingTypedThroughRanges
+            pendingTypedThroughRanges = nil
             let trailingSpace = pendingFlowTrailingSpace
             pendingFlowTrailingSpace = nil
             let preservesRepair = trailingSpace.map {
@@ -3028,6 +3340,9 @@ struct MarkdownTextEditor: NSViewRepresentable {
                 )
                 flow.gate = .blocked
             } else if let matchingProseRemainder {
+                if let typedThroughRanges {
+                    flow.adoptProtectedRanges(typedThroughRanges)
+                }
                 textView.flowProseSuggestion = matchingProseRemainder
                 flow.gate = .clear
             } else if completedOrdinaryProseEdit, flow.gate.allowsAutocomplete {
@@ -3578,6 +3893,12 @@ struct MarkdownTextEditor: NSViewRepresentable {
                     continuation: remainingText,
                     wasShown: wasRendered
                 ))
+            } else if remainingText.isEmpty {
+                // Taking all of it: the sentence is checked at once and the next completion
+                // asked for as soon as it is clean, once the caret has settled after the text.
+                flow.cancelChecks()
+                flow.noteCompletionTaken()
+                flow.scheduleCheck()
             }
             refreshNativeFlowAvailability()
             return true
@@ -3776,7 +4097,12 @@ struct MarkdownTextEditor: NSViewRepresentable {
             else { return [] }
             return results.filter { result in
                 switch result.resultType {
-                case .spelling, .correction:
+                case .correction:
+                    // AppKit writes a correction it is given into the text at once, whatever
+                    // isAutomaticSpellingCorrectionEnabled says ("i" became "I" while typing "is").
+                    // The misspelled word's underline comes with its spelling result.
+                    return false
+                case .spelling:
                     guard flowCheckingOptions.checksSpelling else { return false }
                 case .grammar:
                     guard flowCheckingOptions.checksGrammar else { return false }
@@ -3802,8 +4128,8 @@ struct MarkdownTextEditor: NSViewRepresentable {
             }
             if flowCheckingOptions.checksGrammar {
                 // macOS can omit grammar results unless spelling participates
-                // in the unified request. didCheckTextIn filters those helper
-                // spelling results when the user has spelling disabled.
+                // in the unified request. didCheckTextIn drops the corrections, and
+                // the spelling results when the user has spelling disabled.
                 types |= NSTextCheckingResult.CheckingType.spelling.rawValue
                 types |= NSTextCheckingResult.CheckingType.correction.rawValue
                 types |= NSTextCheckingResult.CheckingType.grammar.rawValue
@@ -4034,13 +4360,14 @@ struct MarkdownTextEditor: NSViewRepresentable {
                 clearSearchHighlights(in: textView)
                 lastSearchQuery = ""
                 lastSearchOptions = options
-                lastSearchedText = textView.string
+                lastSearchedText = ""
                 currentMatchIndex = 0
                 lastNavigationSerial = request.navigationSerial
                 return .init()
             }
 
-            let text = textView.string
+            // The same text between edits, so comparing it with the last one searched costs nothing.
+            let text = nativeText(of: textView)
             let queryChanged = query != lastSearchQuery || options != lastSearchOptions
             let textChanged = text != lastSearchedText
             let navigationChanged = request.navigationSerial != lastNavigationSerial
@@ -4078,16 +4405,9 @@ struct MarkdownTextEditor: NSViewRepresentable {
                 currentMatchIndex = 0
             }
 
-            if queryChanged || textChanged || !rangesEqual(highlightedRanges, matches) || lastHighlightTheme != highlightTheme {
-                applySearchHighlights(matches: matches, currentIndex: currentMatchIndex, theme: theme, in: textView)
-            } else if navigationChanged || previousMatchIndex != currentMatchIndex {
-                updateCurrentSearchHighlight(
-                    previousIndex: previousMatchIndex,
-                    currentIndex: currentMatchIndex,
-                    matches: matches,
-                    theme: theme,
-                    in: textView
-                )
+            if queryChanged || textChanged || lastHighlightTheme != highlightTheme || previousMatchIndex != currentMatchIndex {
+                lastHighlightTheme = highlightTheme
+                applySearchHighlights(in: textView)
             }
 
             if queryChanged || navigationChanged {
@@ -4119,114 +4439,81 @@ struct MarkdownTextEditor: NSViewRepresentable {
             matches.firstIndex { $0.location >= location } ?? 0
         }
 
-        private func applySearchHighlights(
-            matches: [NSRange],
-            currentIndex: Int,
-            theme: AppTheme,
-            in textView: NSTextView
-        ) {
-            clearSearchHighlights(in: textView, resetMatches: false)
-
-            guard let layoutManager = textView.layoutManager else { return }
-            (textView as? MarkdownNSTextView)?.invalidateFlowSourceHighlightCache()
-            let highlightTheme = SearchHighlightTheme(theme: theme)
-            for (index, range) in matches.enumerated() {
-                Self.highlightMatch(range, isCurrent: index == currentIndex, theme: highlightTheme, in: layoutManager)
+        /// The layout manager asks this coordinator for the fill of each match it draws, so a note
+        /// with thousands of matches costs what it shows. Only the current match is marked in the text.
+        private func applySearchHighlights(in textView: NSTextView) {
+            guard let layoutManager = textView.layoutManager, let theme = lastHighlightTheme else { return }
+            removeCurrentMatchMark(in: textView)
+            layoutManager.delegate = self
+            if searchMatches.indices.contains(currentMatchIndex),
+               NSMaxRange(searchMatches[currentMatchIndex]) <= (textView.string as NSString).length {
+                // The current match is also selected, and while the find field has focus its inactive
+                // (grey) selection covers the stronger fill; the thick accent underline stays visible.
+                layoutManager.addTemporaryAttributes(
+                    [
+                        .backgroundColor: theme.fill(isCurrent: true),
+                        .underlineStyle: NSUnderlineStyle.thick.rawValue,
+                        .underlineColor: NSColor(hex: theme.accent),
+                    ],
+                    forCharacterRange: searchMatches[currentMatchIndex]
+                )
             }
-
-            highlightedRanges = matches
-            lastHighlightTheme = SearchHighlightTheme(theme: theme)
-            (textView as? MarkdownNSTextView)?.applyFlowSourceHighlightsIfNeeded()
+            textView.needsDisplay = true
         }
 
-        private func updateCurrentSearchHighlight(
-            previousIndex: Int,
-            currentIndex: Int,
-            matches: [NSRange],
-            theme: AppTheme,
-            in textView: NSTextView
-        ) {
-            guard let layoutManager = textView.layoutManager else { return }
-            guard previousIndex >= 0, previousIndex < matches.count else { return }
-            guard currentIndex >= 0, currentIndex < matches.count else { return }
-
-            (textView as? MarkdownNSTextView)?.invalidateFlowSourceHighlightCache()
-            let highlightTheme = SearchHighlightTheme(theme: theme)
-            Self.highlightMatch(matches[previousIndex], isCurrent: false, theme: highlightTheme, in: layoutManager)
-            Self.highlightMatch(matches[currentIndex], isCurrent: true, theme: highlightTheme, in: layoutManager)
-            lastHighlightTheme = highlightTheme
-            (textView as? MarkdownNSTextView)?.applyFlowSourceHighlightsIfNeeded()
+        func layoutManager(
+            _ layoutManager: NSLayoutManager,
+            shouldUseTemporaryAttributes attributes: [NSAttributedString.Key: Any] = [:],
+            forDrawingToScreen toScreen: Bool,
+            atCharacterIndex characterIndex: Int,
+            effectiveRange: NSRangePointer?
+        ) -> [NSAttributedString.Key: Any]? {
+            guard toScreen else { return nil }
+            guard let effectiveRange, let theme = lastHighlightTheme, attributes[.backgroundColor] == nil else {
+                return attributes
+            }
+            // The first match that ends after this character.
+            var low = 0
+            var high = searchMatches.count
+            while low < high {
+                let middle = (low + high) / 2
+                if NSMaxRange(searchMatches[middle]) > characterIndex {
+                    high = middle
+                } else {
+                    low = middle + 1
+                }
+            }
+            guard low < searchMatches.count else { return attributes }
+            let match = searchMatches[low]
+            guard match.location <= characterIndex else {
+                let gap = NSRange(location: characterIndex, length: match.location - characterIndex)
+                effectiveRange.pointee = NSIntersectionRange(effectiveRange.pointee, gap)
+                return attributes
+            }
+            effectiveRange.pointee = NSIntersectionRange(effectiveRange.pointee, match)
+            return attributes.merging([.backgroundColor: theme.fill(isCurrent: false)]) { current, _ in current }
         }
 
         fileprivate func reapplySearchHighlights(in textView: MarkdownNSTextView) {
-            guard let layoutManager = textView.layoutManager,
-                  let theme = lastHighlightTheme,
-                  !highlightedRanges.isEmpty
-            else { return }
-            for (index, range) in highlightedRanges.enumerated()
-            where range.location >= 0 && NSMaxRange(range) <= (textView.string as NSString).length {
-                Self.highlightMatch(range, isCurrent: index == currentMatchIndex, theme: theme, in: layoutManager)
-            }
+            applySearchHighlights(in: textView)
         }
 
-        /// The current match is also selected, and while the find field has focus its inactive
-        /// (grey) selection covers the stronger fill; the thick accent underline stays visible.
-        private static func highlightMatch(
-            _ range: NSRange,
-            isCurrent: Bool,
-            theme: SearchHighlightTheme,
-            in layoutManager: NSLayoutManager
-        ) {
-            let accent = NSColor(hex: theme.accent)
-            let alpha: CGFloat = isCurrent ? (theme.isDark ? 0.44 : 0.30) : (theme.isDark ? 0.24 : 0.18)
-            layoutManager.addTemporaryAttribute(
-                .backgroundColor,
-                value: accent.withAlphaComponent(alpha),
-                forCharacterRange: range
-            )
-            if isCurrent {
-                layoutManager.addTemporaryAttributes(
-                    [.underlineStyle: NSUnderlineStyle.thick.rawValue, .underlineColor: accent],
-                    forCharacterRange: range
-                )
-            } else {
-                layoutManager.removeTemporaryAttribute(.underlineStyle, forCharacterRange: range)
-                layoutManager.removeTemporaryAttribute(.underlineColor, forCharacterRange: range)
-            }
-        }
-
-        private func clearSearchHighlights(in textView: NSTextView, resetMatches: Bool = true) {
-            (textView as? MarkdownNSTextView)?.invalidateFlowSourceHighlightCache()
-            guard let layoutManager = textView.layoutManager else {
-                highlightedRanges = []
-                if resetMatches {
-                    searchMatches = []
-                }
-                return
-            }
-
-            let length = (textView.string as NSString).length
-            for range in highlightedRanges {
-                guard range.location >= 0, NSMaxRange(range) <= length else { continue }
-                layoutManager.removeTemporaryAttribute(.backgroundColor, forCharacterRange: range)
-            }
-            // Temporary attributes move with edits, so an underline from a match the user typed
-            // into is no longer at its recorded range; only search draws underlines here.
-            let wholeText = NSRange(location: 0, length: length)
-            layoutManager.removeTemporaryAttribute(.underlineStyle, forCharacterRange: wholeText)
-            layoutManager.removeTemporaryAttribute(.underlineColor, forCharacterRange: wholeText)
-            highlightedRanges = []
-            if resetMatches {
-                searchMatches = []
-            }
+        private func clearSearchHighlights(in textView: NSTextView) {
+            searchMatches = []
+            guard lastHighlightTheme != nil else { return }
             lastHighlightTheme = nil
+            removeCurrentMatchMark(in: textView)
+            textView.layoutManager?.delegate = nil
+            textView.needsDisplay = true
             (textView as? MarkdownNSTextView)?.applyFlowSourceHighlightsIfNeeded()
         }
 
-        private func rangesEqual(_ lhs: [NSRange], _ rhs: [NSRange]) -> Bool {
-            guard lhs.count == rhs.count else { return false }
-            return zip(lhs, rhs).allSatisfy { left, right in
-                left.location == right.location && left.length == right.length
+        /// The mark moves with edits, so it may no longer be where the match was. Only search draws
+        /// fills and underlines here.
+        private func removeCurrentMatchMark(in textView: NSTextView) {
+            let wholeText = NSRange(location: 0, length: (textView.string as NSString).length)
+            for attribute in [NSAttributedString.Key.backgroundColor, .underlineStyle, .underlineColor] {
+                textView.layoutManager?.removeTemporaryAttribute(attribute, forCharacterRange: wholeText)
             }
         }
 
@@ -4247,6 +4534,11 @@ struct MarkdownTextEditor: NSViewRepresentable {
             init(theme: AppTheme) {
                 self.accent = theme.accent
                 self.isDark = theme.isDark
+            }
+
+            func fill(isCurrent: Bool) -> NSColor {
+                let alpha: CGFloat = isCurrent ? (isDark ? 0.44 : 0.30) : (isDark ? 0.24 : 0.18)
+                return NSColor(hex: accent).withAlphaComponent(alpha)
             }
         }
     }
@@ -4438,6 +4730,13 @@ enum MarkdownEditorLayout {
     static func lineHeight(forFontSize fontSize: CGFloat) -> CGFloat {
         max(22, ceil(fontSize * 1.45))
     }
+
+    /// How far the text rises to sit in the middle of its line. AppKit puts a line's extra height
+    /// above the letters, which leaves them low in the caret, a selection and a highlight.
+    static func baselineOffset(for font: NSFont) -> CGFloat {
+        let natural = font.ascender - font.descender + font.leading
+        return max(0, ((lineHeight(forFontSize: font.pointSize) - natural) / 2).rounded())
+    }
 }
 
 private enum MarkdownSyntaxHighlighter {
@@ -4454,11 +4753,9 @@ private enum MarkdownSyntaxHighlighter {
         guard let storage = textView.textStorage else { return }
         let fullRange = paragraphs ?? NSRange(location: 0, length: (source as NSString).length)
         let paragraphStyle = NSMutableParagraphStyle()
-        if enabled {
-            let lineHeight = MarkdownEditorLayout.lineHeight(forFontSize: font.pointSize)
-            paragraphStyle.minimumLineHeight = lineHeight
-            paragraphStyle.maximumLineHeight = lineHeight
-        }
+        let lineHeight = MarkdownEditorLayout.lineHeight(forFontSize: font.pointSize)
+        paragraphStyle.minimumLineHeight = lineHeight
+        paragraphStyle.maximumLineHeight = lineHeight
 
         // The words the user writes are `ink`, as in the preview (quotes included); Markdown
         // block syntax steps down to `ink3`, so structure stays visible without dimming text.
@@ -4466,7 +4763,8 @@ private enum MarkdownSyntaxHighlighter {
         let baseAttributes: [NSAttributedString.Key: Any] = [
             .font: font,
             .foregroundColor: primary,
-            .paragraphStyle: paragraphStyle
+            .paragraphStyle: paragraphStyle,
+            .baselineOffset: MarkdownEditorLayout.baselineOffset(for: font)
         ]
 
         storage.beginEditing()
@@ -4501,6 +4799,7 @@ private enum MarkdownSyntaxHighlighter {
         }
         storage.endEditing()
         textView.typingAttributes = baseAttributes
+        (textView as? MarkdownNSTextView)?.sourceFont = font
     }
 }
 
@@ -5065,6 +5364,9 @@ class MarkdownNSTextView: NSTextView {
     }
     /// The text size the column's measure follows (zoom included): a larger font keeps the same
     /// number of characters per line.
+    /// The editor's own font. `font` is the first character's, which is bold in a note that starts
+    /// with a heading.
+    var sourceFont: NSFont?
     var columnFontSize = ContentWidthPreference.measureReferenceFontSize {
         didSet {
             guard columnFontSize != oldValue else { return }
@@ -6027,11 +6329,6 @@ class MarkdownNSTextView: NSTextView {
         highlightedFlowSuggestion = suggestion
     }
 
-    fileprivate func invalidateFlowSourceHighlightCache() {
-        // Flow preview uses foreground color while search uses background
-        // color, so the two temporary-attribute layers do not conflict.
-    }
-
     private func removeFlowSourceHighlights() {
         guard let suggestion = highlightedFlowSuggestion, let layoutManager else { return }
         highlightedFlowSuggestion = nil
@@ -6164,8 +6461,10 @@ class MarkdownNSTextView: NSTextView {
               let suggestion = flowProseSuggestion,
               window?.firstResponder === self,
               selectedRange() == suggestion.selectedRange,
-              let overlay = makeFlowOverlay(),
-              suggestion.caretUTF16Offset <= overlay.storage.length
+              suggestion.caretUTF16Offset <= (string as NSString).length,
+              let overlay = makeFlowOverlay(
+                covering: NSRange(location: suggestion.caretUTF16Offset, length: 0)
+              )
         else { return }
         let fade = flowRevealProgress(since: flowProsePresentedAt, duration: 0.18)
         var attributes = flowInsertionAttributes(at: suggestion.caretUTF16Offset)
@@ -6176,17 +6475,17 @@ class MarkdownNSTextView: NSTextView {
             string: suggestion.continuation,
             attributes: attributes
         )
-        overlay.storage.insert(inserted, at: suggestion.caretUTF16Offset)
         let characterRange = NSRange(
-            location: suggestion.caretUTF16Offset,
+            location: suggestion.caretUTF16Offset - overlay.start,
             length: inserted.length
         )
+        overlay.storage.insert(inserted, at: characterRange.location)
         overlay.layoutManager.ensureLayout(for: overlay.textContainer)
         let glyphRange = overlay.layoutManager.glyphRange(
             forCharacterRange: characterRange,
             actualCharacterRange: nil
         )
-        let origin = textContainerOrigin
+        let origin = overlay.origin
         let bounds = overlay.layoutManager.boundingRect(
             forGlyphRange: glyphRange,
             in: overlay.textContainer
@@ -6275,23 +6574,28 @@ class MarkdownNSTextView: NSTextView {
               suggestion.acceptance == .reviewOnly,
               selectedRange() == suggestion.selectedRange,
               suggestion.caretUTF16Offset <= (string as NSString).length,
-              let overlay = makeFlowOverlay(),
+              NSMaxRange(suggestion.sentenceRange) <= (string as NSString).length,
+              let overlay = makeFlowOverlay(covering: suggestion.sentenceRange),
               let sourceStorage = textStorage
         else { return }
         applyFlowSourceHighlightsIfNeeded()
-        let source = string as NSString
-        let sourceParagraph = source.paragraphRange(for: suggestion.sentenceRange)
+        let documentLength = (string as NSString).length
+        let sourceParagraphLength = overlay.storage.length
         var attributes = flowInsertionAttributes(at: suggestion.sentenceRange.location)
         attributes[.foregroundColor] = flowCuePalette.primaryText
         let replacement = NSAttributedString(
             string: suggestion.correctedSentence,
             attributes: attributes
         )
-        overlay.storage.replaceCharacters(in: suggestion.sentenceRange, with: replacement)
+        let localSentence = NSRange(
+            location: suggestion.sentenceRange.location - overlay.start,
+            length: suggestion.sentenceRange.length
+        )
+        overlay.storage.replaceCharacters(in: localSentence, with: replacement)
         let delta = replacement.length - suggestion.sentenceRange.length
         let correctedParagraph = NSRange(
-            location: sourceParagraph.location,
-            length: max(0, sourceParagraph.length + delta)
+            location: 0,
+            length: max(0, sourceParagraphLength + delta)
         )
         guard NSMaxRange(correctedParagraph) <= overlay.storage.length else { return }
         overlay.storage.removeAttribute(.backgroundColor, range: correctedParagraph)
@@ -6300,7 +6604,7 @@ class MarkdownNSTextView: NSTextView {
             forCharacterRange: correctedParagraph,
             actualCharacterRange: nil
         )
-        let origin = textContainerOrigin
+        let origin = overlay.origin
         let bounds = overlay.layoutManager.boundingRect(
             forGlyphRange: glyphRange,
             in: overlay.textContainer
@@ -6315,10 +6619,17 @@ class MarkdownNSTextView: NSTextView {
             reduceMotion: workspace.accessibilityDisplayShouldReduceMotion
         )
         for highlight in suggestion.correctionHighlights(
-            correctedDocumentUTF16Length: overlay.storage.length
+            correctedDocumentUTF16Length: documentLength + delta
         ) where highlight.range.length > 0 {
+            let localHighlight = NSRange(
+                location: highlight.range.location - overlay.start,
+                length: highlight.range.length
+            )
+            guard localHighlight.location >= 0,
+                  NSMaxRange(localHighlight) <= overlay.storage.length
+            else { continue }
             let highlightGlyphRange = overlay.layoutManager.glyphRange(
-                forCharacterRange: highlight.range,
+                forCharacterRange: localHighlight,
                 actualCharacterRange: nil
             )
             let highlightRect = overlay.layoutManager.boundingRect(
@@ -6335,7 +6646,7 @@ class MarkdownNSTextView: NSTextView {
         }
         overlay.layoutManager.drawGlyphs(forGlyphRange: glyphRange, at: origin)
         let correctedSentenceRange = NSRange(
-            location: suggestion.sentenceRange.location,
+            location: localSentence.location,
             length: replacement.length
         )
         if let lastRect = flowLastGlyphRect(
@@ -6358,13 +6669,35 @@ class MarkdownNSTextView: NSTextView {
         lastRenderedFlowSuggestion = suggestion
     }
 
-    private func makeFlowOverlay() -> (
-        storage: NSTextStorage,
-        layoutManager: NSLayoutManager,
-        textContainer: NSTextContainer
-    )? {
-        guard let sourceStorage = textStorage, let sourceContainer = textContainer else { return nil }
-        let storage = NSTextStorage(attributedString: sourceStorage)
+    /// Where a suggestion is measured and drawn: a copy of the paragraphs it touches, laid out on
+    /// their own at the editor's width, and the container origin that puts their glyphs exactly
+    /// over the editor's. Only those paragraphs are laid out, so drawing a completion or a review
+    /// costs the same in a long note as in a short one.
+    private struct FlowOverlay {
+        let storage: NSTextStorage
+        let layoutManager: NSLayoutManager
+        let textContainer: NSTextContainer
+        /// The document offset of the copy's first character.
+        let start: Int
+        /// The copy's container origin in the text view.
+        let origin: NSPoint
+    }
+
+    private func makeFlowOverlay(covering range: NSRange) -> FlowOverlay? {
+        guard let sourceStorage = textStorage,
+              let sourceContainer = textContainer,
+              let sourceLayoutManager = layoutManager,
+              range.location >= 0,
+              NSMaxRange(range) <= sourceStorage.length
+        else { return nil }
+        let source = sourceStorage.string as NSString
+        var paragraphs = source.paragraphRange(for: range)
+        if paragraphs.length == 0, range.location > 0 {
+            // The empty last line: the copy ends with the line break before it.
+            paragraphs = source.paragraphRange(for: NSRange(location: range.location - 1, length: 0))
+        }
+        guard paragraphs.length > 0, NSMaxRange(paragraphs) >= NSMaxRange(range) else { return nil }
+        let storage = NSTextStorage(attributedString: sourceStorage.attributedSubstring(from: paragraphs))
         let layoutManager = NSLayoutManager()
         let container = NSTextContainer(containerSize: sourceContainer.containerSize)
         container.lineFragmentPadding = sourceContainer.lineFragmentPadding
@@ -6374,44 +6707,86 @@ class MarkdownNSTextView: NSTextView {
         container.maximumNumberOfLines = sourceContainer.maximumNumberOfLines
         layoutManager.addTextContainer(container)
         storage.addLayoutManager(layoutManager)
-        return (storage, layoutManager, container)
+
+        // The copy's first glyph goes where the editor draws the paragraph's first glyph. Lines
+        // after it keep their spacing, since both lay the paragraph out the same way.
+        sourceLayoutManager.ensureLayout(forCharacterRange: paragraphs)
+        layoutManager.ensureLayout(for: container)
+        guard let sourceGlyph = Self.flowGlyphOrigin(
+                  ofCharacterAt: paragraphs.location,
+                  in: sourceLayoutManager
+              ),
+              let copyGlyph = Self.flowGlyphOrigin(ofCharacterAt: 0, in: layoutManager)
+        else { return nil }
+        return FlowOverlay(
+            storage: storage,
+            layoutManager: layoutManager,
+            textContainer: container,
+            start: paragraphs.location,
+            origin: NSPoint(
+                x: textContainerOrigin.x + sourceGlyph.x - copyGlyph.x,
+                y: textContainerOrigin.y + sourceGlyph.y - copyGlyph.y
+            )
+        )
     }
 
-    private func flowInsertionAttributes(at offset: Int) -> [NSAttributedString.Key: Any] {
+    /// Where the glyph of the character at `index` sits in its text container: its line
+    /// fragment's origin plus its place on that line.
+    private static func flowGlyphOrigin(
+        ofCharacterAt index: Int,
+        in layoutManager: NSLayoutManager
+    ) -> NSPoint? {
+        guard index < (layoutManager.textStorage?.length ?? 0) else { return nil }
+        let glyph = layoutManager.glyphIndexForCharacter(at: index)
+        guard glyph < layoutManager.numberOfGlyphs else { return nil }
+        let fragment = layoutManager.lineFragmentRect(forGlyphAt: glyph, effectiveRange: nil)
+        let location = layoutManager.location(forGlyphAt: glyph)
+        return NSPoint(x: fragment.minX + location.x, y: fragment.minY + location.y)
+    }
+
+    func flowInsertionAttributes(at offset: Int) -> [NSAttributedString.Key: Any] {
         guard let textStorage, textStorage.length > 0 else { return typingAttributes }
         let index = min(max(0, offset == textStorage.length ? offset - 1 : offset), textStorage.length - 1)
         var attributes = textStorage.attributes(at: index, effectiveRange: nil)
-        attributes[.font] = font ?? attributes[.font]
+        attributes[.font] = sourceFont ?? font ?? attributes[.font]
         attributes.removeValue(forKey: .backgroundColor)
         return attributes
     }
 
     private func flowProseSuggestionIsFullyVisible(_ suggestion: EditorFlowProseSuggestion) -> Bool {
+        guard let bounds = flowProseSuggestionBounds(suggestion) else { return false }
+        return !bounds.isEmpty && visibleRect.insetBy(dx: -1, dy: -1).contains(bounds)
+    }
+
+    /// Where a completion's text would be drawn, in the view's coordinates.
+    func flowProseSuggestionBounds(_ suggestion: EditorFlowProseSuggestion) -> NSRect? {
         guard !suggestion.continuation.isEmpty,
               !suggestion.continuation.containsNewline,
-              let overlay = makeFlowOverlay(),
-              suggestion.caretUTF16Offset <= overlay.storage.length
-        else { return false }
+              suggestion.caretUTF16Offset <= (string as NSString).length,
+              let overlay = makeFlowOverlay(
+                covering: NSRange(location: suggestion.caretUTF16Offset, length: 0)
+              )
+        else { return nil }
+        let localCaret = suggestion.caretUTF16Offset - overlay.start
         overlay.storage.insert(
             NSAttributedString(
                 string: suggestion.continuation,
                 attributes: flowInsertionAttributes(at: suggestion.caretUTF16Offset)
             ),
-            at: suggestion.caretUTF16Offset
+            at: localCaret
         )
         overlay.layoutManager.ensureLayout(for: overlay.textContainer)
         let glyphRange = overlay.layoutManager.glyphRange(
             forCharacterRange: NSRange(
-                location: suggestion.caretUTF16Offset,
+                location: localCaret,
                 length: (suggestion.continuation as NSString).length
             ),
             actualCharacterRange: nil
         )
-        let bounds = overlay.layoutManager.boundingRect(
+        return overlay.layoutManager.boundingRect(
             forGlyphRange: glyphRange,
             in: overlay.textContainer
-        ).offsetBy(dx: textContainerOrigin.x, dy: textContainerOrigin.y)
-        return !bounds.isEmpty && visibleRect.insetBy(dx: -1, dy: -1).contains(bounds)
+        ).offsetBy(dx: overlay.origin.x, dy: overlay.origin.y)
     }
 
     private func flowLastGlyphRect(
@@ -6463,9 +6838,11 @@ class MarkdownNSTextView: NSTextView {
         let groupGap = max(7, (11 * scale).rounded())
         let textHeight = ceil(keyFont.ascender - keyFont.descender + keyFont.leading)
         let keyHeight = textHeight + verticalPadding * 2
+        let glyphSide = MonknotGlyphSize.mark.rawValue * scale
         let widths = groups.map { key, action -> (CGFloat, CGFloat) in
             (
-                ceil((key as NSString).size(withAttributes: keyAttributes).width) + horizontalPadding * 2,
+                (Self.flowKeyIcon(key) == nil ? ceil((key as NSString).size(withAttributes: keyAttributes).width) : glyphSide)
+                    + horizontalPadding * 2,
                 ceil((action as NSString).size(withAttributes: attributes).width)
             )
         }
@@ -6500,12 +6877,21 @@ class MarkdownNSTextView: NSTextView {
             let keyRadius = max(3, (6 * scale).rounded())
             flowCuePalette.surface.setFill()
             NSBezierPath(roundedRect: keyRect, xRadius: keyRadius, yRadius: keyRadius).fill()
-            let keyText = NSAttributedString(string: group.0, attributes: keyAttributes)
-            let keySize = keyText.size()
-            keyText.draw(at: NSPoint(
-                x: keyRect.midX - keySize.width / 2,
-                y: keyRect.midY - keySize.height / 2
-            ))
+            if let icon = Self.flowKeyIcon(group.0) {
+                drawFlowKey(icon, in: NSRect(
+                    x: keyRect.midX - glyphSide / 2,
+                    y: keyRect.midY - glyphSide / 2,
+                    width: glyphSide,
+                    height: glyphSide
+                ))
+            } else {
+                let keyText = NSAttributedString(string: group.0, attributes: keyAttributes)
+                let keySize = keyText.size()
+                keyText.draw(at: NSPoint(
+                    x: keyRect.midX - keySize.width / 2,
+                    y: keyRect.midY - keySize.height / 2
+                ))
+            }
             x = keyRect.maxX + keyActionGap
             let action = NSAttributedString(string: group.1, attributes: attributes)
             let actionSize = action.size()
@@ -6519,6 +6905,31 @@ class MarkdownNSTextView: NSTextView {
             let size = trailing.size()
             trailing.draw(at: NSPoint(x: x, y: origin.y + keyHeight / 2 - size.height / 2))
         }
+    }
+
+    /// The glyph a key's cap shows; nil for a key written out ("Esc").
+    private static func flowKeyIcon(_ key: String) -> MonknotIcon? {
+        switch key {
+        case "⇥": return .tabKey
+        case "→": return .forward
+        case "⌫": return .deleteKey
+        default: return nil
+        }
+    }
+
+    private func drawFlowKey(_ icon: MonknotIcon, in rect: NSRect) {
+        guard let context = NSGraphicsContext.current?.cgContext else { return }
+        var color = NSColor.labelColor.cgColor
+        effectiveAppearance.performAsCurrentDrawingAppearance { color = flowCuePalette.primaryText.cgColor }
+        context.saveGState()
+        MonknotIconRenderer.draw(
+            icon,
+            in: rect,
+            lineWidth: MonknotGlyphSize.lineWidthBase * max(0.1, zoomScale),
+            color: color,
+            context: context
+        )
+        context.restoreGState()
     }
 
     func invalidateRenderedFlowSuggestion() {

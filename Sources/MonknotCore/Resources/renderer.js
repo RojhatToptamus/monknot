@@ -1753,7 +1753,7 @@
   window.monknotCurrentIdentity = currentIdentity;
   window.monknotNormalizeHeadingFragment = slug;
   window.monknotTearDown = tearDown;
-  window.monknotPaneTransition = { begin: beginPaneTransition, end: endPaneTransition };
+  window.monknotPaneTransition = { prepare: preparePaneTransition, play: playPaneTransition, end: endPaneTransition };
   render(window.monknot || {});
   target.addEventListener("dblclick", handleSourceJump);
   target.addEventListener("click", handleInteraction);
@@ -1968,29 +1968,24 @@
   // the real one is at the held web view's edge, outside the card.
   let paneTransition = null;
 
-  function beginPaneTransition(spec) {
+  // A side pane opens or closes while this page's web view holds still (WebViewPaneTransitionHold):
+  // the page lays out in the part of it that the card shows and follows the card's edges. First it
+  // takes its place at the start and says when that is drawn; then the panes and the page start
+  // together, and each frame the page goes to where the panes are at that moment.
+  function preparePaneTransition(spec) {
     const root = document.documentElement;
     stopPaneTransition();
     const inset = (left, right) => ({
       "--mk-pane-left": `${Math.max(0, Number(left) || 0)}px`,
       "--mk-pane-right": `${Math.max(0, Number(right) || 0)}px`,
     });
-    const from = inset(spec.fromLeft, spec.fromRight);
-    const to = inset(spec.toLeft, spec.toRight);
     const duration = Math.max(1, Number(spec.duration) || 1);
-    let animation = null;
-    if (typeof root.animate === "function") {
-      animation = root.animate([from, to], {
-        duration,
-        easing: typeof spec.easing === "string" ? spec.easing : "ease-in-out",
-        fill: "forwards",
-      });
-      const elapsed = Date.now() - Number(spec.startedAt);
-      animation.currentTime = Number.isFinite(elapsed) ? Math.max(0, Math.min(duration, elapsed)) : 0;
-    } else {
-      root.style.setProperty("--mk-pane-left", to["--mk-pane-left"]);
-      root.style.setProperty("--mk-pane-right", to["--mk-pane-right"]);
-    }
+    const animation = root.animate([inset(spec.fromLeft, spec.fromRight), inset(spec.toLeft, spec.toRight)], {
+      duration,
+      easing: typeof spec.easing === "string" ? spec.easing : "ease",
+      fill: "both",
+    });
+    animation.pause();
     // The anchor recorded at rest holds through the transition, and through one that interrupts it;
     // without one, it is recorded in the frame now shown.
     if (!readingAnchor) recordReadingAnchor();
@@ -2000,9 +1995,23 @@
       thumb.setAttribute("aria-hidden", "true");
       document.body.appendChild(thumb);
     }
-    paneTransition = { animation, thumb, frame: 0 };
+    paneTransition = { animation, thumb, duration, frame: 0 };
+    holdReadingAnchor();
+    placePaneThumb(thumb);
+    return new Promise((drawn) => {
+      window.requestAnimationFrame(() => window.requestAnimationFrame(() => drawn(true)));
+    });
+  }
+
+  // What a page draws in a frame is on screen about this much later than the window's own frame.
+  const paneDrawingLead = 16;
+
+  function playPaneTransition(startedAt) {
+    if (!paneTransition) return;
     const step = () => {
       if (!paneTransition) return;
+      const elapsed = Date.now() - Number(startedAt) + paneDrawingLead;
+      paneTransition.animation.currentTime = Math.max(0, Math.min(paneTransition.duration, elapsed));
       holdReadingAnchor();
       placePaneThumb(paneTransition.thumb);
       paneTransition.frame = window.requestAnimationFrame(step);

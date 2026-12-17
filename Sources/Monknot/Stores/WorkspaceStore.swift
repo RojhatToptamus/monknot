@@ -6,6 +6,8 @@ import MonknotCore
 struct DocumentLoadFailure: Equatable {
     let documentID: String
     let message: String
+    /// Only the editor refused the file; an HTML file's Preview still shows it from disk.
+    let isFileReadable: Bool
 }
 
 @MainActor
@@ -98,7 +100,7 @@ final class WorkspaceStore: ObservableObject {
     @Published private var pdfDocumentContentVersions: [String: Int] = [:]
     private var removedDirtyDocuments: [String: WorkspaceDocument] = [:]
     private var openDocumentIDs: Set<String> = []
-    private var selectedDocumentSignature: FileSignature?
+    private(set) var selectedDocumentSignature: WorkspaceFileSignature?
     private var externalRefreshWorkItem: DispatchWorkItem?
     private var suppressedWatcherEvent: WorkspaceFileWatcher.Event?
     private var suppressedWatcherReplayWorkItem: DispatchWorkItem?
@@ -4116,7 +4118,7 @@ final class WorkspaceStore: ObservableObject {
             guard let self,
                   self.selectedDocumentID == documentID,
                   self.workspaceURL?.standardizedFileURL.path == workspacePath,
-                  self.documentLoadFailure?.documentID != documentID
+                  !self.hasLoadFailure(for: document) || self.previewsFromDisk(document)
             else {
                 return
             }
@@ -4124,6 +4126,16 @@ final class WorkspaceStore: ObservableObject {
             self.recentDocumentStore.record(document, workspaceURL: workspaceURL)
             self.recentDocumentChangeSerial &+= 1
         }
+    }
+
+    func hasLoadFailure(for document: WorkspaceDocument) -> Bool {
+        documentLoadFailure?.documentID == document.id
+    }
+
+    /// Whether Preview can show the document without its text: WebKit loads an HTML file itself.
+    func previewsFromDisk(_ document: WorkspaceDocument) -> Bool {
+        document.capabilities.canPreviewHTML
+            && (!hasLoadFailure(for: document) || documentLoadFailure?.isFileReadable == true)
     }
 
     private func finishDocumentLoad(file: WorkspaceDocument, text: String, generation: Int) {
@@ -4147,9 +4159,14 @@ final class WorkspaceStore: ObservableObject {
         setDocumentTextIfChanged("")
         lastSavedText = ""
         setHasUnsavedChangesIfChanged(false)
-        setSelectedDocumentSignatureIfChanged(nil)
+        // Kept even so: when the file changes, opening it is tried again.
+        setSelectedDocumentSignatureIfChanged(Self.fileSignature(for: file.url))
         setDocumentLoadingIfChanged(false)
-        documentLoadFailure = DocumentLoadFailure(documentID: file.id, message: Self.loadFailureMessage(for: error))
+        documentLoadFailure = DocumentLoadFailure(
+            documentID: file.id,
+            message: Self.loadFailureMessage(for: error),
+            isFileReadable: error is WorkspaceTextFileGuard.Error
+        )
     }
 
     nonisolated private static func loadFailureMessage(for error: Error) -> String {
@@ -4716,15 +4733,14 @@ final class WorkspaceStore: ObservableObject {
         WorkspaceTextContentCache.shared.invalidate(paths: paths)
         WorkspaceSearchIndex.shared.invalidate(paths: paths)
         WorkspacePDFTextCache.shared.invalidate(paths: paths)
-        WorkspacePDFSearchIndex.shared.invalidate(paths: paths)
         publishWorkspaceSearchContentChange()
     }
 
+    /// Keeps the text of PDFs, which is slow to read: a search checks it against the file's date and
+    /// size before it uses it.
     private func invalidateAllWorkspaceSearchCaches() {
         WorkspaceTextContentCache.shared.invalidateAll()
         WorkspaceSearchIndex.shared.invalidateAll()
-        WorkspacePDFTextCache.shared.invalidateAll()
-        WorkspacePDFSearchIndex.shared.invalidateAll()
         publishWorkspaceSearchContentChange()
     }
 
@@ -5369,7 +5385,7 @@ final class WorkspaceStore: ObservableObject {
         try Data(text.utf8).write(to: url, options: .withoutOverwriting)
     }
 
-    nonisolated private static func fileSignature(for url: URL) -> FileSignature? {
+    nonisolated static func fileSignature(for url: URL) -> WorkspaceFileSignature? {
         guard let attributes = try? FileManager.default.attributesOfItem(atPath: url.standardizedFileURL.path) else {
             return nil
         }

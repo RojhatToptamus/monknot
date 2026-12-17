@@ -42,26 +42,19 @@ struct MarkdownLinkInspectionPanel: View {
     }
 
     /// The sidebar header's geometry (a bar in the list inset): the title on the rows' glyph edge, the
-    /// actions 2 apart ending on the list's edge. The document's path follows the title in 12 `ink3`.
+    /// actions 2 apart ending on the list's edge.
     private var header: some View {
         MonknotBar(theme: theme, zoomScale: zoomScale, inset: .list) {
-            HStack(alignment: .firstTextBaseline, spacing: scaled(6)) {
-                Text("Links")
-                    .font(MonknotTypography.panelTitle(theme: theme, zoomScale: zoomScale))
-                    .foregroundStyle(theme.foregroundColor)
-                Text(document.relativePath)
-                    .font(MonknotTypography.rowDetail(theme: theme, zoomScale: zoomScale))
-                    .foregroundStyle(theme.tertiaryForegroundColor)
-                    .lineLimit(1)
-                    .truncationMode(.middle)
-            }
-            .padding(.leading, scaled(MonknotMetrics.rowPaddingBase))
-            .help(document.relativePath)
+            Text("Links")
+                .font(MonknotTypography.panelTitle(theme: theme, zoomScale: zoomScale))
+                .foregroundStyle(theme.foregroundColor)
+                .padding(.leading, scaled(MonknotMetrics.rowPaddingBase))
+                .help(document.relativePath)
 
             Spacer(minLength: scaled(8))
 
             MonknotIconButton(
-                systemImage: "arrow.clockwise",
+                icon: .reload,
                 label: "Refresh Links",
                 theme: theme,
                 zoomScale: zoomScale,
@@ -69,7 +62,7 @@ struct MarkdownLinkInspectionPanel: View {
                 action: refresh
             )
             MonknotIconButton(
-                systemImage: "xmark",
+                icon: .close,
                 label: "Close Links",
                 theme: theme,
                 zoomScale: zoomScale,
@@ -81,19 +74,14 @@ struct MarkdownLinkInspectionPanel: View {
     @ViewBuilder
     private var content: some View {
         if state.isLoading {
-            VStack(spacing: scaled(10)) {
-                MonknotProgressIndicator(
-                    size: MonknotMetrics.interfaceControl(MonknotMetrics.loadingSpinnerSizeBase, theme: theme, zoomScale: zoomScale),
-                    theme: theme
-                )
-                Text("Checking workspace links…")
-                    .font(MonknotTypography.rowDetail(theme: theme, zoomScale: zoomScale))
-                    .foregroundStyle(theme.tertiaryForegroundColor)
-            }
+            MonknotProgressIndicator(
+                size: MonknotMetrics.interfaceControl(MonknotMetrics.loadingSpinnerSizeBase, theme: theme, zoomScale: zoomScale),
+                theme: theme
+            )
             .frame(maxWidth: .infinity, maxHeight: .infinity)
         } else if let errorMessage = state.errorMessage {
             MonknotEmptyState(
-                systemImage: "exclamationmark.triangle",
+                icon: .warning,
                 title: "Links could not be checked",
                 detail: errorMessage,
                 theme: theme,
@@ -131,18 +119,18 @@ struct MarkdownLinkInspectionPanel: View {
     }
 
     private func incomingSection(_ links: [MarkdownIncomingLink]) -> some View {
-        linkSection(title: "Incoming", count: links.count) {
+        linkSection(title: "Incoming") {
             if links.isEmpty {
-                emptyRow("No Markdown files link here.")
+                emptyRow("None")
             } else {
                 ForEach(links) { link in
                     Button {
                         openSource(link.sourceDocumentID, link.location)
                     } label: {
                         MarkdownLinkRowLabel(
-                            systemImage: "arrow.turn.down.right",
+                            icon: .leadsTo,
                             title: link.sourceRelativePath,
-                            detail: "Line \(link.location.line), column \(link.column) · \(link.label)",
+                            detail: link.label,
                             theme: theme,
                             zoomScale: zoomScale
                         )
@@ -155,9 +143,9 @@ struct MarkdownLinkInspectionPanel: View {
     }
 
     private func outgoingSection(_ issues: [MarkdownOutgoingLinkIssue]) -> some View {
-        linkSection(title: "Outgoing issues", count: issues.count) {
+        linkSection(title: "Outgoing issues") {
             if issues.isEmpty {
-                emptyRow("No unresolved or ambiguous links.")
+                emptyRow("None")
             } else {
                 ForEach(issues) { issue in
                     VStack(alignment: .leading, spacing: scaled(4)) {
@@ -165,9 +153,9 @@ struct MarkdownLinkInspectionPanel: View {
                             openSource(document.id, issue.location)
                         } label: {
                             MarkdownLinkRowLabel(
-                                systemImage: issueSystemImage(issue.kind),
+                                icon: issueIcon(issue.kind),
                                 title: issue.label,
-                                detail: "\(issueTitle(issue.kind)) · line \(issue.location.line), column \(issue.column)",
+                                detail: "\(issueTitle(issue.kind)), line \(issue.location.line)",
                                 theme: theme,
                                 zoomScale: zoomScale
                             )
@@ -183,7 +171,7 @@ struct MarkdownLinkInspectionPanel: View {
                                         openTarget(documentID)
                                     } label: {
                                         MonknotListRowLabel(
-                                            leading: .kind(systemImage: "arrow.right"),
+                                            leading: .kind(icon: .forward),
                                             title: candidate.relativePath,
                                             depth: 1,
                                             theme: theme,
@@ -203,19 +191,13 @@ struct MarkdownLinkInspectionPanel: View {
 
     private func linkSection<Rows: View>(
         title: String,
-        count: Int,
         @ViewBuilder rows: () -> Rows
     ) -> some View {
         VStack(alignment: .leading, spacing: scaled(5)) {
-            HStack {
-                Text(title)
-                Spacer()
-                Text("\(count)")
-                    .monospacedDigit()
-            }
-            .font(MonknotTypography.groupHeader(theme: theme, zoomScale: zoomScale))
-            .foregroundStyle(theme.tertiaryForegroundColor)
-            .padding(.horizontal, scaled(MonknotMetrics.rowPaddingBase))
+            Text(title)
+                .font(MonknotTypography.groupHeader(theme: theme, zoomScale: zoomScale))
+                .foregroundStyle(theme.tertiaryForegroundColor)
+                .padding(.horizontal, scaled(MonknotMetrics.rowPaddingBase))
             rows()
         }
     }
@@ -235,10 +217,10 @@ struct MarkdownLinkInspectionPanel: View {
         }
     }
 
-    private func issueSystemImage(_ kind: MarkdownOutgoingLinkIssueKind) -> String {
+    private func issueIcon(_ kind: MarkdownOutgoingLinkIssueKind) -> MonknotIcon {
         switch kind {
-        case .missing: return "link"
-        case .ambiguous: return "arrow.triangle.branch"
+        case .missing: return .unlink
+        case .ambiguous: return .ambiguous
         }
     }
 }
@@ -247,7 +229,7 @@ struct MarkdownLinkInspectionPanel: View {
 /// takes two lines. Its glyph rests at `ink3` and its title at `ink2`, both `ink` while the row is
 /// hovered or held, as every list row's (`MonknotListRowLabel`).
 private struct MarkdownLinkRowLabel: View {
-    let systemImage: String
+    let icon: MonknotIcon
     let title: String
     let detail: String
     let theme: AppTheme
@@ -260,20 +242,17 @@ private struct MarkdownLinkRowLabel: View {
 
     var body: some View {
         HStack(alignment: .firstTextBaseline, spacing: scaled(MonknotMetrics.rowGlyphGapBase)) {
-            MonknotFileKindGlyph(systemImage: systemImage, theme: theme, zoomScale: zoomScale)
-                .monknotStateStyle(theme.sidebarColor(
+            MonknotRowGlyph(icon: icon, theme: theme, zoomScale: zoomScale)
+                .foregroundStyle(theme.sidebarColor(
                     theme.foregroundColor,
                     opacity: isHighlighted ? 1 : theme.glyphInkOpacity
                 ))
             VStack(alignment: .leading, spacing: scaled(2)) {
-                Text(title)
-                    .font(MonknotTypography.rowTitle(theme: theme, zoomScale: zoomScale))
-                    .monknotStateStyle(theme.sidebarColor(
+                MonknotRowName(name: title, theme: theme, zoomScale: zoomScale)
+                    .foregroundStyle(theme.sidebarColor(
                         theme.foregroundColor,
                         opacity: isHighlighted ? 1 : theme.labelInkOpacity
                     ))
-                    .lineLimit(1)
-                    .truncationMode(.middle)
                 Text(detail)
                     .font(MonknotTypography.rowDetail(theme: theme, zoomScale: zoomScale))
                     .foregroundStyle(theme.tertiaryForegroundColor)

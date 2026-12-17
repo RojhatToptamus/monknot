@@ -13,7 +13,7 @@ struct MonknotApp: App {
     @StateObject private var workspaceRestoration = InitialWorkspaceRestorationCoordinator()
     @StateObject private var workspaceLibrary = WorkspaceLibraryStore()
     @StateObject private var themeStore = ThemeSettingsStore()
-    @AppStorage("Monknot.themePreference") private var themePreferenceRawValue = ThemePreference.defaultValue.rawValue
+    @StoredPreference("Monknot.themePreference") private var themePreferenceRawValue = ThemePreference.defaultValue.rawValue
     private let workspaceWindowRequests = WorkspaceWindowRequestCenter.shared
     private let updaterController = SPUStandardUpdaterController(
         startingUpdater: true,
@@ -110,7 +110,7 @@ private struct MonknotWindowRootView: View {
     @ObservedObject var workspaceRestoration: InitialWorkspaceRestorationCoordinator
     let workspaceWindowRequests: WorkspaceWindowRequestCenter
     let terminationCoordinator: ApplicationTerminationCoordinator
-    @AppStorage("Monknot.reopenLastWorkspace") private var reopenLastWorkspace = true
+    @StoredPreference("Monknot.reopenLastWorkspace") private var reopenLastWorkspace = true
     @State private var didHandleInitialRequest = false
     @State private var reusableWindowHandlerID = UUID()
     @State private var hostingWindow = HostingWindowReference()
@@ -261,6 +261,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         // Monknot has its own document tabs; the system's window tabs (Show Tab Bar, Merge All
         // Windows) would offer a second, conflicting kind.
         NSWindow.allowsAutomaticWindowTabbing = false
+        // The View menu has its own Enter Full Screen; AppKit would add a second one.
+        UserDefaults.standard.register(defaults: ["NSFullScreenMenuItemEverywhere": false])
         // Before launch finishes, so a Finder service request that launches the app is delivered.
         NSApp.servicesProvider = self
     }
@@ -320,7 +322,6 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             item.target = self
             item.representedObject = workspace.path
             item.toolTip = workspace.path
-            item.image = icon(forWorkspacePath: workspace.path)
             menu.addItem(item)
         }
 
@@ -414,11 +415,5 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             return FileManager.default.fileExists(atPath: entry.path, isDirectory: &isDirectory) &&
                 isDirectory.boolValue
         }
-    }
-
-    private func icon(forWorkspacePath path: String) -> NSImage {
-        let icon = NSWorkspace.shared.icon(forFile: path)
-        icon.size = NSSize(width: 16, height: 16)
-        return icon
     }
 }

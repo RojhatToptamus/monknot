@@ -18,6 +18,10 @@ struct DocumentViewportState: Codable, Equatable {
     var textSelection: DocumentTextSelection?
     var markdownPreviewScrollPosition: DocumentScrollPosition?
     var htmlPreviewScrollPosition: DocumentScrollPosition?
+    /// The part of the page's address after `#`: the section or slide it showed.
+    var htmlPreviewFragment: String?
+    /// The page's own zoom; nil is its actual size.
+    var htmlPreviewZoom: Double?
     var pdfViewportState: PDFDocumentViewportState?
 }
 
@@ -115,6 +119,8 @@ enum DocumentViewportStateChange {
     case textSelection(DocumentTextSelection)
     case markdownPreviewScrollPosition(DocumentScrollPosition)
     case htmlPreviewScrollPosition(DocumentScrollPosition)
+    case htmlPreviewFragment(String?)
+    case htmlPreviewZoom(Double)
     case pdfViewportState(PDFDocumentViewportState)
 }
 

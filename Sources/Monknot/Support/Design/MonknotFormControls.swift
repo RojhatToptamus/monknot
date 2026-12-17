@@ -70,13 +70,21 @@ struct MonknotStepper: View {
     var step = 1.0
     let displayValue: String
     var suffix = ""
+    /// Makes the value a button that goes back to its default (a page's Actual Size).
+    var onReset: Reset?
     let theme: AppTheme
     let zoomScale: Double
+
+    struct Reset {
+        let label: String
+        let isDisabled: Bool
+        let action: () -> Void
+    }
 
     var body: some View {
         HStack(spacing: MonknotMetrics.interfaceDensity(2, theme: theme, zoomScale: zoomScale)) {
             MonknotIconButton(
-                systemImage: "minus",
+                icon: .minus,
                 label: "Decrease \(title)",
                 theme: theme,
                 zoomScale: zoomScale,
@@ -85,15 +93,18 @@ struct MonknotStepper: View {
                 focusRingPlacement: .contained,
                 action: decrement
             )
-            Text(suffix.isEmpty ? displayValue : "\(displayValue) \(suffix)")
-                .font(MonknotTypography.rowTitle(theme: theme, zoomScale: zoomScale))
-                .monospacedDigit()
-                .foregroundStyle(theme.foregroundColor)
-                .lineLimit(1)
-                .frame(minWidth: MonknotMetrics.interfaceDensity(40, theme: theme, zoomScale: zoomScale))
-                .accessibilityHidden(true)
+            if let onReset {
+                Button(action: onReset.action) { valueText.contentShape(Rectangle()) }
+                    .buttonStyle(.plain)
+                    .disabled(onReset.isDisabled)
+                    .help(onReset.label)
+                    .accessibilityLabel(onReset.label)
+                    .monknotPointerCursor(enabled: !onReset.isDisabled)
+            } else {
+                valueText
+            }
             MonknotIconButton(
-                systemImage: "plus",
+                icon: .plus,
                 label: "Increase \(title)",
                 theme: theme,
                 zoomScale: zoomScale,
@@ -119,6 +130,16 @@ struct MonknotStepper: View {
             @unknown default: break
             }
         }
+    }
+
+    private var valueText: some View {
+        Text(suffix.isEmpty ? displayValue : "\(displayValue) \(suffix)")
+            .font(MonknotTypography.rowTitle(theme: theme, zoomScale: zoomScale))
+            .monospacedDigit()
+            .foregroundStyle(theme.foregroundColor)
+            .lineLimit(1)
+            .frame(minWidth: MonknotMetrics.interfaceDensity(40, theme: theme, zoomScale: zoomScale))
+            .accessibilityHidden(true)
     }
 
     private func increment() {
@@ -163,7 +184,8 @@ struct MonknotSlider: View {
     let range: ClosedRange<Double>
     var step: Double?
     let valueDescription: String
-    var hint: String?
+    /// Keyboard focus came or went, for a popover whose arrow keys would otherwise be its own.
+    var onFocusChange: ((Bool) -> Void)?
     let theme: AppTheme
     let zoomScale: Double
 
@@ -217,8 +239,8 @@ struct MonknotSlider: View {
             accessibilitySlider
                 .accessibilityLabel(title)
                 .accessibilityValue(valueDescription)
-                .accessibilityHint(hint ?? "")
         }
+        .onChange(of: isFocused) { _, focused in onFocusChange?(focused) }
         .monknotPointerCursor(enabled: isEnabled)
     }
 

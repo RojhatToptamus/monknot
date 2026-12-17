@@ -2,7 +2,7 @@ import Foundation
 import XCTest
 @testable import MonknotCore
 
-final class ThemePreferenceTests: MarkdownRenderServiceTestCase {
+final class ThemePreferenceTests: XCTestCase {
     func testNewUsersDefaultToHarborDarkWithoutReplacingSavedPreferences() {
         XCTAssertEqual(ThemePreference.defaultValue, .dark)
         XCTAssertEqual(ThemePreference.resolved(rawValue: nil), .dark)

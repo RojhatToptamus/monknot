@@ -37,8 +37,8 @@ final class MonknotControlTests: XCTestCase {
     /// controls stay one height side by side; parts rounded separately drift a point apart.
     func testEvery28PointControlMeasuresOneRoundingOf28AtEveryZoom() {
         let symbols = [
-            MonknotSegmentOption(id: "source", systemImage: "text.alignleft", accessibilityLabel: "Source"),
-            MonknotSegmentOption(id: "preview", systemImage: "eye", accessibilityLabel: "Preview"),
+            MonknotSegmentOption(id: "source", icon: .source, accessibilityLabel: "Source"),
+            MonknotSegmentOption(id: "preview", icon: .preview, accessibilityLabel: "Preview"),
         ]
         let words = [
             MonknotSegmentOption(id: "light", title: "Light"),
@@ -56,29 +56,14 @@ final class MonknotControlTests: XCTestCase {
                     ("pop-up", height(MonknotPopUpButton(label: "Page size", selection: .constant("a4"), items: items, theme: theme, zoomScale: zoom))),
                     ("stepper", height(MonknotStepper(title: "Size", value: .constant(14), range: 6...144, displayValue: "14", theme: theme, zoomScale: zoom))),
                     ("field", height(TextField("Name", text: .constant("")).textFieldStyle(.plain).monknotField(isFocused: false, theme: theme, zoomScale: zoom))),
-                    ("icon button", height(MonknotIconButton(systemImage: "plus", label: "Add", theme: theme, zoomScale: zoom, action: {}))),
-                    ("menu button", height(MonknotMenuButton(systemImage: "ellipsis", label: "More", theme: theme, zoomScale: zoom, commands: []))),
+                    ("icon button", height(MonknotIconButton(icon: .plus, label: "Add", theme: theme, zoomScale: zoom, action: {}))),
+                    ("menu button", height(MonknotMenuButton(icon: .more, label: "More", theme: theme, zoomScale: zoom, commands: []))),
                     ("push button", height(MonknotActionButton(title: "Revert", role: .secondary, theme: theme, zoomScale: zoom, size: .bar, action: {}))),
-                    ("tab", height(MonknotTab(title: "Note.md", systemImage: "doc.text", isSelected: true, placement: .chrome, theme: theme, zoomScale: zoom, select: {}))),
+                    ("tab", height(MonknotTab(title: "Note.md", icon: .note, isSelected: true, placement: .chrome, theme: theme, zoomScale: zoom, select: {}))),
                 ]
                 for (name, value) in measured {
                     XCTAssertEqual(value, control, accuracy: 0.01, "\(name) at zoom \(zoom)")
                 }
-            }
-        }
-    }
-
-    /// design.md §6: a bar's groups sit one rounding of 8 apart at every zoom, the gap view taking what
-    /// the bar's two item gaps leave.
-    func testBarGroupsSitOneRoundingOfEightApartAtEveryZoom() {
-        for theme in themes {
-            for zoom in WorkspaceZoomPolicy.supportedLevels {
-                XCTAssertEqual(
-                    MonknotBarGroupGap.width(theme: theme, zoomScale: zoom)
-                        + 2 * MonknotMetrics.interfaceDensity(MonknotMetrics.barItemGapBase, theme: theme, zoomScale: zoom),
-                    MonknotMetrics.interfaceDensity(MonknotMetrics.barGroupGapBase, theme: theme, zoomScale: zoom),
-                    "zoom \(zoom)"
-                )
             }
         }
     }
@@ -98,25 +83,6 @@ final class MonknotControlTests: XCTestCase {
         }
     }
 
-    /// design.md §5.1: an open button (its menu or popover showing) holds the press fill and an ink
-    /// glyph until it closes, as a pop-up does, and a disabled one still draws nothing.
-    func testAnOpenIconButtonHoldsThePressFillAndInk() {
-        for theme in themes {
-            XCTAssertEqual(
-                MonknotIconButton.fill(isActive: false, isOpen: true, drawsActiveBackground: true, isHovered: false, isPressed: false, isDisabled: false),
-                .pressed
-            )
-            XCTAssertEqual(
-                MonknotIconButton.fill(isActive: true, isOpen: true, drawsActiveBackground: true, isHovered: true, isPressed: false, isDisabled: false),
-                .pressed,
-                "Open wins over on and hover"
-            )
-            XCTAssertNil(MonknotIconButton.fill(isActive: false, isOpen: true, drawsActiveBackground: true, isHovered: false, isPressed: false, isDisabled: true))
-            XCTAssertEqual(MonknotIconButton.iconColor(theme: theme, isActive: false, isOpen: true, isHovered: false, isDisabled: false), theme.foregroundColor)
-            XCTAssertEqual(MonknotIconButton.iconColor(theme: theme, isActive: false, isOpen: true, isHovered: false, isDisabled: true), theme.disabledForegroundColor)
-        }
-    }
-
     /// A pop-up's menu is Monknot's menu (design.md §5.3): its values, the current one checked, then its
     /// commands after a separator. Highlighting a value previews it when asked, closing without a
     /// choice restores the value it opened with, a chosen value shows at once and commits as the menu
@@ -128,7 +94,7 @@ final class MonknotControlTests: XCTestCase {
             var isPresented = true
             var previews: [String] = []
             var cancels = 0
-            var strokeWidthRequests = 0
+            var commands = 0
         }
         let recorder = Recorder()
         let presenter = MonknotMenuPresenter(
@@ -139,7 +105,7 @@ final class MonknotControlTests: XCTestCase {
                 MonknotPopUpItem(id: "harbor-light", title: "Harbor"),
                 MonknotPopUpItem(id: "forge-light", title: "Forge"),
             ],
-            actionGroups: [[MonknotPopUpAction(title: "Stroke Width…") { recorder.strokeWidthRequests += 1 }]],
+            actionGroups: [[MonknotPopUpAction(title: "More…") { recorder.commands += 1 }]],
             previewsSelection: true,
             onPreviewSelection: { recorder.previews.append($0) },
             onCancelPreview: { recorder.cancels += 1 },
@@ -149,10 +115,10 @@ final class MonknotControlTests: XCTestCase {
         let coordinator = presenter.makeCoordinator()
 
         let entries = coordinator.makeEntries()
-        XCTAssertEqual(entries.map { $0.item?.title ?? "-" }, ["Harbor", "Forge", "-", "Stroke Width…"])
+        XCTAssertEqual(entries.map { $0.item?.title ?? "-" }, ["Harbor", "Forge", "-", "More…"])
         XCTAssertEqual(entries.map { $0.item?.isChecked ?? false }, [true, false, false, false])
         XCTAssertEqual(entries.map { $0.item?.isValue ?? false }, [true, true, false, false], "Commands follow the values after a separator")
-        XCTAssertTrue(entries.compactMap(\.item).allSatisfy { $0.systemImage == nil && $0.swatch == nil }, "Plain names have no glyph column")
+        XCTAssertTrue(entries.compactMap(\.item).allSatisfy { $0.icon == nil }, "Plain names have no glyph column")
 
         coordinator.highlight(1)
         XCTAssertEqual(recorder.previewed, "forge-light")
@@ -179,52 +145,25 @@ final class MonknotControlTests: XCTestCase {
         XCTAssertEqual(third.map { $0.item?.isChecked ?? false }, [false, true, false, false], "The new value is checked")
         coordinator.finishTracking(chosen: 3)
         third[3].item?.perform()
-        XCTAssertEqual(recorder.strokeWidthRequests, 1)
+        XCTAssertEqual(recorder.commands, 1)
         XCTAssertEqual(recorder.selection, "forge-light", "A command is not a value")
         XCTAssertEqual(recorder.cancels, 2, "A command cancels a preview, as closing does")
     }
 
-    /// A pop-up's values carry their glyph or swatch into the menu's glyph column.
-    func testPopUpMenuShowsAToolsGlyphAndAColoursSwatch() {
+    /// A pop-up's values carry their glyph into the menu's glyph column.
+    func testPopUpMenuShowsAToolsGlyph() {
         let presenter = MonknotMenuPresenter(
             isPresented: .constant(true),
             selection: .constant("pen"),
             items: [
-                MonknotPopUpItem(id: "pen", title: "Draw", systemImage: "pencil.tip"),
-                MonknotPopUpItem(id: "yellow", title: "Yellow", swatch: .yellow),
+                MonknotPopUpItem(id: "pen", title: "Draw", icon: .pen),
             ],
             theme: .defaultDark,
             zoomScale: 1
         )
         let entries = presenter.makeCoordinator().makeEntries()
-        XCTAssertEqual(entries.first?.item?.systemImage, "pencil.tip")
-        XCTAssertEqual(entries.last?.item?.swatch, .yellow)
+        XCTAssertEqual(entries.first?.item?.icon, .pen)
         XCTAssertTrue(MonknotContextMenuLayout(entries: entries, theme: .defaultDark, zoomScale: 1).hasGlyphColumn)
-    }
-
-    /// A menu button's menu ("More"): groups of commands with their glyphs, separated, each enabled or
-    /// not, and nothing checked.
-    func testMenuButtonCommandsAreGroupedWithTheirGlyphsAndEnabledState() {
-        var undone = 0
-        let presenter = MonknotMenuPresenter(
-            isPresented: .constant(true),
-            actionGroups: [
-                [
-                    MonknotPopUpAction(title: "Undo", systemImage: "arrow.uturn.backward", isEnabled: true) { undone += 1 },
-                    MonknotPopUpAction(title: "Redo", systemImage: "arrow.uturn.forward", isEnabled: false) {},
-                ],
-                [MonknotPopUpAction(title: "Highlight Selection", systemImage: "highlighter") {}],
-            ],
-            theme: .defaultLight,
-            zoomScale: 1
-        )
-        let entries = presenter.makeCoordinator().makeEntries()
-        XCTAssertEqual(entries.map { $0.item?.title ?? "-" }, ["Undo", "Redo", "-", "Highlight Selection"])
-        XCTAssertEqual(entries.compactMap(\.item).map(\.isEnabled), [true, false, true])
-        XCTAssertTrue(entries.compactMap(\.item).allSatisfy { $0.systemImage != nil && !$0.isChecked && !$0.isValue })
-        XCTAssertFalse(MonknotContextMenuLayout(entries: entries, theme: .defaultLight, zoomScale: 1).reservesCheck)
-        entries[0].item?.perform()
-        XCTAssertEqual(undone, 1)
     }
 
     /// design.md §5.7: dragging, the arrow keys and VoiceOver all set the slider through one path that
@@ -304,13 +243,5 @@ final class MonknotControlTests: XCTestCase {
         XCTAssertEqual(WorkspaceZoomPolicy.zoom(steppingToLevel: 6, from: 1.3), 1.5)
         XCTAssertEqual(WorkspaceZoomPolicy.zoom(steppingToLevel: 4, from: 1.3), 1.25)
         XCTAssertEqual(WorkspaceZoomPolicy.zoom(steppingToLevel: 7, from: 2), 2)
-    }
-
-    /// design.md §1.2: `danger` is the theme's removed colour, `dangersoft` it at 12 / 10 %.
-    func testDangerTokensFollowTheDerivation() {
-        for theme in themes {
-            XCTAssertEqual(theme.dangerColor, Color(hex: theme.semanticColors.diffRemoved))
-            XCTAssertEqual(theme.dangerSoftFillColor, theme.dangerColor.opacity(theme.isDark ? 0.12 : 0.10))
-        }
     }
 }

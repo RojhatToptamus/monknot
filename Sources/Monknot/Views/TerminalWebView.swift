@@ -164,7 +164,7 @@ final class TerminalWKWebView: WKWebView {
 /// Shows a terminal session. The xterm web view belongs to the session's `TerminalWebController`, so
 /// hiding the drawer or switching terminal tabs only moves it out of the window: the screen, its modes
 /// and the scrollback stay exactly as the program left them.
-struct TerminalWebView: NSViewRepresentable {
+struct TerminalWebView: FillingViewRepresentable {
     let session: TerminalSessionStore
     let theme: AppTheme
     let fontSize: CGFloat

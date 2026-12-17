@@ -2,20 +2,19 @@ import MonknotCore
 import SwiftUI
 
 /// The overlay sheet's geometry (design.md §5.7): a 44 header, the editor's menu rows at 34 inside the
-/// menu's 6 inset and 1 apart, and the menu's 32 footer. The header's glyph and query sit on the rows'
+/// menu's 6 inset and 1 apart, and a 32 line for an error. The header's glyph and query sit on the rows'
 /// glyph and text columns (6 inset + 8 padding, then 18 + 10).
 enum MonknotCommandOverlayMetrics {
     static let headerHeightBase: CGFloat = 44
     static let rowHeightBase: CGFloat = MonknotMetrics.overlayRowHeightBase
-    static let footerHeightBase: CGFloat = 32
+    static let noteHeightBase: CGFloat = 32
     static let rowGapBase: CGFloat = 1
-    /// The rows' glyph column starts here, so the header's glyph and the footer's first hint do too.
+    /// The rows' glyph column starts here, so the header's glyph does too.
     static let contentInsetBase: CGFloat = MonknotMetrics.menuListInsetBase + MonknotMetrics.menuRowPaddingBase
 
-    /// The height that shows `rows` result rows (at most eight) under the header, plus the footer.
+    /// The height that shows `rows` result rows (at most eight) under the header.
     static func panelHeight(
         rows: Int,
-        hasFooter: Bool,
         theme: AppTheme,
         zoomScale: Double
     ) -> CGFloat {
@@ -23,10 +22,8 @@ enum MonknotCommandOverlayMetrics {
         let list = rows == 0
             ? 72
             : visibleRows * rowHeightBase + (visibleRows - 1) * rowGapBase + 2 * MonknotMetrics.menuListInsetBase
-        // The footer draws its own separator inside its height.
-        let footer = hasFooter && rows > 0 ? footerHeightBase : 0
         return MonknotMetrics.interfaceDensity(
-            headerHeightBase + 1 + list + footer,
+            headerHeightBase + 1 + list,
             theme: theme,
             zoomScale: zoomScale
         )
@@ -76,7 +73,7 @@ struct MonknotCommandOverlay<Content: View>: View {
 /// An overlay's 44 header: a glyph in the rows' glyph column, the query (13, as every field) on their
 /// text edge, and Close.
 struct MonknotCommandOverlayField: View {
-    let systemImage: String
+    let icon: MonknotIcon
     let placeholder: String
     @Binding var text: String
     let isFocused: FocusState<Bool>.Binding
@@ -92,7 +89,7 @@ struct MonknotCommandOverlayField: View {
 
     var body: some View {
         HStack(spacing: scaled(MonknotMetrics.menuRowGlyphGapBase)) {
-            MonknotFileKindGlyph(systemImage: systemImage, theme: theme, zoomScale: zoomScale)
+            MonknotRowGlyph(icon: icon, theme: theme, zoomScale: zoomScale)
                 .foregroundStyle(theme.tertiaryForegroundColor)
                 .accessibilityHidden(true)
 
@@ -148,7 +145,7 @@ private struct MonknotCommandOverlayHeaderLayout: ViewModifier {
     }
 }
 
-/// The line between an overlay's header, results and footer: `line2`, edge to edge.
+/// The line between an overlay's header and its results: `line2`, edge to edge.
 struct MonknotCommandOverlaySeparator: View {
     let theme: AppTheme
 
@@ -203,7 +200,7 @@ struct MonknotCommandOverlayResults<Item: Identifiable, Row: View>: View {
     let items: [Item]
     let selectedIndex: Int
     let emptyTitle: String
-    let emptyMessage: String
+    var emptyMessage: String?
     let theme: AppTheme
     let zoomScale: Double
     /// The pointer moved onto the row at this index: it takes the highlight, so the pointer and the
@@ -254,57 +251,9 @@ struct MonknotCommandOverlayResults<Item: Identifiable, Row: View>: View {
     }
 }
 
-/// Keyboard hints under a list: each key sequence as a quiet shortcut label with its action beside it
-/// in plain text (design.md §4.4 keeps words out of the label), and an optional count at the end.
-struct MonknotCommandOverlayFooter: View {
-    struct Hint: Hashable {
-        let keys: String
-        let action: String
-    }
-
-    let hints: [Hint]
-    var trailing: String? = nil
-    let theme: AppTheme
-    let zoomScale: Double
-
-    private func scaled(_ base: CGFloat) -> CGFloat {
-        MonknotMetrics.interfaceDensity(base, theme: theme, zoomScale: zoomScale)
-    }
-
-    /// The editor's menu footer (editor.css `.mk-menu-footer`): 32 tall, hints 14 apart, each key 5
-    /// from its action, a `line2` rule above.
-    var body: some View {
-        HStack(spacing: scaled(14)) {
-            ForEach(hints, id: \.self) { hint in
-                HStack(spacing: scaled(5)) {
-                    MonknotShortcutLabel(shortcut: hint.keys, theme: theme, zoomScale: zoomScale)
-                    Text(hint.action)
-                        .font(MonknotTypography.rowDetail(theme: theme, zoomScale: zoomScale))
-                        .foregroundStyle(theme.tertiaryForegroundColor)
-                }
-                .accessibilityElement(children: .combine)
-            }
-
-            Spacer(minLength: 0)
-
-            if let trailing {
-                Text(trailing)
-                    .font(MonknotTypography.rowDetail(theme: theme, zoomScale: zoomScale))
-                    .monospacedDigit()
-                    .foregroundStyle(theme.tertiaryForegroundColor)
-            }
-        }
-        .padding(.horizontal, scaled(MonknotCommandOverlayMetrics.contentInsetBase))
-        .frame(height: scaled(MonknotCommandOverlayMetrics.footerHeightBase))
-        .overlay(alignment: .top) {
-            MonknotCommandOverlaySeparator(theme: theme)
-        }
-    }
-}
-
 struct MonknotCommandOverlayEmptyState: View {
     let title: String
-    let message: String
+    let message: String?
     let theme: AppTheme
     let zoomScale: Double
 
@@ -317,9 +266,11 @@ struct MonknotCommandOverlayEmptyState: View {
             Text(title)
                 .font(MonknotTypography.panelTitle(theme: theme, zoomScale: zoomScale))
                 .foregroundStyle(theme.foregroundColor)
-            Text(message)
-                .font(MonknotTypography.rowDetail(theme: theme, zoomScale: zoomScale))
-                .foregroundStyle(theme.tertiaryForegroundColor)
+            if let message {
+                Text(message)
+                    .font(MonknotTypography.rowDetail(theme: theme, zoomScale: zoomScale))
+                    .foregroundStyle(theme.tertiaryForegroundColor)
+            }
         }
         .frame(maxWidth: .infinity, alignment: .leading)
         .padding(.horizontal, scaled(MonknotCommandOverlayMetrics.contentInsetBase))
@@ -335,7 +286,7 @@ struct MonknotCommandOverlayCloseButton: View {
 
     var body: some View {
         MonknotIconButton(
-            systemImage: "xmark",
+            icon: .close,
             label: "Close",
             theme: theme,
             zoomScale: zoomScale,

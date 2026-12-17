@@ -409,6 +409,30 @@ final class MarkdownEditorWebView: PaneTransitionWebView {
         }
     }
 
+    /// WebKit's own spelling and grammar marks in the page follow Check Spelling While Typing and
+    /// Check Grammar While Typing, as the text view's do in Source, so a mistake the writer types
+    /// past keeps its underline and its suggestions in the context menu. A web view starts with
+    /// WebKit's continuous checking off (WebKit reads `WebContinuousSpellCheckingEnabled`, which
+    /// nothing set), so before this the page marked nothing; the page's `spellcheck` attribute only
+    /// chooses where the marks may go. WebKit's automatic spelling correction stays off, as in
+    /// Source: only Flow changes the text, through source patches. WebKit keeps one setting for
+    /// the app, changed here through the actions the Edit menu's Spelling items send.
+    func applyNativeTextChecking(spelling: Bool, grammar: Bool) {
+        setWebKitChecking("toggleAutomaticSpellingCorrection:", to: false)
+        setWebKitChecking("toggleContinuousSpellChecking:", to: spelling)
+        setWebKitChecking("toggleGrammarChecking:", to: grammar)
+    }
+
+    private func setWebKitChecking(_ action: String, to enabled: Bool) {
+        let selector = NSSelectorFromString(action)
+        guard responds(to: selector) else { return }
+        let item = NSMenuItem(title: "", action: selector, keyEquivalent: "")
+        guard validateUserInterfaceItem(item) else { return }
+        if (item.state == .on) != enabled {
+            perform(selector, with: nil)
+        }
+    }
+
     @objc private func ignoreSpelling(_ item: NSMenuItem) {
         // WebKit reads which command this is from the item's tag and title, both unchanged.
         NSApp.sendAction(Self.webKitMenuAction, to: webKitMenuTarget, from: item)
@@ -421,30 +445,25 @@ final class MarkdownEditorWebView: PaneTransitionWebView {
     }
 }
 
-/// SF Symbols for the page's menus and toolbars, drawn once as alpha masks the page tints with the
-/// theme's ink. Sizes follow design.md §8: 15 beside a label, 17 alone in a button, and the chrome's
-/// 10 semibold secondary marks for a check and a chevron.
-enum MarkdownEditorSymbolAssets {
-    /// Glyphs beside a label in the slash, block, Turn Into, Align, callout and table menus (15 nominal).
-    static let menuSymbols = [
-        "textformat", "list.bullet", "list.number", "checklist", "chevron.right.square", "doc",
-        "text.bubble", "text.quote", "tablecells", "minus", "arrow.up.right.square", "photo",
-        "play.rectangle", "speaker.wave.2", "chevron.left.forwardslash.chevron.right", "paperclip",
-        "bookmark", "list.bullet.rectangle", "calendar", "face.smiling", "info.circle", "lightbulb",
-        "exclamationmark.bubble", "exclamationmark.triangle", "exclamationmark.octagon",
-        "arrow.triangle.2.circlepath", "plus.square.on.square", "doc.on.doc", "arrow.up", "arrow.down",
-        "arrow.up.to.line", "arrow.down.to.line", "arrow.left.to.line", "arrow.right.to.line", "trash",
-        "magnifyingglass", "doc.text", "link", "text.alignleft", "text.aligncenter", "text.alignright"
+/// The glyphs of the page's menus and toolbars, drawn once as alpha masks the page tints with the
+/// theme's ink, at the chrome's sizes (`MonknotGlyphSize`).
+enum MarkdownEditorIconAssets {
+    /// Beside a label in the slash, block, Turn Into, Align, callout and table menus.
+    static let menuIcons: [MonknotIcon] = [
+        .textStyle, .bulletedList, .numberedList, .checklist, .toggleList, .page, .callout, .quote, .table,
+        .divider, .pageLink, .image, .video, .sound, .code, .attachment, .bookmark, .contents, .calendar,
+        .emoji, .info, .tip, .important, .warning, .caution, .turnInto, .duplicate, .copy, .arrowUp,
+        .arrowDown, .rowAbove, .rowBelow, .columnLeft, .columnRight, .trash, .search, .note, .link,
+        .alignLeft, .alignCenter, .alignRight
     ]
-    /// Glyphs alone in a format bar, media bar or link card button (17 nominal).
-    static let toolSymbols = [
-        "bold", "italic", "strikethrough", "curlybraces", "link", "arrow.up.right.square",
-        MonknotWorkspaceIcons.rename, "trash", "link.badge.minus", "text.alignleft", "text.aligncenter",
-        "text.alignright"
+    /// Alone in a format bar, media bar or link card button.
+    static let toolIcons: [MonknotIcon] = [
+        .bold, .italic, .strikethrough, .inlineCode, .link, .openLink, .rename, .trash, .unlink,
+        .alignLeft, .alignCenter, .alignRight
     ]
-    /// A menu row's check and submenu chevron, the chevron of a dropdown and a callout's title: the
-    /// chrome's secondary marks (`MonknotSecondaryGlyph`), 10 semibold.
-    static let smallSymbols = ["checkmark", "chevron.right", "chevron.down"]
+    /// A menu row's check and submenu chevron, the chevron of a dropdown and a callout's title, and
+    /// the keys beside writing assistance's suggestions.
+    static let markIcons: [MonknotIcon] = [.check, .chevronRight, .chevronDown, .tabKey, .forward, .deleteKey]
 
     @MainActor private static var cached: [String: [String: Any]]?
 
@@ -453,58 +472,35 @@ enum MarkdownEditorSymbolAssets {
     static func icons() -> [String: [String: Any]] {
         if let cached { return cached }
         var result: [String: [String: Any]] = [:]
-        let sets: [(String, [String], CGFloat)] = [("menu", menuSymbols, 15), ("tool", toolSymbols, 17)]
-        for (context, names, nominal) in sets {
-            for name in names {
-                let resolved = MonknotSFSymbol.resolve(name, fallback: name == "link.badge.minus" ? "xmark" : "questionmark")
-                let pointSize = MonknotSymbolOptics.pointSizeBase(for: resolved, nominal: nominal)
-                if let icon = icon(resolved, pointSize: pointSize, weight: .regular) {
-                    result["\(context):\(name)"] = icon
-                }
-            }
-        }
-        for name in smallSymbols {
-            if let icon = icon(name, pointSize: MonknotMetrics.chevronPointSizeBase, weight: .semibold) {
-                result["small:\(name)"] = icon
+        let sets: [(String, [MonknotIcon], MonknotGlyphSize)] = [
+            ("menu", menuIcons, .row), ("tool", toolIcons, .bar), ("small", markIcons, .mark)
+        ]
+        for (context, icons, size) in sets {
+            for icon in icons {
+                result["\(context):\(icon.rawValue)"] = asset(icon, side: size.rawValue)
             }
         }
         cached = result
         return result
     }
 
-    private static func icon(_ name: String, pointSize: CGFloat, weight: NSFont.Weight) -> [String: Any]? {
-        guard let symbol = NSImage(systemSymbolName: name, accessibilityDescription: nil)?
-            .withSymbolConfiguration(NSImage.SymbolConfiguration(pointSize: pointSize, weight: weight))
-        else { return nil }
-        let size = symbol.size
-        guard size.width > 0, size.height > 0 else { return nil }
+    private static func asset(_ icon: MonknotIcon, side: CGFloat) -> [String: Any]? {
         // Four pixels per point stays sharp at 2× zoom on a Retina display.
-        let scale: CGFloat = 4
+        let pixels = Int(side * 4)
         guard let bitmap = NSBitmapImageRep(
-            bitmapDataPlanes: nil,
-            pixelsWide: Int(ceil(size.width * scale)),
-            pixelsHigh: Int(ceil(size.height * scale)),
-            bitsPerSample: 8,
-            samplesPerPixel: 4,
-            hasAlpha: true,
-            isPlanar: false,
-            colorSpaceName: .deviceRGB,
-            bytesPerRow: 0,
-            bitsPerPixel: 0
-        ) else { return nil }
-        bitmap.size = size
-        NSGraphicsContext.saveGraphicsState()
-        defer { NSGraphicsContext.restoreGraphicsState() }
-        guard let context = NSGraphicsContext(bitmapImageRep: bitmap) else { return nil }
-        NSGraphicsContext.current = context
-        symbol.draw(in: NSRect(origin: .zero, size: size))
-        context.flushGraphics()
+            bitmapDataPlanes: nil, pixelsWide: pixels, pixelsHigh: pixels, bitsPerSample: 8, samplesPerPixel: 4,
+            hasAlpha: true, isPlanar: false, colorSpaceName: .deviceRGB, bytesPerRow: 0, bitsPerPixel: 0
+        ), let context = NSGraphicsContext(bitmapImageRep: bitmap)?.cgContext else { return nil }
+        context.translateBy(x: 0, y: CGFloat(pixels))
+        context.scaleBy(x: 4, y: -4)
+        MonknotIconRenderer.draw(
+            icon,
+            in: CGRect(x: 0, y: 0, width: side, height: side),
+            lineWidth: MonknotGlyphSize.lineWidthBase,
+            context: context
+        )
         guard let png = bitmap.representation(using: .png, properties: [:]) else { return nil }
-        return [
-            "url": "data:image/png;base64,\(png.base64EncodedString())",
-            "width": Double(size.width),
-            "height": Double(size.height)
-        ]
+        return ["url": "data:image/png;base64,\(png.base64EncodedString())", "width": Double(side), "height": Double(side)]
     }
 }
 

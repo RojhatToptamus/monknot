@@ -35,19 +35,18 @@ final class SidebarDocumentFocusTests: FileOperationsTestCase {
         store.selectDocument(id: nil)
         for id in [b, a] {
             XCTAssertTrue(store.selectDocument(id: id))
-            let recorded = await wait(timeout: 3) { store.recentDocuments().contains { $0.documentID == id } }
+            let recorded = await waitUntil(timeout: 3) { store.recentDocuments().contains { $0.documentID == id } }
             XCTAssertTrue(recorded)
         }
-        try await Task.sleep(nanoseconds: 300_000_000)
         let tree = try XCTUnwrap(h.treeFrameInWindow())
         await h.click(at: NSPoint(x: tree.midX, y: tree.minY - 16))
-        try await Task.sleep(nanoseconds: 400_000_000)
+        let listed = await waitUntil { h.recentsRowPoints().count == 2 }
+        XCTAssertTrue(listed, "Recents lists both notes")
         let rows = h.recentsRowPoints()
-        XCTAssertEqual(rows.count, 2, "Recents lists both notes")
 
         XCTAssertTrue(h.window.makeFirstResponder(nil))
         await h.click(at: try XCTUnwrap(rows.last))
-        let opened = await wait { store.selectedDocumentID == b && !store.isBusy }
+        let opened = await waitUntil { store.selectedDocumentID == b && !store.isBusy }
         XCTAssertTrue(opened)
         XCTAssertEqual(h.openedDocumentFocus.last, .tree)
         XCTAssertTrue(h.window.firstResponder === h.treeDocumentView, "The tree takes focus")
@@ -64,46 +63,17 @@ final class SidebarDocumentFocusTests: FileOperationsTestCase {
         try write("# Note\n\nText.\n", "note.md", in: root)
         try write("# Other\n\nMore text.\n", "docs/other.md", in: root)
         try write("# Third\n\nNever opened.\n", "docs/third.md", in: root)
-        let defaultsName = "SidebarDocumentFocusTests.\(UUID().uuidString)"
-        let defaults = try XCTUnwrap(UserDefaults(suiteName: defaultsName))
-        defer { defaults.removePersistentDomain(forName: defaultsName) }
         let store = makeWorkspaceStore()
-        let host = NSHostingView(rootView: ContentView(
-            store: store,
-            themeStore: ThemeSettingsStore(defaults: defaults),
-            workspaceLibrary: WorkspaceLibraryStore(userDefaults: defaults),
-            terminationCoordinator: ApplicationTerminationCoordinator(),
-            initialLayout: .init(showsSidebar: true, showsTerminal: false)
-        ))
-        let window = KeyTestWindow(
-            contentRect: NSRect(x: 0, y: 0, width: 1_200, height: 760),
-            styleMask: [.titled, .closable, .resizable, .fullSizeContentView],
-            backing: .buffered,
-            defer: false
-        )
-        window.isReleasedWhenClosed = false
-        window.animationBehavior = .none
-        window.contentView = host
-        // The window stands in for the key window, as the app's is, so its focus handling runs.
-        let keyWindow = MonknotKeyFocus.window
-        MonknotKeyFocus.window = { [weak window] in window }
-        window.orderFrontRegardless()
+        let (window, host) = try showWorkspaceWindow(store, root: root)
         let pasteboard = makePasteboard()
-        defer {
-            pasteboard.releaseGlobally()
-            MonknotKeyFocus.window = keyWindow
-            window.orderOut(nil)
-            window.contentView = nil
-            UserDefaults.standard.removeObject(forKey: WorkspaceTreeExpansionPersistence().key(for: root))
-            WorkspaceTabStatePersistence().remove(for: root)
-        }
+        defer { pasteboard.releaseGlobally() }
 
         store.openWorkspace(root, selecting: root.appendingPathComponent("note.md"))
-        let opened = await wait(timeout: 10) { !store.isBusy && store.documentText.hasPrefix("# Note") }
+        let opened = await waitUntil(timeout: 10) { !store.isBusy && store.documentText.hasPrefix("# Note") }
         XCTAssertTrue(opened)
         store.testing_stopFileWatcher()
         var editor: NSView?
-        let editorShown = await wait(timeout: 15) {
+        let editorShown = await waitUntil(timeout: 15) {
             editor = Self.editingView(in: host, mode: mode)
             return editor != nil
         }
@@ -112,7 +82,7 @@ final class SidebarDocumentFocusTests: FileOperationsTestCase {
 
         // The folder's row opens it; then the note is being typed in.
         await click(try XCTUnwrap(rowCenter("docs", in: tree, store: store, root: root)), in: window)
-        let docsOpen = await wait { self.rowCenter("other.md", in: tree, store: store, root: root) != nil }
+        let docsOpen = await waitUntil { self.rowCenter("other.md", in: tree, store: store, root: root) != nil }
         XCTAssertTrue(docsOpen)
         window.makeFirstResponder(try XCTUnwrap(editor))
         XCTAssertTrue(MonknotNativePasteboardCommand.hasNativeEditingFocus)
@@ -121,7 +91,7 @@ final class SidebarDocumentFocusTests: FileOperationsTestCase {
         // has loaded and its view has mounted.
         let other = root.appendingPathComponent("docs/other.md").standardizedFileURL.path
         await click(try XCTUnwrap(rowCenter("other.md", in: tree, store: store, root: root)), in: window)
-        let switched = await wait(timeout: 10) { store.selectedDocumentID == other && !store.isBusy }
+        let switched = await waitUntil(timeout: 10) { store.selectedDocumentID == other && !store.isBusy }
         XCTAssertTrue(switched)
         try await Task.sleep(nanoseconds: 500_000_000)
         XCTAssertTrue(window.firstResponder === tree, "\(mode.rawValue): focus went to \(String(describing: window.firstResponder))")
@@ -136,7 +106,7 @@ final class SidebarDocumentFocusTests: FileOperationsTestCase {
         XCTAssertEqual(store.sidebarSelectionIDs, [third])
         XCTAssertEqual(store.selectedDocumentID, other, "↓ opens nothing")
         press("\u{F701}", keyCode: 125, modifiers: .command, in: window)
-        let typing = await wait {
+        let typing = await waitUntil {
             store.selectedDocumentID == third && store.documentText.hasPrefix("# Third")
                 && MonknotNativePasteboardCommand.hasNativeEditingFocus
         }
@@ -151,7 +121,7 @@ final class SidebarDocumentFocusTests: FileOperationsTestCase {
         pasteboard.clearContents()
         pasteboard.writeObjects([image])
         XCTAssertTrue(store.pasteFromPasteboard(pasteboard, into: target))
-        let pasted = await wait { self.names("docs", in: root).contains("Pasted Image.png") && !store.isBusy }
+        let pasted = await waitUntil { self.names("docs", in: root).contains("Pasted Image.png") && !store.isBusy }
         XCTAssertTrue(pasted)
         XCTAssertFalse(names("", in: root).contains("assets"))
         XCTAssertFalse(names("docs", in: root).contains("assets"))

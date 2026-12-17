@@ -7,23 +7,6 @@ import XCTest
 
 @MainActor
 final class PDFViewportPersistenceTests: PDFNavigatorTestCase {
-    func testDocumentLoadIdentityReloadsSameURLOnlyWhenContentVersionChanges() {
-        let url = URL(fileURLWithPath: "/workspace/notes/../Paper.pdf")
-        let first = PDFDocumentLoadIdentity(url: url, contentVersion: 4)
-
-        XCTAssertEqual(
-            first,
-            PDFDocumentLoadIdentity(
-                url: URL(fileURLWithPath: "/workspace/Paper.pdf"),
-                contentVersion: 4
-            )
-        )
-        XCTAssertNotEqual(
-            first,
-            PDFDocumentLoadIdentity(url: url, contentVersion: 5)
-        )
-    }
-
     func testNavigatorSkipsRedundantAppearanceReloadButStillUpdatesThumbnailWidth() {
         let navigator = PDFNavigatorView(frame: NSRect(x: 0, y: 0, width: 248, height: 700))
         let metrics = PDFNavigatorMetrics(theme: .defaultLight, workspaceZoomScale: 1)
@@ -211,6 +194,13 @@ final class PDFViewportPersistenceTests: PDFNavigatorTestCase {
             in: container.pdfView,
             navigatorView: container.navigatorView
         ))
+        XCTAssertFalse(coordinator.loadDocumentIfNeeded(
+            url,
+            dirtyData: nil,
+            contentVersion: 1,
+            in: container.pdfView,
+            navigatorView: container.navigatorView
+        ), "An unchanged PDF is not read again")
         container.pdfView.reconcileEditBaselineCapture(hasDirtyData: false)
         let loadedPage = try XCTUnwrap(container.pdfView.document?.page(at: 0))
         let annotation = try XCTUnwrap(loadedPage.annotations.first(where: {

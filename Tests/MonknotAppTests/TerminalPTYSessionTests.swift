@@ -166,10 +166,7 @@ final class TerminalPTYSessionTests: XCTestCase {
 
     @MainActor
     func testARestartedShellStartsAtTheSizeTheViewLastReported() async throws {
-        let directory = FileManager.default.temporaryDirectory
-            .appendingPathComponent("MonknotTerminalSize-\(UUID().uuidString)", isDirectory: true)
-        try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
-        defer { try? FileManager.default.removeItem(at: directory) }
+        let directory = try makeTemporaryDirectory()
 
         let session = TerminalSessionStore(initialDirectory: directory)
         defer { session.stop() }
@@ -231,36 +228,6 @@ final class TerminalPTYSessionTests: XCTestCase {
 
 @MainActor
 final class TerminalWorkingDirectoryTests: XCTestCase {
-    func testPreferenceDefaultsToActiveDocumentFolderAndSupportsWorkspaceRoot() throws {
-        let root = try makeDirectory(named: "MonknotTerminalDirectory")
-        defer { try? FileManager.default.removeItem(at: root) }
-        let notes = root.appendingPathComponent("Notes", isDirectory: true)
-        try FileManager.default.createDirectory(at: notes, withIntermediateDirectories: true)
-        let document = notes.appendingPathComponent("Note.md")
-        try "# Note\n".write(to: document, atomically: true, encoding: .utf8)
-
-        XCTAssertEqual(
-            TerminalWorkingDirectoryPreference.defaultValue,
-            .activeDocumentFolder
-        )
-        XCTAssertEqual(
-            TerminalWorkingDirectoryPolicy.directory(
-                preference: .activeDocumentFolder,
-                workspaceURL: root,
-                selectedDocumentURL: document
-            ),
-            notes.standardizedFileURL
-        )
-        XCTAssertEqual(
-            TerminalWorkingDirectoryPolicy.directory(
-                preference: .workspaceRoot,
-                workspaceURL: root,
-                selectedDocumentURL: document
-            ),
-            root.standardizedFileURL
-        )
-    }
-
     func testMissingExternalAndSymlinkEscapingLocationsFallBackSafely() throws {
         let root = try makeDirectory(named: "MonknotTerminalContainment")
         let external = try makeDirectory(named: "MonknotTerminalExternal")

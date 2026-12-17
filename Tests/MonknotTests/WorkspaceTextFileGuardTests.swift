@@ -2,37 +2,26 @@ import XCTest
 @testable import MonknotCore
 
 final class WorkspaceTextFileGuardTests: XCTestCase {
-    func testReadUTF8TextLoadsSmallFile() throws {
-        let root = try makeTemporaryDirectory()
-        defer { try? FileManager.default.removeItem(at: root) }
-
-        let file = root.appendingPathComponent("note.md")
-        try "hello".write(to: file, atomically: true, encoding: .utf8)
-
-        let text = try WorkspaceTextFileGuard.readUTF8Text(from: file, cache: nil)
-        XCTAssertEqual(text, "hello")
-    }
-
-    func testReadUTF8TextRejectsOversizedFile() throws {
-        let root = try makeTemporaryDirectory()
-        defer { try? FileManager.default.removeItem(at: root) }
-
-        let file = root.appendingPathComponent("large.txt")
-        let payload = String(repeating: "a", count: 2048)
-        try payload.write(to: file, atomically: true, encoding: .utf8)
-
-        XCTAssertThrowsError(
-            try WorkspaceTextFileGuard.readUTF8Text(from: file, maxBytes: 1024, cache: nil)
-        ) { error in
-            guard case WorkspaceTextFileGuard.Error.fileTooLarge = error else {
-                return XCTFail("Expected fileTooLarge, got \(error)")
-            }
+    /// A file is read as text only when it is UTF-8 without NUL bytes and within the size asked for;
+    /// anything else says why it is not.
+    func testOnlyUTF8TextWithinTheLimitIsRead() throws {
+        for (name, bytes, expected) in [
+            ("text", Data("héllo".utf8), Result<String, WorkspaceTextFileGuard.Error>.success("héllo")),
+            ("an empty file", Data(), .success("")),
+            ("past the limit", Data(repeating: 0x61, count: 2048), .failure(.fileTooLarge(path: "note.txt", size: 2048, maxBytes: 1024))),
+            ("not UTF-8", Data([0xFF, 0xFE, 0x00, 0x00]), .failure(.unreadableEncoding(path: "note.txt"))),
+            ("UTF-8 with NUL bytes", Data([0x41, 0x00, 0x00, 0x01, 0x42, 0x00, 0x7F]), .failure(.binaryContent(path: "note.txt"))),
+        ] {
+            let file = try makeTemporaryDirectory().appendingPathComponent("note.txt")
+            try bytes.write(to: file)
+            let read = Result { try WorkspaceTextFileGuard.readUTF8Text(from: file, maxBytes: 1024, cache: nil) }
+                .mapError { $0 as! WorkspaceTextFileGuard.Error }
+            XCTAssertEqual(read, expected, name)
         }
     }
 
     func testReadUTF8TextEnforcesMaxBytesBeforeReturningCachedText() throws {
         let root = try makeTemporaryDirectory()
-        defer { try? FileManager.default.removeItem(at: root) }
 
         let file = root.appendingPathComponent("cached-large.txt")
         try String(repeating: "a", count: 2048).write(to: file, atomically: true, encoding: .utf8)
@@ -49,43 +38,10 @@ final class WorkspaceTextFileGuardTests: XCTestCase {
         }
     }
 
-    func testReadUTF8TextRejectsNonUTF8Encoding() throws {
-        let root = try makeTemporaryDirectory()
-        defer { try? FileManager.default.removeItem(at: root) }
-
-        let file = root.appendingPathComponent("binary.txt")
-        try Data([0xFF, 0xFE, 0x00, 0x00]).write(to: file)
-
-        XCTAssertThrowsError(
-            try WorkspaceTextFileGuard.readUTF8Text(from: file, cache: nil)
-        ) { error in
-            guard case WorkspaceTextFileGuard.Error.unreadableEncoding = error else {
-                return XCTFail("Expected unreadableEncoding, got \(error)")
-            }
-        }
-    }
-
-    func testReadUTF8TextRejectsBinaryDataThatIsValidUTF8() throws {
-        let root = try makeTemporaryDirectory()
-        defer { try? FileManager.default.removeItem(at: root) }
-
-        let file = root.appendingPathComponent("misnamed.txt")
-        try Data([0x41, 0x00, 0x00, 0x01, 0x42, 0x00, 0x7F]).write(to: file)
-
-        XCTAssertThrowsError(
-            try WorkspaceTextFileGuard.readUTF8Text(from: file, cache: nil)
-        ) { error in
-            guard case WorkspaceTextFileGuard.Error.binaryContent = error else {
-                return XCTFail("Expected binaryContent, got \(error)")
-            }
-        }
-    }
-
     /// A large binary under a source-like name is refused from its first bytes, and the cache
     /// remembers why, with that reason, until the file changes; text past the first bytes still reads.
     func testALargeBinaryIsRefusedFromItsFirstBytesAndRemembered() throws {
         let root = try makeTemporaryDirectory()
-        defer { try? FileManager.default.removeItem(at: root) }
         let cache = WorkspaceTextContentCache()
         let binary = root.appendingPathComponent("libcore.out2")
         let image = root.appendingPathComponent("scan.out2")
@@ -114,20 +70,9 @@ final class WorkspaceTextFileGuardTests: XCTestCase {
         XCTAssertEqual(try WorkspaceTextFileGuard.readUTF8Text(from: binary, cache: cache), "now text")
     }
 
-    func testReadUTF8TextOpensAnEmptyFile() throws {
-        let root = try makeTemporaryDirectory()
-        defer { try? FileManager.default.removeItem(at: root) }
-
-        let file = root.appendingPathComponent("empty.txt")
-        try Data().write(to: file)
-
-        XCTAssertEqual(try WorkspaceTextFileGuard.readUTF8Text(from: file, cache: nil), "")
-    }
-
     /// One file that is not text must not fail the whole search or replace; it simply has no matches.
     func testSearchAndReplaceSkipFilesThatAreNotUTF8Text() throws {
         let root = try makeTemporaryDirectory()
-        defer { try? FileManager.default.removeItem(at: root) }
 
         let note = root.appendingPathComponent("note.md")
         try "needle in a note\n".write(to: note, atomically: true, encoding: .utf8)
@@ -162,29 +107,8 @@ final class WorkspaceTextFileGuardTests: XCTestCase {
         XCTAssertEqual(try Data(contentsOf: latin1), try XCTUnwrap("needle café".data(using: .isoLatin1)))
     }
 
-    func testSearchSkipsOversizedTextDocuments() throws {
-        let root = try makeTemporaryDirectory()
-        defer { try? FileManager.default.removeItem(at: root) }
-
-        let file = root.appendingPathComponent("large.md")
-        try String(repeating: "needle ", count: 300).write(to: file, atomically: true, encoding: .utf8)
-
-        let documents = [WorkspaceDocument(url: file, rootURL: root)]
-        let cache = WorkspaceTextContentCache()
-
-        let batch = try WorkspaceSearchService(
-            maxMatches: 10,
-            maxMatchesPerFile: 10,
-            maxTextFileBytes: 1024,
-            textCache: cache
-        ).search(query: "needle", documents: documents)
-        XCTAssertTrue(batch.results.isEmpty)
-        XCTAssertEqual(batch.skippedLargeFileCount, 1)
-    }
-
     func testSavingKeepsAByteOrderMarkTheFileStartsWith() throws {
         let root = try makeTemporaryDirectory()
-        defer { try? FileManager.default.removeItem(at: root) }
         let byteOrderMark = Data([0xEF, 0xBB, 0xBF])
         let marked = root.appendingPathComponent("marked.md")
         let plain = root.appendingPathComponent("plain.md")
@@ -203,13 +127,5 @@ final class WorkspaceTextFileGuardTests: XCTestCase {
 
         XCTAssertEqual(try Data(contentsOf: marked), byteOrderMark + Data("# Newer".utf8))
         XCTAssertEqual(try Data(contentsOf: plain), Data("# New".utf8))
-    }
-
-    private func makeTemporaryDirectory() throws -> URL {
-        let url = FileManager.default.temporaryDirectory
-            .appendingPathComponent("monknot-text-guard-tests")
-            .appendingPathComponent(UUID().uuidString, isDirectory: true)
-        try FileManager.default.createDirectory(at: url, withIntermediateDirectories: true)
-        return url
     }
 }

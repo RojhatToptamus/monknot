@@ -2,7 +2,7 @@ import MonknotCore
 import SwiftUI
 
 /// The one tab (design.md §10.3), for files in the titlebar and terminal sessions in their card's bar:
-/// `10 padding · 15 glyph in the 18 column · 8 gap · 13 / 400 label · 10 padding`, 28 tall, radius 8,
+/// `10 padding · 18 glyph · 8 gap · 13 / 400 label · 10 padding`, 28 tall, radius 8,
 /// hugging its label, 3 apart, so a file reads the same in a tab as in a sidebar row.
 ///
 /// While the pointer is over a tab, its button (close, or a pinned file's unpin) takes the glyph's
@@ -12,7 +12,7 @@ import SwiftUI
 struct MonknotTab: View {
     /// Where the strip sits decides how the active tab stands out.
     enum Placement {
-        /// The titlebar: the active tab is the chip lifted out of the chrome (§5.5), its glyph `accent`.
+        /// The titlebar: the active tab is the chip lifted out of the chrome (§5.5).
         case chrome
         /// Inside a card (the terminal): the active tab takes the neutral `selected` fill, as a
         /// selected row does.
@@ -26,19 +26,19 @@ struct MonknotTab: View {
         case pinned
         case warning
 
-        var systemImage: String {
+        var icon: MonknotIcon {
             switch self {
-            case .pinned: return "pin.fill"
-            case .warning: return "exclamationmark.triangle.fill"
+            case .pinned: return .pinned
+            case .warning: return .warningFilled
             }
         }
     }
 
     /// The button that takes the glyph's place under the pointer: close, or on a pinned file a
-    /// `pin.slash` that unpins it (design.md §10.3).
+    /// pin struck through that unpins it (design.md §10.3).
     struct HoverButton {
         let label: String
-        var systemImage = "xmark"
+        var icon = MonknotIcon.close
         let action: () -> Void
     }
 
@@ -46,10 +46,10 @@ struct MonknotTab: View {
     static let paddingBase: CGFloat = 10
     static let glyphGapBase: CGFloat = MonknotMetrics.rowGlyphGapBase
     static let spacingBase: CGFloat = 3
-    static let badgePointSizeBase: CGFloat = 10
+    static let badgeSize = MonknotGlyphSize.mark
 
     let title: String
-    let systemImage: String
+    let icon: MonknotIcon
     let isSelected: Bool
     let placement: Placement
     var status: Status = .clean
@@ -100,10 +100,8 @@ struct MonknotTab: View {
                     .fixedSize(horizontal: true, vertical: false)
 
                 ForEach(badges, id: \.self) { badge in
-                    Image(systemName: badge.systemImage)
-                        .font(.system(size: glyph(Self.badgePointSizeBase), weight: .regular))
+                    MonknotGlyph(icon: badge.icon, size: Self.badgeSize, theme: theme, zoomScale: zoomScale)
                         .foregroundStyle(badgeColor(badge))
-                        .accessibilityHidden(true)
                 }
             }
             .padding(.horizontal, density(Self.paddingBase))
@@ -139,14 +137,14 @@ struct MonknotTab: View {
     /// and opacity animate, so a tab that moves as another opens or closes moves at once.
     private var glyphSlot: some View {
         ZStack {
-            MonknotDocumentGlyph(systemImage: systemImage, status: status, color: glyphColor, theme: theme, zoomScale: zoomScale)
+            MonknotDocumentGlyph(icon: icon, status: status, color: glyphColor, theme: theme, zoomScale: zoomScale)
                 .allowsHitTesting(false)
                 .accessibilityHidden(true)
                 .monknotStateOpacity(showsHoverButton ? 0 : 1)
             if let hoverButton {
                 MonknotTabCloseButton(
                     label: hoverButton.label,
-                    systemImage: hoverButton.systemImage,
+                    icon: hoverButton.icon,
                     theme: theme,
                     zoomScale: zoomScale,
                     isVisible: showsHoverButton,
@@ -197,19 +195,19 @@ struct MonknotTab: View {
         return isRaised ? theme.foregroundColor : theme.mutedForegroundColor
     }
 
-    /// The glyph rests at `ink3` and goes to `ink` hovered; the active file tab's glyph is `accent`
-    /// (§1.3, place 1). A tint (run state, missing file) is information, so it wins.
+    /// A file's glyph keeps its kind's colour in every state (design.md §1.5); any other rests at `ink3`
+    /// and goes to `ink` hovered or active. A tint (run state, missing file) is information, so it wins.
     private var glyphColor: Color {
         if let glyphTint {
             return glyphTint
         }
-        if isSelected {
-            return placement == .chrome ? theme.accentColor : theme.foregroundColor
-        }
         if isDisabled {
             return theme.disabledForegroundColor
         }
-        return isRaised ? theme.foregroundColor : theme.tertiaryForegroundColor
+        if let fileColor = theme.fileColor(for: icon) {
+            return fileColor
+        }
+        return isSelected || isRaised ? theme.foregroundColor : theme.tertiaryForegroundColor
     }
 
     private func badgeColor(_ badge: Badge) -> Color {
@@ -257,7 +255,7 @@ enum MonknotDocumentStatus: Equatable {
 /// `accent` dot on its corner while unsaved, a spinner in its place while saving, a `danger` triangle
 /// when saving failed. Tabs and sidebar rows draw the same mark.
 struct MonknotDocumentGlyph: View {
-    let systemImage: String
+    let icon: MonknotIcon
     var status: MonknotDocumentStatus = .clean
     let color: Color
     let theme: AppTheme
@@ -273,16 +271,11 @@ struct MonknotDocumentGlyph: View {
                     theme: theme
                 )
             case .failed:
-                MonknotSystemGlyph(
-                    systemImage: "exclamationmark.triangle.fill",
-                    nominalPointSizeBase: MonknotMetrics.sidebarIconPointSizeBase,
-                    theme: theme,
-                    zoomScale: zoomScale
-                )
-                .foregroundStyle(theme.dangerColor)
+                MonknotGlyph(icon: .warningFilled, size: .row, theme: theme, zoomScale: zoomScale)
+                    .foregroundStyle(theme.dangerColor)
             case .clean, .edited:
                 // Ink changes fade over the hover duration, as a row's label does (design.md §5.6).
-                MonknotFileKindGlyph(systemImage: systemImage, theme: theme, zoomScale: zoomScale)
+                MonknotGlyph(icon: icon, size: .row, theme: theme, zoomScale: zoomScale)
                     .monknotStateStyle(color)
                     .frame(width: column, height: column)
                     .monknotDirtyDot(isVisible: status == .edited, theme: theme, zoomScale: zoomScale)

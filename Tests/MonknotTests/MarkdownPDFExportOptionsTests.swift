@@ -2,20 +2,13 @@ import XCTest
 @testable import MonknotCore
 
 final class MarkdownPDFExportOptionsTests: XCTestCase {
-    func testScaleIsClampedAndResolved() throws {
-        XCTAssertEqual(MarkdownPDFExportOptions(scalePercent: 40).scalePercent, 70)
-        XCTAssertEqual(MarkdownPDFExportOptions(scalePercent: 250).scalePercent, 130)
+    func testScaleTextSizeAndWidthAreClamped() {
+        let low = MarkdownPDFExportOptions(scalePercent: 40, textSizePoints: 6, contentWidthPercent: 40)
+        let high = MarkdownPDFExportOptions(scalePercent: 250, textSizePoints: 30, contentWidthPercent: 140)
+        XCTAssertEqual([low.scalePercent, high.scalePercent], [70, 130])
+        XCTAssertEqual([low.textSizePoints, high.textSizePoints], [10, 18])
+        XCTAssertEqual([low.contentWidthPercent, high.contentWidthPercent], [65, 100])
         XCTAssertEqual(MarkdownPDFExportOptions(scalePercent: 125).resolvedScale, 1.25)
-    }
-
-    func testTypographyAndContentWidthAreClamped() throws {
-        let low = MarkdownPDFExportOptions(textSizePoints: 6, contentWidthPercent: 40)
-        let high = MarkdownPDFExportOptions(textSizePoints: 30, contentWidthPercent: 140)
-
-        XCTAssertEqual(low.textSizePoints, 10)
-        XCTAssertEqual(high.textSizePoints, 18)
-        XCTAssertEqual(low.contentWidthPercent, 65)
-        XCTAssertEqual(high.contentWidthPercent, 100)
     }
 
     func testMissingNewExportSettingsDecodeToDefaults() throws {

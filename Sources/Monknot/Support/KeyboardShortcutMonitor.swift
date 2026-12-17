@@ -4,7 +4,7 @@ import PDFKit
 import SwiftUI
 import WebKit
 
-struct KeyboardShortcutMonitor: NSViewRepresentable {
+struct KeyboardShortcutMonitor: FillingViewRepresentable {
     var handler: (NSEvent) -> Bool
 
     func makeCoordinator() -> Coordinator {
@@ -50,7 +50,7 @@ struct KeyboardShortcutMonitor: NSViewRepresentable {
                     return event
                 }
 
-                if MonknotNativePDFZoomCommand.performIfFocused(for: event) {
+                if MainActor.assumeIsolated({ MonknotPageZoomCommand.perform(for: event) }) {
                     return nil
                 }
 
@@ -75,10 +75,11 @@ struct KeyboardShortcutMonitor: NSViewRepresentable {
     }
 }
 
-/// Routes standard zoom keys to PDFKit only while a PDF view owns keyboard
-/// focus. Other surfaces continue through Monknot's application-zoom command
-/// path, keeping viewer scale and interface scale independent.
-enum MonknotNativePDFZoomCommand {
+/// ⌘+, ⌘− and ⌘0 over a PDF, an image or an HTML page zoom the page and leave the workspace alone
+/// (design.md §9.7). They go to the page that has keyboard focus, or to the one the window shows while
+/// focus is in the sidebar or a field; in a text editor or the terminal they zoom the workspace.
+@MainActor
+enum MonknotPageZoomCommand {
     enum Action: Equatable {
         case zoomIn
         case zoomOut
@@ -107,48 +108,49 @@ enum MonknotNativePDFZoomCommand {
     }
 
     @discardableResult
-    static func performIfFocused(for event: NSEvent) -> Bool {
+    static func perform(for event: NSEvent) -> Bool {
         guard let action = action(for: event) else { return false }
-        return performIfFocused(action, in: event.window)
+        return perform(action, in: event.window)
     }
 
     @discardableResult
-    static func performIfFocused(_ action: Action, in window: NSWindow? = NSApp.keyWindow) -> Bool {
-        guard let pdfView = focusedPDFView(in: window) else { return false }
-
-        switch action {
-        case .zoomIn:
-            applyPDFZoomCommand(.zoomIn, to: pdfView)
-        case .zoomOut:
-            applyPDFZoomCommand(.zoomOut, to: pdfView)
-        case .actualSize:
-            applyPDFZoomCommand(.actualSize, to: pdfView)
+    static func perform(_ action: Action, in window: NSWindow? = NSApp.keyWindow) -> Bool {
+        switch page(in: window) {
+        case let pdfView as PDFView:
+            switch action {
+            case .zoomIn: applyPDFZoomCommand(.zoomIn, to: pdfView)
+            case .zoomOut: applyPDFZoomCommand(.zoomOut, to: pdfView)
+            case .actualSize: applyPDFZoomCommand(.actualSize, to: pdfView)
+            }
+        case let webView as HTMLPreviewWebView:
+            webView.zoom?.perform(action)
+        default:
+            return false
         }
         return true
     }
 
-    private static func focusedPDFView(in window: NSWindow?) -> PDFView? {
-        var responder = window?.firstResponder
-        while let current = responder {
-            if let pdfView = current as? PDFView {
-                return pdfView
-            }
-            if let view = current as? NSView,
-               let pdfView = enclosingPDFView(for: view) {
-                return pdfView
-            }
-            responder = current.nextResponder
+    static func page(in window: NSWindow?) -> NSView? {
+        guard let window else { return nil }
+        var view = window.firstResponder as? NSView
+        while let current = view {
+            if isPage(current) { return current }
+            let isEditor = (current as? NSTextView)?.isFieldEditor == false
+            if isEditor || current is WKWebView { return nil }
+            view = current.superview
         }
-        return nil
+        return window.contentView.flatMap(shownPage)
     }
 
-    private static func enclosingPDFView(for view: NSView) -> PDFView? {
-        var current: NSView? = view
-        while let candidate = current {
-            if let pdfView = candidate as? PDFView {
-                return pdfView
-            }
-            current = candidate.superview
+    private static func isPage(_ view: NSView) -> Bool {
+        view is PDFView || view is HTMLPreviewWebView
+    }
+
+    private static func shownPage(in view: NSView) -> NSView? {
+        guard !view.isHidden else { return nil }
+        if isPage(view) { return view }
+        for subview in view.subviews {
+            if let page = shownPage(in: subview) { return page }
         }
         return nil
     }

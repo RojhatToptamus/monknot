@@ -26,7 +26,7 @@ struct MediaPlayerView: View {
                     .opacity(loadState.isReady ? 1 : 0)
             } else {
                 MonknotEmptyState(
-                    systemImage: "waveform",
+                    icon: .audio,
                     title: document.displayName,
                     detail: nil,
                     theme: theme,
@@ -83,15 +83,14 @@ struct MediaPlayerView: View {
         case .ready:
             EmptyView()
         case .failed:
-            MonknotEmptyState(
-                systemImage: "exclamationmark.triangle",
+            UnsupportedDocumentView(
+                document: document,
+                icon: .warning,
                 title: isVideo ? "Unable to play video" : "Unable to play audio",
                 detail: "The file may be damaged, incomplete, unavailable, or in a format macOS can't play.",
                 theme: theme,
                 zoomScale: zoomScale
-            ) {
-                EmptyView()
-            }
+            )
         }
     }
 
@@ -114,7 +113,7 @@ enum MediaLoadState: Equatable {
     }
 }
 
-struct MediaPlayerRepresentable: NSViewRepresentable {
+struct MediaPlayerRepresentable: FillingViewRepresentable {
     let url: URL
     let updateLoadState: (MediaLoadState) -> Void
 

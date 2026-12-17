@@ -53,15 +53,14 @@ final class PDFScrollZoomTests: PDFNavigatorTestCase {
     }
 
     func testZoomInTheMountedPreviewStaysPutWhileItsViewportStateRoundTrips() async throws {
-        let root = FileManager.default.temporaryDirectory
-            .appendingPathComponent("MonknotPDFZoom-\(UUID().uuidString)", isDirectory: true)
-        try FileManager.default.createDirectory(at: root, withIntermediateDirectories: true)
-        defer { try? FileManager.default.removeItem(at: root) }
+        let root = try makeTemporaryDirectory()
         let url = root.appendingPathComponent("zoom.pdf")
         XCTAssertTrue(try makeImagePDFDocument(pageCount: 3, pageSize: NSSize(width: 400, height: 500)).write(to: url))
 
+        let echo = PDFViewportEcho()
         let host = NSHostingView(rootView: PDFZoomRoundTripHost(
-            document: WorkspaceDocument(url: url, rootURL: root)
+            document: WorkspaceDocument(url: url, rootURL: root),
+            echo: echo
         ).frame(width: 900, height: 700))
         host.frame = NSRect(x: 0, y: 0, width: 900, height: 700)
         let window = NSWindow(contentRect: host.frame, styleMask: [.titled], backing: .buffered, defer: false)
@@ -73,32 +72,38 @@ final class PDFScrollZoomTests: PDFNavigatorTestCase {
         }
 
         var pdfView: AnnotatingPDFView?
-        for _ in 0..<100 {
-            pdfView = host.allDescendantsForTesting().compactMap { $0 as? AnnotatingPDFView }.first
-            if pdfView?.document != nil { break }
-            try? await Task.sleep(nanoseconds: 30_000_000)
+        let shown = await waitUntil {
+            pdfView = host.allDescendantsForTesting().lazy.compactMap { $0 as? AnnotatingPDFView }.first
+            return pdfView?.document != nil && echo.scale == pdfView?.scaleFactor
         }
+        XCTAssertTrue(shown)
         let view = try XCTUnwrap(pdfView)
-        XCTAssertNotNil(view.document)
-        try? await Task.sleep(nanoseconds: 300_000_000)
+        let center = NSPoint(x: view.bounds.midX, y: view.bounds.midY)
+        /// The zoom is the one asked for once the preview has had it back, and stays it.
+        func staysAt(_ scale: CGFloat) async throws -> Bool {
+            let echoed = await waitUntil(timeout: 2) { abs((echo.scale ?? 0) - scale) < 0.01 }
+            try await Task.sleep(nanoseconds: 100_000_000)
+            return echoed && abs(view.scaleFactor - scale) < 0.01
+        }
         let start = view.scaleFactor
 
         // ⌘-scroll.
-        view.zoom(by: 2, keepingInPlace: NSPoint(x: view.bounds.midX, y: view.bounds.midY))
-        try? await Task.sleep(nanoseconds: 800_000_000)
-        XCTAssertEqual(view.scaleFactor, start * 2, accuracy: 0.01, "A ⌘-scroll zoom must not snap back")
+        view.zoom(by: 2, keepingInPlace: center)
+        let keptScroll = try await staysAt(start * 2)
+        XCTAssertTrue(keptScroll, "A ⌘-scroll zoom snapped back to \(view.scaleFactor)")
 
         // Back down and up again: every intermediate state echoes back late.
-        view.zoom(by: 0.5, keepingInPlace: NSPoint(x: view.bounds.midX, y: view.bounds.midY))
-        view.zoom(by: 3, keepingInPlace: NSPoint(x: view.bounds.midX, y: view.bounds.midY))
-        try? await Task.sleep(nanoseconds: 800_000_000)
-        XCTAssertEqual(view.scaleFactor, start * 3, accuracy: 0.01, "Late echoes of earlier zooms must not win")
+        view.zoom(by: 0.5, keepingInPlace: center)
+        view.zoom(by: 3, keepingInPlace: center)
+        let keptLast = try await staysAt(start * 3)
+        XCTAssertTrue(keptLast, "A late echo of an earlier zoom won: \(view.scaleFactor)")
 
         // ⌘= on a focused PDF.
-        let beforeKey = view.scaleFactor
         applyPDFZoomCommand(.zoomIn, to: view)
-        try? await Task.sleep(nanoseconds: 800_000_000)
-        XCTAssertGreaterThan(view.scaleFactor, beforeKey + 0.01, "⌘= zoom must not snap back")
+        let zoomed = view.scaleFactor
+        XCTAssertGreaterThan(zoomed, start * 3 + 0.01)
+        let keptKey = try await staysAt(zoomed)
+        XCTAssertTrue(keptKey, "⌘= zoom snapped back to \(view.scaleFactor)")
         withExtendedLifetime(window) {}
     }
 
@@ -116,9 +121,16 @@ final class PDFScrollZoomTests: PDFNavigatorTestCase {
     }
 }
 
+/// The scale the preview last had back.
+@MainActor
+private final class PDFViewportEcho {
+    var scale: CGFloat?
+}
+
 /// The PDF preview with its viewport state fed back the way the editor pane does.
 private struct PDFZoomRoundTripHost: View {
     let document: WorkspaceDocument
+    let echo: PDFViewportEcho
     @State private var viewport: PDFDocumentViewportState?
     @State private var search = DocumentSearchState()
     @State private var target: WorkspaceSearchPDFTarget?
@@ -144,7 +156,12 @@ private struct PDFZoomRoundTripHost: View {
             reportError: { _ in },
             saveDocument: {},
             // Deferred: the final state arrives while the host itself is being torn down.
-            onViewportStateChange: { state in DispatchQueue.main.async { viewport = state } },
+            onViewportStateChange: { state in
+                DispatchQueue.main.async {
+                    viewport = state
+                    if case .fixed(let scale) = state.zoomMode { echo.scale = scale }
+                }
+            },
             updateAnnotationUndoState: { _, _ in }
         )
     }

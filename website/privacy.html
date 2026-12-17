@@ -23,17 +23,18 @@
     <meta property="og:image:type" content="image/jpeg" />
     <meta property="og:image:width" content="1200" />
     <meta property="og:image:height" content="630" />
-    <meta property="og:image:alt" content="Monknot editing README.md in Preview in dark mode, with the block menu open below a to-do list." />
+    <meta property="og:image:alt" content="Monknot in split view in dark mode, Markdown source beside the rendered preview." />
 
     <meta name="twitter:card" content="summary_large_image" />
     <meta name="twitter:title" content="Monknot Privacy Policy: Local Files and App Data" />
     <meta name="twitter:description" content="Read how Monknot handles local files, writing assistance, terminal data, software updates, website analytics, and support email." />
     <meta name="twitter:image" content="https://monknot.app/social/monknot-social.jpg" />
-    <meta name="twitter:image:alt" content="Monknot editing README.md in Preview in dark mode, with the block menu open below a to-do list." />
+    <meta name="twitter:image:alt" content="Monknot in split view in dark mode, Markdown source beside the rendered preview." />
 
     <link rel="icon" type="image/png" sizes="64x64" href="icons/favicon-64.png" />
     <link rel="apple-touch-icon" sizes="180x180" href="icons/apple-touch-icon.png" />
     <link rel="stylesheet" href="styles.css" />
+    <link rel="stylesheet" href="glyphs.css" />
   </head>
   <body>
     <div class="site-frame" id="site-frame">
@@ -49,15 +50,10 @@
           <nav class="header-nav" aria-label="Primary navigation">
             <div class="segmented-control site-appearance" role="group" aria-label="Site appearance">
               <button type="button" data-site-mode="light" aria-pressed="false" aria-label="Light appearance" title="Light">
-                <svg width="15" height="15" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
-                  <circle cx="8" cy="8" r="3.1"></circle>
-                  <path d="M8 1.6v1.5M8 12.9v1.5M1.6 8h1.5M12.9 8h1.5M3.5 3.5l1.1 1.1M11.4 11.4l1.1 1.1M12.5 3.5l-1.1 1.1M4.6 11.4l-1.1 1.1"></path>
-                </svg>
+                <span class="glyph glyph-bright-page" aria-hidden="true"></span>
               </button>
               <button type="button" data-site-mode="dark" aria-pressed="true" aria-label="Dark appearance" title="Dark">
-                <svg width="15" height="15" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
-                  <path d="M13.4 9.6A5.9 5.9 0 0 1 6.4 2.6a5.9 5.9 0 1 0 7 7Z"></path>
-                </svg>
+                <span class="glyph glyph-dark-page" aria-hidden="true"></span>
               </button>
             </div>
             <a class="header-download" href="https://github.com/RojhatToptamus/monknot/releases">Download</a>

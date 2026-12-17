@@ -21,7 +21,7 @@ struct DocumentTabMetrics {
             theme: theme,
             zoomScale: zoomScale
         )
-        badgeGlyph = MonknotMetrics.interfaceGlyph(MonknotTab.badgePointSizeBase, theme: theme, zoomScale: zoomScale)
+        badgeGlyph = MonknotTab.badgeSize.side(theme: theme, zoomScale: zoomScale)
         maximumWidth = MonknotMetrics.interfaceDensity(
             MonknotMetrics.tabMaxWidthBase,
             theme: theme,
@@ -49,13 +49,25 @@ struct DocumentTabMetrics {
         ceil((label as NSString).size(withAttributes: [.font: labelFont]).width)
     }
 
+    /// Labels as last fitted. The titlebar is evaluated with its window, and measuring every open tab's
+    /// label each time took longer than the rest of it.
+    private struct FittedKey: Hashable {
+        let label: String
+        let width: CGFloat
+        let pointSize: CGFloat
+    }
+    @MainActor private static var fittedLabels: [FittedKey: String] = [:]
+
     /// The label as shown: whole when the tab fits under the cap, otherwise middle-elided.
+    @MainActor
     func fittedLabel(_ label: String, isPinned: Bool, isMissing: Bool) -> String {
-        DocumentTabLabel.middleElided(
-            label,
-            toFit: maximumWidth - chromeWidth(isPinned: isPinned, isMissing: isMissing),
-            measure: labelWidth
-        )
+        let width = maximumWidth - chromeWidth(isPinned: isPinned, isMissing: isMissing)
+        let key = FittedKey(label: label, width: width, pointSize: labelFont.pointSize)
+        if let fitted = Self.fittedLabels[key] { return fitted }
+        let fitted = DocumentTabLabel.middleElided(label, toFit: width, measure: labelWidth)
+        if Self.fittedLabels.count >= 500 { Self.fittedLabels.removeAll(keepingCapacity: true) }
+        Self.fittedLabels[key] = fitted
+        return fitted
     }
 
     func width(fittedLabel: String, isPinned: Bool, isMissing: Bool) -> CGFloat {
@@ -161,13 +173,11 @@ struct DocumentTabBar: View {
     ) {
         guard let action = revealRequest.consume(
             frames: viewportTabFrames,
-            viewportWidth: viewportWidth
+            viewportWidth: viewportWidth,
+            fade: MonknotMetrics.interfaceDensity(HorizontalTabEdgeShadows.widthBase, theme: theme, zoomScale: zoomScale)
         ) else { return }
         DispatchQueue.main.async {
-            proxy.scrollTo(
-                action.id,
-                anchor: action.edge == .leading ? .leading : .trailing
-            )
+            proxy.scrollTo(action.id, anchor: action.anchor)
         }
     }
 }
@@ -302,7 +312,7 @@ private struct DocumentTabItemView: View {
         let metrics = DocumentTabMetrics(theme: theme, zoomScale: zoomScale)
         MonknotTab(
             title: metrics.fittedLabel(label, isPinned: tab.isPinned, isMissing: isMissing),
-            systemImage: tab.fileGlyph.systemImage,
+            icon: tab.fileGlyph.icon,
             isSelected: isSelected,
             placement: .chrome,
             status: status,
@@ -389,7 +399,7 @@ extension MonknotTab.HoverButton {
         togglePin: @escaping () -> Void
     ) -> Self {
         isPinned
-            ? Self(label: "Unpin \(label)", systemImage: "pin.slash", action: togglePin)
+            ? Self(label: "Unpin \(label)", icon: .unpin, action: togglePin)
             : Self(label: "Close \(label)", action: close)
     }
 }

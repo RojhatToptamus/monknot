@@ -57,91 +57,22 @@ final class SidebarTreePresentationTests: XCTestCase {
         XCTAssertTrue(collapsed[0].isExpanded(in: expandedIDs))
     }
 
-    func testRecentDocumentsViewportUsesFiveCompleteRowsAtCommonSidebarHeight() {
-        XCTAssertEqual(
-            SidebarRecentDocumentsLayoutPolicy.visibleRowCount(
-                entryCount: 8,
-                availableSidebarHeight: 600,
-                rowHeight: 30,
-                rowSpacing: 2
-            ),
-            5
-        )
-        // Five rows and the four gaps between them, so the fifth row is not clipped.
-        XCTAssertEqual(
-            SidebarRecentDocumentsLayoutPolicy.viewportHeight(
-                entryCount: 8,
-                availableSidebarHeight: 600,
-                rowHeight: 30,
-                rowSpacing: 2
-            ),
-            5 * 30 + 4 * 2
-        )
-    }
-
-    func testRecentDocumentsViewportShrinksByWholeRowsInShortSidebar() {
-        XCTAssertEqual(
-            SidebarRecentDocumentsLayoutPolicy.visibleRowCount(
-                entryCount: 8,
-                availableSidebarHeight: 240,
-                rowHeight: 30,
-                rowSpacing: 2
-            ),
-            2
-        )
-        XCTAssertEqual(
-            SidebarRecentDocumentsLayoutPolicy.viewportHeight(
-                entryCount: 8,
-                availableSidebarHeight: 240,
-                rowHeight: 30,
-                rowSpacing: 2
-            ),
-            2 * 30 + 2
-        )
-    }
-
-    func testRecentDocumentsRowBudgetCountsTheSpacingBetweenRows() {
-        // 0.34 × 470 = 159.8 holds five rows with their four 2pt gaps (158). 0.34 × 460 = 156.4 holds
-        // five bare rows (150) but not the gaps, so it shows four.
-        XCTAssertEqual(
-            SidebarRecentDocumentsLayoutPolicy.visibleRowCount(
-                entryCount: 8,
-                availableSidebarHeight: 470,
-                rowHeight: 30,
-                rowSpacing: 2
-            ),
-            5
-        )
-        XCTAssertEqual(
-            SidebarRecentDocumentsLayoutPolicy.visibleRowCount(
-                entryCount: 8,
-                availableSidebarHeight: 460,
-                rowHeight: 30,
-                rowSpacing: 2
-            ),
-            4
-        )
-    }
-
-    func testRecentDocumentsViewportDoesNotReserveBlankRows() {
-        XCTAssertEqual(
-            SidebarRecentDocumentsLayoutPolicy.viewportHeight(
-                entryCount: 2,
-                availableSidebarHeight: 800,
-                rowHeight: 30,
-                rowSpacing: 2
-            ),
-            2 * 30 + 2
-        )
-        XCTAssertEqual(
-            SidebarRecentDocumentsLayoutPolicy.viewportHeight(
-                entryCount: 0,
-                availableSidebarHeight: 800,
-                rowHeight: 30,
-                rowSpacing: 2
-            ),
-            0
-        )
+    /// Recents shows whole rows only, at most five and at most a third of the sidebar, counting the
+    /// 2 pt between them, and reserves no blank ones.
+    func testRecentsShowsWholeRowsWithinItsShareOfTheSidebar() {
+        for (entries, sidebarHeight, rows) in [
+            (8, 800.0, 5), (8, 600, 5), (8, 240, 2), (2, 800, 2), (0, 800, 0),
+            // 0.34 × 470 = 159.8 holds five rows and their four gaps (158); 0.34 × 460 = 156.4 does not.
+            (8, 470, 5), (8, 460, 4),
+        ] {
+            let label = "\(entries) entries in \(sidebarHeight)"
+            XCTAssertEqual(SidebarRecentDocumentsLayoutPolicy.visibleRowCount(
+                entryCount: entries, availableSidebarHeight: sidebarHeight, rowHeight: 30, rowSpacing: 2
+            ), rows, label)
+            XCTAssertEqual(SidebarRecentDocumentsLayoutPolicy.viewportHeight(
+                entryCount: entries, availableSidebarHeight: sidebarHeight, rowHeight: 30, rowSpacing: 2
+            ), CGFloat(rows * 30 + max(0, rows - 1) * 2), label)
+        }
     }
 
     private func folder(_ name: String, path: String, children: [SidebarNode]) -> SidebarNode {

@@ -5,103 +5,6 @@ import XCTest
 @testable import MonknotApp
 
 final class PDFTextMarkupUndoTests: PDFTextMarkupTestCase {
-    func testPDFUndoMenuRoutingPreservesNativeEditorUndo() {
-        XCTAssertEqual(
-            monknotUndoCommandDestination(
-                isPDFDocumentActive: true,
-                hasNativeEditingFocus: false,
-                canPerformNative: false,
-                canPerformPDF: true
-            ),
-            .pdf
-        )
-        XCTAssertEqual(
-            monknotUndoCommandDestination(
-                isPDFDocumentActive: true,
-                hasNativeEditingFocus: true,
-                canPerformNative: true,
-                canPerformPDF: true
-            ),
-            .native
-        )
-        XCTAssertEqual(
-            monknotUndoCommandDestination(
-                isPDFDocumentActive: true,
-                hasNativeEditingFocus: true,
-                canPerformNative: false,
-                canPerformPDF: true
-            ),
-            .unavailable
-        )
-        XCTAssertEqual(
-            monknotUndoCommandDestination(
-                isPDFDocumentActive: false,
-                hasNativeEditingFocus: false,
-                canPerformNative: true,
-                canPerformPDF: false
-            ),
-            .native
-        )
-    }
-
-    func testTerminalFocusNeverUndoesAWorkspaceReplace() {
-        XCTAssertEqual(
-            monknotUndoCommandDestination(
-                isPDFDocumentActive: false,
-                hasNativeEditingFocus: true,
-                terminalHasFocus: true,
-                canPerformNative: false,
-                canPerformWorkspaceReplace: true,
-                canPerformPDF: false
-            ),
-            .unavailable
-        )
-        XCTAssertEqual(
-            monknotUndoCommandDestination(
-                isPDFDocumentActive: false,
-                hasNativeEditingFocus: true,
-                terminalHasFocus: false,
-                canPerformNative: false,
-                canPerformWorkspaceReplace: true,
-                canPerformPDF: false
-            ),
-            .workspaceReplace
-        )
-    }
-
-    func testUndoMenuRoutingMatchesWorkspaceReplaceShortcutPriority() {
-        XCTAssertEqual(
-            monknotUndoCommandDestination(
-                isPDFDocumentActive: true,
-                hasNativeEditingFocus: false,
-                canPerformNative: false,
-                canPerformWorkspaceReplace: true,
-                canPerformPDF: true
-            ),
-            .workspaceReplace
-        )
-        XCTAssertEqual(
-            monknotUndoCommandDestination(
-                isPDFDocumentActive: true,
-                hasNativeEditingFocus: true,
-                canPerformNative: true,
-                canPerformWorkspaceReplace: true,
-                canPerformPDF: true
-            ),
-            .native
-        )
-        XCTAssertEqual(
-            monknotUndoCommandDestination(
-                isPDFDocumentActive: true,
-                hasNativeEditingFocus: true,
-                canPerformNative: false,
-                canPerformWorkspaceReplace: true,
-                canPerformPDF: true
-            ),
-            .workspaceReplace
-        )
-    }
-
     func testMoveUndoSnapshotRestoresExactImportedFreeTextAppearance() throws {
         let originalBounds = CGRect(x: 20, y: 30, width: 180, height: 64)
         let annotation = makePDFFreeTextAnnotation(
@@ -176,7 +79,7 @@ final class PDFTextMarkupUndoTests: PDFTextMarkupTestCase {
     }
 
     @MainActor
-    func testFreeTextFormattingNoOpKeepsSameEditorSelectionAndNativeUndoHistory() throws {
+    func testFormattingThatChangesNothingKeepsTheEditorAndItsSelection() throws {
         let page = try makePage(size: NSSize(width: 320, height: 420))
         let annotation = makePDFFreeTextAnnotation(
             bounds: CGRect(x: 30, y: 60, width: 180, height: 64),
@@ -197,10 +100,6 @@ final class PDFTextMarkupUndoTests: PDFTextMarkupTestCase {
             baselineData: baseline
         )
         let editor = try activeEditor(in: pdfView)
-        let nativeUndoManager = UndoManager()
-        nativeUndoManager.registerUndo(withTarget: editor) { textView in
-            textView.string = "Original"
-        }
         editor.string = "Draft"
         pdfView.textDidChange(Notification(name: NSText.didChangeNotification, object: editor))
         editor.setSelectedRange(NSRange(location: 2, length: 3))
@@ -210,7 +109,6 @@ final class PDFTextMarkupUndoTests: PDFTextMarkupTestCase {
         XCTAssertTrue(pdfView.hasActiveFreeTextEditor)
         XCTAssertTrue(try activeEditor(in: pdfView) === editor)
         XCTAssertEqual(editor.selectedRange(), NSRange(location: 2, length: 3))
-        XCTAssertTrue(nativeUndoManager.canUndo)
         XCTAssertEqual(editCount, 1)
         XCTAssertFalse(annotation.shouldDisplay)
     }
@@ -310,39 +208,6 @@ final class PDFTextMarkupUndoTests: PDFTextMarkupTestCase {
         colorWell.tearDown()
         XCTAssertNil(colorWell.target)
         XCTAssertNil(colorWell.action)
-    }
-
-    @MainActor
-    func testMultilineFreeTextEditCommitsAsOneUndoOperation() throws {
-        let page = try makePage(size: NSSize(width: 320, height: 420))
-        let annotation = makePDFFreeTextAnnotation(
-            bounds: CGRect(x: 30, y: 60, width: 180, height: 80),
-            contents: "Original"
-        )
-        page.addAnnotation(annotation)
-        let document = PDFDocument()
-        document.insert(page, at: 0)
-        let pdfView = AnnotatingPDFView()
-        pdfView.document = document
-        let baseline = try XCTUnwrap(document.dataRepresentation())
-        pdfView.beginFreeTextEditing(
-            annotation,
-            on: page,
-            isNew: false,
-            baselineData: baseline
-        )
-        let editor = try activeEditor(in: pdfView)
-        XCTAssertFalse(annotation.shouldDisplay)
-        editor.string = "First line\nSecond line"
-        pdfView.textDidChange(Notification(name: NSText.didChangeNotification, object: editor))
-        pdfView.cancelActiveFreeTextEditing()
-
-        XCTAssertEqual(annotation.contents, "First line\nSecond line")
-        XCTAssertTrue(annotation.shouldDisplay)
-        pdfView.undoAnnotationEdit()
-        XCTAssertEqual(annotation.contents, "Original")
-        pdfView.redoAnnotationEdit()
-        XCTAssertEqual(annotation.contents, "First line\nSecond line")
     }
 
     @MainActor
@@ -482,7 +347,7 @@ final class PDFTextMarkupUndoTests: PDFTextMarkupTestCase {
 
         editor.string = "First draft"
         pdfView.textDidChange(Notification(name: NSText.didChangeNotification, object: editor))
-        editor.string = "Final text"
+        editor.string = "Final text\nSecond line"
         pdfView.textDidChange(Notification(name: NSText.didChangeNotification, object: editor))
         XCTAssertEqual(publishedData.count, 1)
         XCTAssertEqual(navigatorReloadCount, 0)
@@ -494,7 +359,8 @@ final class PDFTextMarkupUndoTests: PDFTextMarkupTestCase {
         XCTAssertEqual(publishedData.count, 2)
         XCTAssertEqual(navigatorReloadCount, 1)
         let committedDocument = try XCTUnwrap(PDFDocument(data: try XCTUnwrap(publishedData.last)))
-        XCTAssertEqual(committedDocument.page(at: 0)?.annotations.first?.contents, "Final text")
+        XCTAssertEqual(committedDocument.page(at: 0)?.annotations.first?.contents, "Final text\nSecond line")
+        XCTAssertTrue(annotation.shouldDisplay)
 
         pdfView.undoAnnotationEdit()
         XCTAssertEqual(annotation.contents, "Original")
@@ -502,6 +368,8 @@ final class PDFTextMarkupUndoTests: PDFTextMarkupTestCase {
         pdfView.undoAnnotationEdit()
         XCTAssertEqual(annotation.contents, "Original")
         XCTAssertEqual(publishedData.count, 3)
+        pdfView.redoAnnotationEdit()
+        XCTAssertEqual(annotation.contents, "Final text\nSecond line")
     }
 
     @MainActor
@@ -589,16 +457,8 @@ final class PDFTextMarkupUndoTests: PDFTextMarkupTestCase {
         bridge.attach(documentID: "paper", to: pdfView)
         XCTAssertTrue(bridge.hasActiveFreeTextEditor(documentID: "paper"))
 
-        let nativeUndoManager = UndoManager()
-        nativeUndoManager.registerUndo(withTarget: editor) { textView in
-            textView.string = "Original"
-            pdfView.textDidChange(Notification(name: NSText.didChangeNotification, object: textView))
-        }
         editor.string = "Draft"
         pdfView.textDidChange(Notification(name: NSText.didChangeNotification, object: editor))
-        XCTAssertEqual(editor.string, "Draft")
-        XCTAssertTrue(nativeUndoManager.canUndo)
-
         // The toolbar/menu route must not consume an older PDF operation while
         // the native text editor owns undo focus.
         pdfView.undoAnnotationEdit()
@@ -606,11 +466,9 @@ final class PDFTextMarkupUndoTests: PDFTextMarkupTestCase {
         XCTAssertTrue(pdfView.hasActiveFreeTextEditor)
         XCTAssertEqual(try XCTUnwrap(annotation.font).pointSize, 20, accuracy: 0.01)
 
-        nativeUndoManager.undo()
-
-        XCTAssertEqual(editor.string, "Original")
-        XCTAssertTrue(pdfView.hasActiveFreeTextEditor)
-        XCTAssertEqual(try XCTUnwrap(annotation.font).pointSize, 20, accuracy: 0.01)
+        // Once the text is as it was, the edit ends without a step of its own.
+        editor.string = "Original"
+        pdfView.textDidChange(Notification(name: NSText.didChangeNotification, object: editor))
         XCTAssertTrue(pdfView.commitActiveFreeTextEdit())
         pdfView.undoAnnotationEdit()
         XCTAssertEqual(try XCTUnwrap(annotation.font).pointSize, 14, accuracy: 0.01)

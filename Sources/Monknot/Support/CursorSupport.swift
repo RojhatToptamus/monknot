@@ -8,7 +8,7 @@ extension View {
 }
 
 private struct PointerCursorModifier: ViewModifier {
-    @AppStorage("Monknot.usePointerCursors") private var usePointerCursors = false
+    @StoredPreference("Monknot.usePointerCursors") private var usePointerCursors = false
     let isEnabled: Bool
     @State private var isHovering = false
     @State private var isCursorPushed = false

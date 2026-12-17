@@ -29,16 +29,38 @@ final class PDFZoomStateTests: XCTestCase {
         )
     }
 
-    func testActualSizeUsesAnAbsoluteOneToOneScale() throws {
-        let pdfView = try makePDFView()
-
-        applyPDFZoomMode(.fixed(scaleFactor: 1.75), to: pdfView)
-        applyPDFZoomCommand(.actualSize, to: pdfView)
-
-        XCTAssertFalse(pdfView.autoScales)
-        XCTAssertEqual(pdfView.scaleFactor, 1, accuracy: 0.001)
-        XCTAssertEqual(PDFZoomStatus(pdfView: pdfView).displayLabel, "100%")
-        XCTAssertTrue(PDFZoomStatus(pdfView: pdfView).isActualSize)
+    /// Every zoom command and stored mode leaves the page at a fixed scale that a new window size
+    /// does not change. Fit to View, which earlier versions stored, and a scale that is no number are
+    /// actual size.
+    func testEveryZoomIsAFixedScaleThatKeepsThroughAResize() throws {
+        let rows: [(name: String, apply: (PDFView) -> Void, scale: CGFloat, label: String)] = [
+            ("Actual Size", { applyPDFZoomCommand(.actualSize, to: $0) }, 1, "100%"),
+            ("a preset", { applyPDFZoomCommand(.preset(scaleFactor: 1.4), to: $0) }, 1.4, "140%"),
+            ("a stored scale", { applyPDFZoomMode(.fixed(scaleFactor: 1.4), to: $0) }, 1.4, "140%"),
+            ("Fit to View", { applyPDFZoomCommand(.fitToView, to: $0) }, 1, "100%"),
+            ("a stored Fit to View", { applyPDFZoomMode(.fitToView, to: $0) }, 1, "100%"),
+            ("a stored scale that is no number", { applyPDFZoomMode(.fixed(scaleFactor: .nan), to: $0) }, 1, "100%"),
+        ]
+        for row in rows {
+            let pdfView = try makePDFView()
+            applyPDFZoomMode(.fixed(scaleFactor: 1.75), to: pdfView)
+            row.apply(pdfView)
+            for size in [pdfView.frame.size, CGSize(width: 420, height: 320)] {
+                pdfView.frame = CGRect(origin: .zero, size: size)
+                pdfView.layoutSubtreeIfNeeded()
+                pdfView.layoutDocumentView()
+                let status = PDFZoomStatus(pdfView: pdfView)
+                XCTAssertFalse(pdfView.autoScales, row.name)
+                XCTAssertEqual(pdfView.scaleFactor, row.scale, accuracy: 0.001, row.name)
+                XCTAssertEqual(status.displayLabel, row.label, row.name)
+                XCTAssertEqual(status.isActualSize, row.scale == 1, row.name)
+                XCTAssertEqual(status.matchesPreset(140), row.scale == 1.4, row.name)
+                guard case .fixed(let stored) = PDFDocumentViewportState(pdfView: pdfView)?.zoomMode else {
+                    return XCTFail("\(row.name) is not kept as a fixed scale")
+                }
+                XCTAssertEqual(stored, row.scale, accuracy: 0.001, row.name)
+            }
+        }
     }
 
     func testActualSizePreservesTheCurrentPDFDestination() throws {
@@ -59,10 +81,6 @@ final class PDFZoomStateTests: XCTestCase {
         XCTAssertEqual(after.point.y, before.point.y, accuracy: 0.5)
     }
 
-    func testPresetMenuUsesTheRequestedSixZoomLevels() {
-        XCTAssertEqual(PDFZoomStatus.presetPercentages, [100, 120, 140, 160, 180, 200])
-    }
-
     func testPercentageMenuHugsItsContentAtTheReferenceControlHeight() {
         let menu = PDFZoomToolbarGroup(
             status: PDFZoomStatus(
@@ -81,61 +99,6 @@ final class PDFZoomStateTests: XCTestCase {
         XCTAssertLessThan(fittingSize.width, 86)
     }
 
-    func testPresetZoomUsesAnAbsoluteFixedScale() throws {
-        let pdfView = try makePDFView()
-
-        applyPDFZoomCommand(.preset(scaleFactor: 1.4), to: pdfView)
-
-        let status = PDFZoomStatus(pdfView: pdfView)
-        XCTAssertFalse(pdfView.autoScales)
-        XCTAssertEqual(pdfView.scaleFactor, 1.4, accuracy: 0.001)
-        XCTAssertEqual(status.displayLabel, "140%")
-        XCTAssertTrue(status.matchesPreset(140))
-        XCTAssertFalse(status.matchesPreset(120))
-    }
-
-    func testFixedPDFZoomDoesNotFollowInterfaceOrViewSizeChanges() throws {
-        let pdfView = try makePDFView()
-        applyPDFZoomMode(.fixed(scaleFactor: 1.4), to: pdfView)
-
-        pdfView.frame = CGRect(x: 0, y: 0, width: 420, height: 320)
-        pdfView.layoutSubtreeIfNeeded()
-        pdfView.layoutDocumentView()
-
-        XCTAssertFalse(pdfView.autoScales)
-        XCTAssertEqual(pdfView.scaleFactor, 1.4, accuracy: 0.001)
-        guard case .fixed(let scaleFactor) = PDFDocumentViewportState(pdfView: pdfView)?.zoomMode else {
-            return XCTFail("Expected the native PDF scale to be captured as a fixed zoom mode")
-        }
-        XCTAssertEqual(scaleFactor, 1.4, accuracy: 0.001)
-    }
-
-    func testLegacyFitToViewModeNormalizesToActualSize() throws {
-        let pdfView = try makePDFView()
-        applyPDFZoomMode(.fixed(scaleFactor: 1.4), to: pdfView)
-
-        applyPDFZoomCommand(.fitToView, to: pdfView)
-
-        XCTAssertFalse(pdfView.autoScales)
-        let status = PDFZoomStatus(pdfView: pdfView)
-        XCTAssertEqual(status.displayLabel, "100%")
-        XCTAssertEqual(PDFDocumentViewportState(pdfView: pdfView)?.zoomMode, .fixed(scaleFactor: 1))
-    }
-
-    func testLegacyFitToViewModeDoesNotRemainResponsive() throws {
-        let pdfView = try makePDFView()
-        applyPDFZoomMode(.fitToView, to: pdfView)
-
-        pdfView.frame = CGRect(x: 0, y: 0, width: 420, height: 320)
-        pdfView.layoutSubtreeIfNeeded()
-        pdfView.layoutDocumentView()
-
-        let status = PDFZoomStatus(pdfView: pdfView)
-        XCTAssertEqual(status.mode, .fixed(scaleFactor: 1))
-        XCTAssertEqual(status.scaleFactor, 1, accuracy: 0.001)
-        XCTAssertEqual(status.displayLabel, "100%")
-    }
-
     func testPageStatusUsesCompactCurrentAndTotalPageFormat() throws {
         let pdfView = try makePDFView()
 
@@ -144,16 +107,6 @@ final class PDFZoomStateTests: XCTestCase {
         XCTAssertEqual(status.currentPage, 1)
         XCTAssertEqual(status.pageCount, 1)
         XCTAssertEqual(status.displayLabel, "1/1")
-    }
-
-    func testInvalidFixedScaleFallsBackToActualSize() throws {
-        let pdfView = try makePDFView()
-
-        applyPDFZoomMode(.fixed(scaleFactor: .nan), to: pdfView)
-
-        XCTAssertFalse(pdfView.autoScales)
-        XCTAssertEqual(pdfView.scaleFactor, 1, accuracy: 0.001)
-        XCTAssertEqual(PDFDocumentViewportState(pdfView: pdfView)?.zoomMode, .fixed(scaleFactor: 1))
     }
 
     private func makePDFView() throws -> PDFView {

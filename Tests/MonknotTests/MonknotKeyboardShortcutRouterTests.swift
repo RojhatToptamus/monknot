@@ -2,39 +2,67 @@ import XCTest
 import MonknotCore
 
 final class MonknotKeyboardShortcutRouterTests: XCTestCase {
-    func testSaveShortcutRequiresASelectedDocument() {
-        XCTAssertEqual(
-            action(for: "s", modifiers: [.command], context: shortcutContext(selectedDocumentKind: .markdown)),
-            .saveDocument
+    /// Each shortcut runs its command where the command applies, and is left to the view with focus
+    /// everywhere else.
+    func testEachShortcutRunsOnlyWhereItsCommandApplies() {
+        let note = shortcutContext(selectedDocumentKind: .markdown)
+        let pdf = shortcutContext(selectedDocumentKind: .pdf)
+        let nothingOpen = shortcutContext(selectedDocumentKind: nil)
+        let busyNote = shortcutContext(selectedDocumentKind: .markdown, isBusy: true)
+        let noWorkspace = shortcutContext(hasWorkspace: false)
+        let busy = shortcutContext(isBusy: true)
+        typealias Row = (
+            key: String, modifiers: MonknotKeyboardShortcutModifiers, action: MonknotKeyboardShortcutAction,
+            runs: [MonknotKeyboardShortcutContext], isLeftAlone: [MonknotKeyboardShortcutContext]
         )
-
-        XCTAssertNil(
-            action(for: "s", modifiers: [.command], context: shortcutContext(selectedDocumentKind: nil))
-        )
-    }
-
-    func testPasteboardFileTransferShortcutsRequireSelectedDocumentAndIdleState() {
-        XCTAssertEqual(
-            action(for: "x", modifiers: [.command], context: shortcutContext(selectedDocumentKind: .markdown)),
-            .cutDocument
-        )
-        XCTAssertEqual(
-            action(for: "c", modifiers: [.command], context: shortcutContext(selectedDocumentKind: .markdown)),
-            .copyDocument
-        )
-
-        XCTAssertNil(
-            action(for: "x", modifiers: [.command], context: shortcutContext(selectedDocumentKind: nil))
-        )
-        XCTAssertNil(
-            action(for: "c", modifiers: [.command], context: shortcutContext(selectedDocumentKind: nil))
-        )
-        XCTAssertNil(
-            action(for: "x", modifiers: [.command], context: shortcutContext(selectedDocumentKind: .markdown, isBusy: true))
-        )
-        XCTAssertNil(
-            action(for: "c", modifiers: [.command], context: shortcutContext(selectedDocumentKind: .markdown, isBusy: true))
-        )
+        let rows: [Row] = [
+            ("s", .command, .saveDocument, [note], [nothingOpen]),
+            ("x", .command, .cutDocument, [note], [nothingOpen, busyNote]),
+            ("c", .command, .copyDocument, [note], [nothingOpen, busyNote]),
+            ("v", .command, .importPasteboard, [shortcutContext()], [noWorkspace, busy]),
+            ("n", .command, .newMarkdown, [shortcutContext()], [noWorkspace, busy]),
+            ("n", [.command, .shift], .newDailyNote, [shortcutContext()], []),
+            ("o", .command, .openFolder, [shortcutContext()], []),
+            ("p", .command, .showQuickOpen, [shortcutContext()], [noWorkspace]),
+            ("w", .command, .closeTab, [shortcutContext(canCloseTab: true)], [shortcutContext()]),
+            ("t", [.command, .shift], .reopenClosedTab, [shortcutContext(canReopenClosedTab: true)], [shortcutContext()]),
+            ("p", [.command, .shift], .togglePinTab, [shortcutContext(canTogglePinTab: true)], [shortcutContext()]),
+            ("\\", .command, .toggleSplitView, [shortcutContext(selectedDocumentKind: .markdown, canToggleSplitView: true)], [pdf]),
+            ("l", [.command, .option], .toggleLinkInspection, [shortcutContext(selectedDocumentKind: .markdown, canInspectLinks: true)], [pdf]),
+            ("o", [.command, .shift], .showGoToSymbol, [shortcutContext(selectedDocumentKind: .markdown, hasMarkdownOutline: true)], []),
+            ("z", .command, .undoPDFAnnotation, [shortcutContext(selectedDocumentKind: .pdf, canUndoPDFAnnotation: true)],
+             [pdf, shortcutContext(selectedDocumentKind: .markdown, canUndoPDFAnnotation: true)]),
+            ("z", [.command, .shift], .redoPDFAnnotation, [shortcutContext(selectedDocumentKind: .pdf, canRedoPDFAnnotation: true)],
+             [pdf, shortcutContext(selectedDocumentKind: .text, canRedoPDFAnnotation: true)]),
+            ("f", .command, .showDocumentSearch, [note], [nothingOpen]),
+            ("f", [.command, .shift], .showWorkspaceSearch, [shortcutContext()], [noWorkspace]),
+            ("g", .command, .findNext, [note], []),
+            ("g", [.command, .shift], .findPrevious, [note], []),
+            ("=", .command, .zoomIn, [shortcutContext()], []),
+            ("+", .command, .zoomIn, [shortcutContext()], []),
+            ("-", .command, .zoomOut, [shortcutContext()], []),
+            ("0", .command, .resetZoom, [shortcutContext()], []),
+            ("j", [.command, .option], .toggleTerminal, [shortcutContext()], []),
+            ("s", [.command, .control], .toggleSidebar, [shortcutContext()], []),
+            ("\r", [.command, .control], .toggleTerminalFullscreen, [shortcutContext(canToggleTerminalFullscreen: true)], [shortcutContext()]),
+            ("\n", [.command, .control], .toggleTerminalFullscreen, [shortcutContext(canToggleTerminalFullscreen: true)], [shortcutContext()]),
+        ]
+        for row in rows {
+            let label = "\(row.modifiers) \(row.key.debugDescription)"
+            for context in row.runs {
+                XCTAssertEqual(action(for: row.key, modifiers: row.modifiers, context: context), row.action, label)
+            }
+            for context in row.isLeftAlone {
+                XCTAssertNil(action(for: row.key, modifiers: row.modifiers, context: context), "\(label) where \(row.action) does not apply")
+            }
+        }
+        // Return and the keypad's Enter by key code, as a keyboard layout without them sends.
+        for keyCode: UInt16 in [36, 76] {
+            let full = shortcutContext(canToggleTerminalFullscreen: true)
+            XCTAssertEqual(action(for: "", modifiers: [.command, .control], keyCode: keyCode, context: full), .toggleTerminalFullscreen)
+            XCTAssertNil(action(for: "", modifiers: [.command, .control], keyCode: keyCode, context: shortcutContext()))
+        }
+        XCTAssertNil(action(for: "k", modifiers: [.command, .shift], context: shortcutContext()))
     }
 
     func testWorkspaceReplaceUndoShortcutTakesPriorityOverPDFUndo() {
@@ -50,231 +78,6 @@ final class MonknotKeyboardShortcutRouterTests: XCTestCase {
             ),
             .undoWorkspaceReplace
         )
-    }
-
-    func testToggleSplitViewShortcutRequiresEligibleDocument() {
-        XCTAssertEqual(
-            action(
-                for: "\\",
-                modifiers: [.command],
-                keyCode: 42,
-                context: shortcutContext(selectedDocumentKind: .markdown, canToggleSplitView: true)
-            ),
-            .toggleSplitView
-        )
-
-        XCTAssertNil(
-            action(
-                for: "\\",
-                modifiers: [.command],
-                context: shortcutContext(selectedDocumentKind: .pdf, canToggleSplitView: false)
-            )
-        )
-    }
-
-    func testLinkInspectionShortcutRespectsEligibilityWithoutClaimingEscape() {
-        XCTAssertEqual(
-            action(
-                for: "l",
-                modifiers: [.command, .option],
-                context: shortcutContext(selectedDocumentKind: .markdown, canInspectLinks: true)
-            ),
-            .toggleLinkInspection
-        )
-        XCTAssertNil(
-            action(
-                for: "l",
-                modifiers: [.command, .option],
-                context: shortcutContext(selectedDocumentKind: .pdf, canInspectLinks: false)
-            )
-        )
-        XCTAssertNil(
-            action(
-                for: "",
-                modifiers: [],
-                keyCode: MonknotKeyboardShortcutRouter.escapeKeyCode,
-                context: shortcutContext(isLinkInspectionPresented: true)
-            )
-        )
-    }
-
-    func testPDFUndoRedoShortcutsDoNotStealTextUndo() {
-        XCTAssertEqual(
-            action(
-                for: "z",
-                modifiers: [.command],
-                context: shortcutContext(selectedDocumentKind: .pdf, canUndoPDFAnnotation: true)
-            ),
-            .undoPDFAnnotation
-        )
-        XCTAssertEqual(
-            action(
-                for: "z",
-                modifiers: [.command, .shift],
-                context: shortcutContext(selectedDocumentKind: .pdf, canRedoPDFAnnotation: true)
-            ),
-            .redoPDFAnnotation
-        )
-
-        XCTAssertNil(
-            action(
-                for: "z",
-                modifiers: [.command],
-                context: shortcutContext(selectedDocumentKind: .markdown, canUndoPDFAnnotation: true)
-            )
-        )
-        XCTAssertNil(
-            action(
-                for: "z",
-                modifiers: [.command, .shift],
-                context: shortcutContext(selectedDocumentKind: .text, canRedoPDFAnnotation: true)
-            )
-        )
-    }
-
-    func testPDFUndoRedoShortcutsRespectUndoAvailability() {
-        XCTAssertNil(
-            action(for: "z", modifiers: [.command], context: shortcutContext(selectedDocumentKind: .pdf))
-        )
-        XCTAssertNil(
-            action(for: "z", modifiers: [.command, .shift], context: shortcutContext(selectedDocumentKind: .pdf))
-        )
-    }
-
-    func testWorkspaceAndTabShortcutsRespectContext() {
-        XCTAssertEqual(
-            action(for: "n", modifiers: [.command], context: shortcutContext(hasWorkspace: true)),
-            .newMarkdown
-        )
-        XCTAssertNil(
-            action(for: "n", modifiers: [.command], context: shortcutContext(hasWorkspace: true, isBusy: true))
-        )
-        XCTAssertNil(
-            action(for: "n", modifiers: [.command], context: shortcutContext(hasWorkspace: false))
-        )
-
-        XCTAssertEqual(
-            action(for: "w", modifiers: [.command], context: shortcutContext(canCloseTab: true)),
-            .closeTab
-        )
-        XCTAssertNil(
-            action(for: "w", modifiers: [.command], context: shortcutContext(canCloseTab: false))
-        )
-
-        XCTAssertEqual(
-            action(for: "t", modifiers: [.command, .shift], context: shortcutContext(canReopenClosedTab: true)),
-            .reopenClosedTab
-        )
-        XCTAssertNil(
-            action(for: "t", modifiers: [.command, .shift], context: shortcutContext(canReopenClosedTab: false))
-        )
-
-        XCTAssertEqual(
-            action(for: "p", modifiers: [.command, .shift], context: shortcutContext(canTogglePinTab: true)),
-            .togglePinTab
-        )
-        XCTAssertNil(
-            action(for: "p", modifiers: [.command, .shift], context: shortcutContext(canTogglePinTab: false))
-        )
-    }
-
-    func testPasteShortcutRequiresWorkspaceAndIdleState() {
-        XCTAssertEqual(
-            action(for: "v", modifiers: [.command], context: shortcutContext(hasWorkspace: true)),
-            .importPasteboard
-        )
-        XCTAssertNil(
-            action(for: "v", modifiers: [.command], context: shortcutContext(hasWorkspace: false))
-        )
-        XCTAssertNil(
-            action(for: "v", modifiers: [.command], context: shortcutContext(hasWorkspace: true, isBusy: true))
-        )
-    }
-
-    func testFindSearchShortcutsRespectContext() {
-        XCTAssertEqual(
-            action(for: "f", modifiers: [.command], context: shortcutContext(selectedDocumentKind: .markdown)),
-            .showDocumentSearch
-        )
-        XCTAssertNil(
-            action(for: "f", modifiers: [.command], context: shortcutContext(selectedDocumentKind: nil))
-        )
-        XCTAssertNil(
-            action(for: "f", modifiers: [.control], context: shortcutContext(selectedDocumentKind: .markdown))
-        )
-
-        XCTAssertNil(
-            action(for: "k", modifiers: [.command, .shift], context: shortcutContext(hasWorkspace: true))
-        )
-
-        XCTAssertEqual(
-            action(for: "f", modifiers: [.command, .shift], context: shortcutContext(hasWorkspace: true)),
-            .showWorkspaceSearch
-        )
-        XCTAssertNil(
-            action(for: "f", modifiers: [.command, .shift], context: shortcutContext(hasWorkspace: false))
-        )
-
-        XCTAssertEqual(
-            action(for: "g", modifiers: [.command], context: shortcutContext(selectedDocumentKind: .markdown)),
-            .findNext
-        )
-        XCTAssertEqual(
-            action(for: "g", modifiers: [.command, .shift], context: shortcutContext(selectedDocumentKind: .markdown)),
-            .findPrevious
-        )
-        XCTAssertNil(
-            action(
-                for: "",
-                modifiers: [],
-                keyCode: MonknotKeyboardShortcutRouter.escapeKeyCode,
-                context: shortcutContext(isDocumentSearchPresented: true)
-            )
-        )
-    }
-
-    func testZoomTerminalSidebarAndExportShortcuts() {
-        XCTAssertEqual(action(for: "=", modifiers: [.command]), .zoomIn)
-        XCTAssertEqual(action(for: "+", modifiers: [.command]), .zoomIn)
-        XCTAssertEqual(action(for: "-", modifiers: [.command]), .zoomOut)
-        XCTAssertEqual(action(for: "0", modifiers: [.command]), .resetZoom)
-        XCTAssertEqual(action(for: "j", modifiers: [.command, .option]), .toggleTerminal)
-        XCTAssertEqual(action(for: "s", modifiers: [.command, .control]), .toggleSidebar)
-        XCTAssertEqual(action(for: "o", modifiers: [.command]), .openFolder)
-
-        XCTAssertEqual(
-            action(for: "p", modifiers: [.command], context: shortcutContext(hasWorkspace: true)),
-            .showQuickOpen
-        )
-        XCTAssertNil(
-            action(for: "p", modifiers: [.command], context: shortcutContext(hasWorkspace: false))
-        )
-    }
-
-    func testTerminalFullscreenAcceptsBothReturnFormsAndKeyCodesWhenEligible() {
-        let eligible = shortcutContext(canToggleTerminalFullscreen: true)
-        for event in [
-            MonknotKeyboardShortcutEvent(key: "\r", modifiers: [.command, .control], keyCode: nil),
-            MonknotKeyboardShortcutEvent(key: "\n", modifiers: [.command, .control], keyCode: nil),
-            MonknotKeyboardShortcutEvent(key: "", modifiers: [.command, .control], keyCode: 36),
-            MonknotKeyboardShortcutEvent(key: "", modifiers: [.command, .control], keyCode: 76),
-        ] {
-            XCTAssertEqual(MonknotKeyboardShortcutRouter.action(for: event, context: eligible), .toggleTerminalFullscreen)
-        }
-    }
-
-    func testTerminalFullscreenReturnEventsRemainUnhandledWhenIneligible() {
-        let ineligible = shortcutContext(canToggleTerminalFullscreen: false)
-        for keyCode: UInt16 in [36, 76] {
-            XCTAssertNil(MonknotKeyboardShortcutRouter.action(
-                for: MonknotKeyboardShortcutEvent(
-                    key: keyCode == 36 ? "\r" : "\n",
-                    modifiers: [.command, .control],
-                    keyCode: keyCode
-                ),
-                context: ineligible
-            ))
-        }
     }
 
     func testQuestionMarkTypingIsNeverConsumed() {
@@ -329,37 +132,6 @@ final class MonknotKeyboardShortcutRouterTests: XCTestCase {
         XCTAssertNil(action(for: "\u{F700}", modifiers: [], keyCode: up, context: shortcutContext(isWorkspaceSearchPresented: true)))
     }
 
-    func testDailyNoteAndGoToSymbolShortcuts() {
-        XCTAssertEqual(
-            action(for: "n", modifiers: [.command, .shift], context: shortcutContext(hasWorkspace: true)),
-            .newDailyNote
-        )
-        XCTAssertEqual(
-            action(for: "o", modifiers: [.command, .shift], context: shortcutContext(selectedDocumentKind: .markdown, hasMarkdownOutline: true)),
-            .showGoToSymbol
-        )
-        XCTAssertEqual(
-            action(
-                for: "g",
-                modifiers: [.command],
-                context: shortcutContext(
-                    selectedDocumentKind: .markdown,
-                    isWorkspaceSearchPresented: true,
-                    isWorkspaceSearchFocused: true
-                )
-            ),
-            .workspaceSearchNext
-        )
-        XCTAssertNil(
-            action(
-                for: "",
-                modifiers: [],
-                keyCode: MonknotKeyboardShortcutRouter.escapeKeyCode,
-                context: shortcutContext(isWorkspaceSearchPresented: true)
-            )
-        )
-    }
-
     func testOpenWorkspaceSearchDoesNotClaimOrdinaryResponderKeys() {
         let context = shortcutContext(
             selectedDocumentKind: .markdown,
@@ -373,6 +145,12 @@ final class MonknotKeyboardShortcutRouterTests: XCTestCase {
             ("x", 7),
             ("", MonknotKeyboardShortcutRouter.escapeKeyCode),
         ]
+        for panel in [shortcutContext(isLinkInspectionPresented: true), shortcutContext(isDocumentSearchPresented: true)] {
+            XCTAssertNil(
+                action(for: "", modifiers: [], keyCode: MonknotKeyboardShortcutRouter.escapeKeyCode, context: panel),
+                "Esc goes to the open panel's own field"
+            )
+        }
 
         for event in ordinaryEvents {
             XCTAssertNil(

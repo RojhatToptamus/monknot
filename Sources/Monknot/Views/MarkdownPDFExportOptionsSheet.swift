@@ -17,7 +17,6 @@ struct MarkdownPDFExportOptionsSheet: View {
             SettingsGroupCard(theme: theme, zoomScale: zoomScale) {
                 popUpRow(
                     title: "Page size",
-                    detail: "Paper size for this export",
                     selection: Binding(
                         get: { options.pageSize.rawValue },
                         set: { options.pageSize = MarkdownPDFPageSize(rawValue: $0) ?? options.pageSize }
@@ -27,7 +26,6 @@ struct MarkdownPDFExportOptionsSheet: View {
 
                 popUpRow(
                     title: "Margins",
-                    detail: "White space around each page",
                     selection: Binding(
                         get: { options.marginPreset.rawValue },
                         set: { options.marginPreset = MarkdownPDFMarginPreset(rawValue: $0) ?? options.marginPreset }
@@ -37,7 +35,6 @@ struct MarkdownPDFExportOptionsSheet: View {
 
                 popUpRow(
                     title: "Theme",
-                    detail: "The current view, or a light or dark PDF",
                     selection: Binding(
                         get: { options.themeMode.rawValue },
                         set: { options.themeMode = MarkdownPDFThemeMode(rawValue: $0) ?? options.themeMode }
@@ -49,7 +46,6 @@ struct MarkdownPDFExportOptionsSheet: View {
                     theme: theme,
                     zoomScale: zoomScale,
                     title: "Scale",
-                    detail: "Scale the content before it is paginated",
                     value: Binding(
                         get: { options.scalePercent },
                         set: { options.scalePercent = min(130, max(70, $0)) }
@@ -62,7 +58,6 @@ struct MarkdownPDFExportOptionsSheet: View {
                     theme: theme,
                     zoomScale: zoomScale,
                     title: "Text size",
-                    detail: "Base body text size in points",
                     value: Binding(
                         get: { options.textSizePoints },
                         set: { options.textSizePoints = min(18, max(10, $0)) }
@@ -75,7 +70,6 @@ struct MarkdownPDFExportOptionsSheet: View {
                     theme: theme,
                     zoomScale: zoomScale,
                     title: "Content width",
-                    detail: "Share of the printable page used by content",
                     showsDivider: false,
                     value: Binding(
                         get: { options.contentWidthPercent },
@@ -102,11 +96,10 @@ struct MarkdownPDFExportOptionsSheet: View {
 
     private func popUpRow(
         title: String,
-        detail: String,
         selection: Binding<String>,
         items: [MonknotPopUpItem]
     ) -> some View {
-        SettingsRow(theme: theme, zoomScale: zoomScale, title: title, detail: detail) {
+        SettingsRow(theme: theme, zoomScale: zoomScale, title: title) {
             MonknotPopUpButton(
                 label: title,
                 selection: selection,
