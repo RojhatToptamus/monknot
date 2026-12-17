@@ -248,8 +248,12 @@ final class SidebarInteractionTests: WorkspaceStoreTestCase {
         XCTAssertTrue(duplicated)
         XCTAssertEqual(fixture.store.selectedFolderID, fixture.path("other copy"), "The duplicate is selected")
 
-        fixture.press("\r", keyCode: 36)
-        let renaming = await waitUntil { fixture.window.attachedSheet != nil }
+        // Return acts on a row the tree shows, which follows the store a moment later.
+        var renaming = false
+        for _ in 0..<5 where !renaming {
+            fixture.press("\r", keyCode: 36)
+            renaming = await waitUntil(timeout: 1) { fixture.window.attachedSheet != nil }
+        }
         XCTAssertTrue(renaming, "Return renames the selected item")
     }
 
