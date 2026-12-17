@@ -13,6 +13,9 @@
   --accent: #5399ea;
   --onaccent: #101010;
   --accsoft: rgba(83, 153, 234, 0.18);
+  --track: rgba(235, 235, 235, 0.07);
+  --chip: #2c2c2c;
+  --chip-edge: 0 0 0 1px rgba(235, 235, 235, 0.09);
   --sel: #252a2f;
   --link: #6aa6ea;
   --win: 0 30px 70px rgba(0, 0, 0, 0.55), 0 8px 20px rgba(0, 0, 0, 0.35);
@@ -35,6 +38,9 @@
   --accent: #0a52a3;
   --onaccent: #ffffff;
   --accsoft: rgba(10, 82, 163, 0.14);
+  --track: rgba(28, 30, 34, 0.06);
+  --chip: #fdfdfe;
+  --chip-edge: 0 0 0 1px rgba(28, 30, 34, 0.1), 0 1px 1.5px rgba(28, 30, 34, 0.09);
   --sel: #ccdbec;
   --link: #0a52a3;
   --win: 0 24px 56px rgba(26, 33, 48, 0.16), 0 6px 14px rgba(26, 33, 48, 0.07);
@@ -160,7 +166,7 @@ button {
 .segmented-control {
   box-sizing: border-box;
   display: inline-flex;
-  border: 1px solid var(--line);
+  background: var(--track);
   border-radius: 8px;
   padding: 2px;
   gap: 2px;
@@ -189,8 +195,9 @@ button {
 }
 
 .segmented-control button[aria-pressed="true"] {
-  background: var(--accsoft);
-  color: var(--accent);
+  background: var(--chip);
+  box-shadow: var(--chip-edge);
+  color: var(--ink);
 }
 
 .segmented-control button[aria-disabled="true"] {
@@ -269,7 +276,7 @@ main {
   font-size: 14px;
 }
 
-.primary-download svg {
+.primary-download .glyph {
   flex: none;
 }
 
@@ -321,7 +328,7 @@ main {
   display: none;
 }
 
-.download-started svg {
+.download-started .glyph {
   flex: none;
   color: var(--accent);
 }
@@ -387,7 +394,7 @@ main {
   display: inline-flex;
   flex-wrap: wrap;
   justify-content: center;
-  border: 1px solid var(--line);
+  background: var(--track);
   border-radius: 8px;
   padding: 2px;
   gap: 2px;
@@ -408,8 +415,13 @@ main {
   transition: background-color 120ms ease, color 120ms ease;
 }
 
+.product-tabs button:hover {
+  color: var(--ink);
+}
+
 .product-tabs button[aria-selected="true"] {
-  background: var(--sel);
+  background: var(--chip);
+  box-shadow: var(--chip-edge);
   color: var(--ink);
 }
 
@@ -773,6 +785,8 @@ main {
 }
 
 .feature-list li {
+  display: flex;
+  gap: 9px;
   padding: 11px 0;
   border-bottom: 1px solid var(--line2);
   font: 400 13px/1.45 var(--ui);

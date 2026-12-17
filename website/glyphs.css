@@ -1,0 +1,61 @@
+/* Monknot's own glyphs (design.md, section 8), from the path data in
+   Sources/MonknotCore/Models/MonknotIconArtwork.swift. Each is drawn on a 20 x 20 grid as a wash at
+   20%, a line, and at most one solid detail; the line is 1.25px at the size the glyph is used at.
+   A glyph is a mask, so it takes the colour of the text around it. */
+
+.glyph {
+  flex: none;
+  display: inline-block;
+  width: 18px;
+  height: 18px;
+  background: currentColor;
+  -webkit-mask: var(--glyph) center / contain no-repeat;
+  mask: var(--glyph) center / contain no-repeat;
+}
+
+@media (forced-colors: active) {
+  .glyph {
+    forced-color-adjust: none;
+    background: CanvasText;
+  }
+}
+
+.glyph-bright-page {
+  --glyph: url("data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 20 20' stroke='black' stroke-width='1.32' stroke-linecap='round' stroke-linejoin='round'><path d='M6.8 10a3.2 3.2 0 1 1 6.4 0a3.2 3.2 0 1 1 -6.4 0z' fill-opacity='.2' stroke='none'/><path d='M6.8 10a3.2 3.2 0 1 1 6.4 0a3.2 3.2 0 1 1 -6.4 0z' fill='none'/><path d='M15.9 10L17.7 10M14.17 14.17L15.44 15.44M10 15.9L10 17.7M5.83 14.17L4.56 15.44M4.1 10L2.3 10M5.83 5.83L4.56 4.56M10 4.1L10 2.3M14.17 5.83L15.44 4.56' fill='none'/></svg>");
+}
+
+.glyph-dark-page {
+  --glyph: url("data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 20 20' stroke='black' stroke-width='1.32' stroke-linecap='round' stroke-linejoin='round'><path d='M16.7 11.7a7 7 0 1 1-8.4-8.4c.6-.1.9.5.6 1a5.3 5.3 0 0 0 6.8 6.8c.5-.3 1.1 0 1 .6z' fill-opacity='.2' stroke='none'/><path d='M16.7 11.7a7 7 0 1 1-8.4-8.4c.6-.1.9.5.6 1a5.3 5.3 0 0 0 6.8 6.8c.5-.3 1.1 0 1 .6z' fill='none'/></svg>");
+}
+
+.glyph-download {
+  --glyph: url("data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 20 20' stroke='black' stroke-width='1.47' stroke-linecap='round' stroke-linejoin='round'><path d='M3.2 11.4v2.2a3.4 3.4 0 0 0 3.4 3.4h6.8a3.4 3.4 0 0 0 3.4-3.4v-2.2z' fill-opacity='.2' stroke='none'/><path d='M3.2 11.4v2.2a3.4 3.4 0 0 0 3.4 3.4h6.8a3.4 3.4 0 0 0 3.4-3.4v-2.2' fill='none'/><path d='M10 3v8.6M6.2 8l3.8 3.8L13.8 8' fill='none'/></svg>");
+}
+
+.glyph-check {
+  --glyph: url("data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 20 20' stroke='black' stroke-width='1.92' stroke-linecap='round' stroke-linejoin='round'><path d='M4 10.7l3.9 3.9L16 5.8' fill='none'/></svg>");
+}
+
+.glyph-search {
+  --glyph: url("data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 20 20' stroke='black' stroke-width='1.39' stroke-linecap='round' stroke-linejoin='round'><path d='M3 8.8a5.8 5.8 0 1 1 11.6 0a5.8 5.8 0 1 1 -11.6 0z' fill-opacity='.2' stroke='none'/><path d='M3 8.8a5.8 5.8 0 1 1 11.6 0a5.8 5.8 0 1 1 -11.6 0z' fill='none'/><path d='M13.1 13.1l3.9 3.9' fill='none'/></svg>");
+}
+
+.glyph-replace {
+  --glyph: url("data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 20 20' stroke='black' stroke-width='1.39' stroke-linecap='round' stroke-linejoin='round'><path d='M3.8 6.8h11.4M12 3.4l3.4 3.4L12 10.2M16.2 13.2H4.8M8 9.8l-3.4 3.4L8 16.6' fill='none'/></svg>");
+}
+
+.glyph-go-to-line {
+  --glyph: url("data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 20 20' stroke='black' stroke-width='1.39' stroke-linecap='round' stroke-linejoin='round'><path d='M3 7.5v5c0 .6.6.9 1 .5l2.9-2.5c.3-.3.3-.7 0-1L4 7c-.4-.4-1-.1-1 .5z' stroke-width='.5'/><path d='M10 10h6.6M3.4 4h13.2M3.4 16h13.2' fill='none'/></svg>");
+}
+
+.glyph-export-pdf {
+  --glyph: url("data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 20 20' stroke='black' stroke-width='1.39' stroke-linecap='round' stroke-linejoin='round'><path d='M11.4 2.5H7.2a3 3 0 0 0-3 3v9a3 3 0 0 0 3 3h5.6a3 3 0 0 0 3-3V6.9z' fill-opacity='.2' stroke='none'/><path d='M11.4 2.5H7.2a3 3 0 0 0-3 3v9a3 3 0 0 0 3 3h5.6a3 3 0 0 0 3-3V6.9z' fill='none'/><path d='M11.2 2.7v2.4a2 2 0 0 0 2 2h2.4z' stroke-width='.5'/><path d='M10 8.8v5.2M7.6 11.8l2.4 2.4 2.4-2.4' fill='none'/></svg>");
+}
+
+.glyph-terminal {
+  --glyph: url("data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 20 20' stroke='black' stroke-width='1.39' stroke-linecap='round' stroke-linejoin='round'><path d='M6.8 3.2h6.4a3.6 3.6 0 0 1 3.6 3.6v6.4a3.6 3.6 0 0 1 -3.6 3.6h-6.4a3.6 3.6 0 0 1 -3.6 -3.6v-6.4a3.6 3.6 0 0 1 3.6 -3.6z' fill-opacity='.2' stroke='none'/><path d='M6.8 3.2h6.4a3.6 3.6 0 0 1 3.6 3.6v6.4a3.6 3.6 0 0 1 -3.6 3.6h-6.4a3.6 3.6 0 0 1 -3.6 -3.6v-6.4a3.6 3.6 0 0 1 3.6 -3.6z' fill='none'/><path d='M6.5 7.3 9.2 10l-2.7 2.7M11 12.8h2.7' fill='none'/></svg>");
+}
+
+.glyph-note {
+  --glyph: url("data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 20 20' stroke='black' stroke-width='1.39' stroke-linecap='round' stroke-linejoin='round'><path d='M11.4 2.5H7.2a3 3 0 0 0-3 3v9a3 3 0 0 0 3 3h5.6a3 3 0 0 0 3-3V6.9z' fill-opacity='.2' stroke='none'/><path d='M11.4 2.5H7.2a3 3 0 0 0-3 3v9a3 3 0 0 0 3 3h5.6a3 3 0 0 0 3-3V6.9z' fill='none'/><path d='M11.2 2.7v2.4a2 2 0 0 0 2 2h2.4z' stroke-width='.5'/><path d='M7.3 10.6h5.4M7.3 13.8h3.2' fill='none'/></svg>");
+}

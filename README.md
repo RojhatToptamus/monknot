@@ -105,12 +105,12 @@ opens Writing Tools there.
   <picture>
     <source media="(prefers-color-scheme: light)" srcset="website/shots/writing-assistance-light.gif">
     <source media="(prefers-color-scheme: dark)" srcset="website/shots/writing-assistance.gif">
-    <img src="website/shots/writing-assistance.gif" width="800" height="520" alt="Monknot editing Field-brief.txt in Source. The demo offers a sentence's typos and grammar slip as one repair for review and takes it with Tab, accepts a full on-device completion by holding Tab, and opens Apple Writing Tools.">
+    <img src="website/shots/writing-assistance.gif" width="800" height="520" alt="Monknot editing Field-brief.md in Preview. The demo offers a sentence's typos and grammar slip as one repair for review and takes it with Tab, then accepts a full on-device completion by holding Tab.">
   </picture>
 </p>
 
 <p align="center">
-  <sub>Reviewed sentence repairs · On-device completions · Apple Writing Tools</sub>
+  <sub>Reviewed sentence repairs · On-device completions</sub>
 </p>
 
 <p align="center">
