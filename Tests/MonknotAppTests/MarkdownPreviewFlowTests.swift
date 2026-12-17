@@ -69,7 +69,7 @@ final class MarkdownPreviewFlowTests: PreviewPageTestCase {
         JSON.stringify({
           inserted: [...document.querySelectorAll('.mk-flow-insert')].map(e => e.textContent),
           hidden: [...document.querySelectorAll('.mk-flow-hidden')].map(e => e.textContent),
-          keys: [...document.querySelectorAll('.mk-flow-hint kbd')].map(e => e.textContent),
+          keys: [...document.querySelectorAll('.mk-flow-hint kbd')].map(e => e.dataset.mkKey),
           bold: document.querySelector('#content strong')?.textContent ?? ''
         })
         """) as? String
@@ -136,7 +136,7 @@ final class MarkdownPreviewFlowTests: PreviewPageTestCase {
             ["They is ready.", "They are ready.", "They were ready."],
             "Each alternative is checked with Apple's checker before the review shows it"
         )
-        let firstKeys = try await fixture.evaluate("[...document.querySelectorAll('.mk-flow-hint kbd')].map(e => e.textContent).join(' ')") as? String
+        let firstKeys = try await fixture.evaluate("[...document.querySelectorAll('.mk-flow-hint kbd')].map(e => e.dataset.mkKey).join(' ')") as? String
         XCTAssertEqual(firstKeys, "⇥ → Esc")
 
         fixture.press(.right)
@@ -495,7 +495,7 @@ final class MarkdownPreviewFlowTests: PreviewPageTestCase {
         JSON.stringify({
           ghost: document.querySelector('.mk-flow-ghost-text')?.textContent ?? '',
           editable: document.querySelector('.mk-flow-ghost')?.getAttribute('contenteditable'),
-          keys: [...document.querySelectorAll('.mk-flow-ghost .mk-flow-hint kbd')].map(e => e.textContent)
+          keys: [...document.querySelectorAll('.mk-flow-ghost .mk-flow-hint kbd')].map(e => e.dataset.mkKey)
         })
         """) as? String
         XCTAssertEqual(page, #"{"ghost":"clearer prose.","editable":"false","keys":["⇥"]}"#)

@@ -4,13 +4,13 @@ import SwiftUI
 /// What a menu row shows in its glyph column.
 enum MonknotMenuRowLeading {
     case none
-    case glyph(String)
+    case glyph(MonknotIcon)
     /// An empty glyph column, so a row without a glyph keeps its label on its siblings' edge.
     case blank
     /// A short text in the glyph column, such as a line number.
     case tag(String)
-    /// A colour as a value (a markup colour): its swatch, as the pop-up showing it draws it.
-    case swatch(Color)
+    /// A workspace's initial on its tile, `accent` for the open one.
+    case monogram(String, isCurrent: Bool)
 }
 
 /// A menu row is 30 tall in a popover and 34 in an overlay.
@@ -26,8 +26,8 @@ enum MonknotMenuRowHeight {
     }
 }
 
-/// The menu row (design.md §0; editor.css `.mk-menu-row`), for popovers and overlays: 8 padding, a 15
-/// glyph in the 18 column at `ink2`, 10 gap, a 13 label at full `ink` as a native menu item's, then a
+/// The menu row (design.md §0; editor.css `.mk-menu-row`), for popovers and overlays: 8 padding, an
+/// 18 glyph at `ink2`, 10 gap, a 13 label at full `ink` as a native menu item's, then a
 /// 12 `ink3` detail and a trailing slot. 30 tall in a popover, 34 in an overlay.
 struct MonknotMenuRowLabel<Trailing: View>: View {
     typealias Leading = MonknotMenuRowLeading
@@ -39,8 +39,6 @@ struct MonknotMenuRowLabel<Trailing: View>: View {
     var height: Height = .menu
     /// Extra leading indent, for nested items such as lower headings.
     var indentBase: CGFloat = 0
-    /// The current item (the open workspace): an `accent` glyph (design.md §1.3, place 2).
-    var isCurrent = false
     /// The row ↑↓ has chosen: its glyph goes to `ink`, as in the editor's menus. The pointer's row
     /// rises the same way through `MonknotMenuRowButtonStyle`.
     var isHighlighted = false
@@ -62,8 +60,8 @@ struct MonknotMenuRowLabel<Trailing: View>: View {
             switch leading {
             case .none:
                 EmptyView()
-            case .glyph(let systemImage):
-                MonknotFileKindGlyph(systemImage: systemImage, theme: theme, zoomScale: zoomScale)
+            case .glyph(let icon):
+                MonknotRowGlyph(icon: icon, theme: theme, zoomScale: zoomScale)
                     .foregroundStyle(glyphColor)
                     .accessibilityHidden(true)
             case .blank:
@@ -77,9 +75,8 @@ struct MonknotMenuRowLabel<Trailing: View>: View {
                     .lineLimit(1)
                     .fixedSize()
                     .frame(minWidth: MonknotMetrics.interfaceGlyph(MonknotMetrics.rowIconColumnWidthBase, theme: theme, zoomScale: zoomScale))
-            case .swatch(let color):
-                MonknotColorSwatch(color: color, isDisabled: isDisabled, theme: theme, zoomScale: zoomScale)
-                    .frame(width: MonknotMetrics.interfaceGlyph(MonknotMetrics.rowIconColumnWidthBase, theme: theme, zoomScale: zoomScale))
+            case .monogram(let name, let isCurrent):
+                MonknotMonogram(name: name, isCurrent: isCurrent, isDisabled: isDisabled, theme: theme, zoomScale: zoomScale)
             }
 
             if let detail, !detail.isEmpty {
@@ -133,9 +130,6 @@ struct MonknotMenuRowLabel<Trailing: View>: View {
         if showsDanger {
             return theme.dangerColor
         }
-        if isCurrent {
-            return theme.accentColor
-        }
         return isHighlighted || isRowHighlighted ? theme.foregroundColor : theme.mutedForegroundColor
     }
 }
@@ -147,7 +141,6 @@ extension MonknotMenuRowLabel where Trailing == EmptyView {
         detail: String? = nil,
         height: Height = .menu,
         indentBase: CGFloat = 0,
-        isCurrent: Bool = false,
         isHighlighted: Bool = false,
         isDisabled: Bool = false,
         isDestructive: Bool = false,
@@ -160,7 +153,6 @@ extension MonknotMenuRowLabel where Trailing == EmptyView {
             detail: detail,
             height: height,
             indentBase: indentBase,
-            isCurrent: isCurrent,
             isHighlighted: isHighlighted,
             isDisabled: isDisabled,
             isDestructive: isDestructive,
@@ -171,23 +163,20 @@ extension MonknotMenuRowLabel where Trailing == EmptyView {
     }
 }
 
-/// The current value's check at the end of a menu row (editor.css `.mk-row-check`): the 10 semibold
-/// secondary `checkmark` in `ink2`, `ink4` disabled. A pop-up's menu checks its value with it, as
-/// Preview's menus do.
+/// The current value's check at the end of a menu row (editor.css `.mk-row-check`), in `ink2`, `ink4`
+/// disabled. A pop-up's menu checks its value with it, as Preview's menus do.
 struct MonknotMenuRowCheck: View {
-    static let pointSizeBase: CGFloat = MonknotMetrics.chevronPointSizeBase
-
     var isDisabled = false
     let theme: AppTheme
     let zoomScale: Double
 
     /// The room a check takes at the end of a row, which a menu of values keeps on every row.
     static func width(theme: AppTheme, zoomScale: Double) -> CGFloat {
-        MonknotMetrics.interfaceGlyph(pointSizeBase, theme: theme, zoomScale: zoomScale)
+        MonknotGlyphSize.mark.side(theme: theme, zoomScale: zoomScale)
     }
 
     var body: some View {
-        MonknotSecondaryGlyph(systemImage: "checkmark", pointSizeBase: Self.pointSizeBase, theme: theme, zoomScale: zoomScale)
+        MonknotGlyph(icon: .check, size: .mark, theme: theme, zoomScale: zoomScale)
             .foregroundStyle(isDisabled ? theme.disabledForegroundColor : theme.mutedForegroundColor)
             .frame(width: Self.width(theme: theme, zoomScale: zoomScale))
             .accessibilityHidden(true)
@@ -407,7 +396,7 @@ struct MonknotListRowButtonStyle: ButtonStyle {
     }
 }
 
-/// A folder or group's disclosure chevron in the 18 glyph column: one 10 pt chevron that turns a
+/// A folder or group's disclosure chevron in the 18 glyph column: one chevron that turns a
 /// quarter as the folder opens (120 ms ease-out; none with Reduce Motion). It is centred in the
 /// column with no nudge: measured, its ink already sits on the file glyphs' centre line, and any
 /// offset turns with it, so a nudge right would also drop the open chevron below the row's centre.
@@ -422,7 +411,7 @@ struct MonknotDisclosureChevron: View {
     }
 
     var body: some View {
-        MonknotSecondaryGlyph(systemImage: "chevron.right", theme: theme, zoomScale: zoomScale)
+        MonknotGlyph(icon: .chevronRight, size: .mark, theme: theme, zoomScale: zoomScale)
             // Only the turn animates. A value-keyed animation here would also animate the row's
             // move when the list lays out the folder's children in the same transaction, so the
             // chevron would draw at its old place and slide back.
@@ -434,65 +423,32 @@ struct MonknotDisclosureChevron: View {
     }
 }
 
-/// A row's name on one line, cut as `FileNameElision` cuts it when it does not fit.
+/// A row's name on one line. One that does not fit is cut at its end, so a changing width never moves
+/// or replaces the letters before the ellipsis (design.md §10.4).
 struct MonknotRowName: View {
     let name: String
     let theme: AppTheme
     let zoomScale: Double
 
     var body: some View {
-        let font = NSFont.systemFont(ofSize: MonknotMetrics.interfaceText(13, theme: theme, zoomScale: zoomScale))
-        // The whole name takes the room there is; what shows is the name as that room fits it.
         Text(name)
-            .lineLimit(1)
-            .hidden()
-            .overlay {
-                GeometryReader { proxy in
-                    Text(MonknotRowNameCache.elided(name, toFit: proxy.size.width, font: font))
-                        .fixedSize()
-                        .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .leading)
-                }
-            }
             .font(MonknotTypography.rowTitle(theme: theme, zoomScale: zoomScale))
-            .accessibilityElement(children: .ignore)
-            .accessibilityLabel(name)
-    }
-}
-
-/// Names as last cut. SwiftUI asks for a row's text again whenever the list moves in the window, as on
-/// every frame of the sidebar sliding in, and measuring text each time costs more than the movement.
-@MainActor
-private enum MonknotRowNameCache {
-    private struct Key: Hashable {
-        let name: String
-        let width: CGFloat
-        let pointSize: CGFloat
-    }
-
-    private static var names: [Key: String] = [:]
-    private static let limit = 2_000
-
-    static func elided(_ name: String, toFit width: CGFloat, font: NSFont) -> String {
-        let key = Key(name: name, width: width, pointSize: font.pointSize)
-        if let cut = names[key] { return cut }
-        let cut = FileNameElision.elided(name, toFit: width, font: font)
-        if names.count >= limit { names.removeAll(keepingCapacity: true) }
-        names[key] = cut
-        return cut
+            .lineLimit(1)
+            .truncationMode(.tail)
     }
 }
 
 /// What a list row shows in its glyph column.
 enum MonknotListRowGlyph {
     case disclosure(isExpanded: Bool)
-    case kind(systemImage: String)
+    case kind(icon: MonknotIcon)
 }
 
 /// The list row (design.md §0, §10.4): 28 tall, 8 padding plus 14 per depth, a glyph in the 18 column,
 /// 8 gap, a 13 / 400 label. A folder's disclosure chevron takes the glyph column, so every row has one
 /// glyph, names at one depth share an edge, and a child steps right by one indent. The label rests at
-/// `ink2` and the glyph at `ink3`; hovered or held both go to `ink`; the selected row's label is `ink`
-/// and its glyph `accent` (§1.3); disabled, both are `ink4`. Quiet Sidebar subdues all of it.
+/// `ink2` and the glyph at `ink3`; hovered, held or selected both go to `ink`; disabled, both are `ink4`.
+/// A file's glyph keeps its kind's colour instead (§1.5). Quiet Sidebar subdues all of it.
 struct MonknotListRowLabel<Trailing: View>: View {
     let leading: MonknotListRowGlyph
     let title: String
@@ -534,8 +490,8 @@ struct MonknotListRowLabel<Trailing: View>: View {
         switch leading {
         case .disclosure(let isExpanded):
             MonknotDisclosureChevron(isExpanded: isExpanded, theme: theme, zoomScale: zoomScale)
-        case .kind(let systemImage):
-            MonknotDocumentGlyph(systemImage: systemImage, status: status, color: glyphColor, theme: theme, zoomScale: zoomScale)
+        case .kind(let icon):
+            MonknotDocumentGlyph(icon: icon, status: status, color: glyphColor, theme: theme, zoomScale: zoomScale)
         }
     }
 
@@ -548,13 +504,13 @@ struct MonknotListRowLabel<Trailing: View>: View {
     }
 
     private var glyphColor: Color {
-        if isSelected {
-            return theme.sidebarColor(theme.accentColor)
+        guard isEnabled || isSelected else { return theme.disabledForegroundColor }
+        if case .kind(let icon) = leading, let fileColor = theme.fileColor(for: icon) {
+            return theme.sidebarColor(fileColor)
         }
-        guard isEnabled else { return theme.disabledForegroundColor }
         return theme.sidebarColor(
             theme.foregroundColor,
-            opacity: isHighlighted ? 1 : theme.glyphInkOpacity
+            opacity: isSelected || isHighlighted ? 1 : theme.glyphInkOpacity
         )
     }
 }

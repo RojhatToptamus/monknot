@@ -26,7 +26,7 @@ struct MediaPlayerView: View {
                     .opacity(loadState.isReady ? 1 : 0)
             } else {
                 MonknotEmptyState(
-                    systemImage: "waveform",
+                    icon: .audio,
                     title: document.displayName,
                     detail: nil,
                     theme: theme,
@@ -85,7 +85,7 @@ struct MediaPlayerView: View {
         case .failed:
             UnsupportedDocumentView(
                 document: document,
-                systemImage: "exclamationmark.triangle",
+                icon: .warning,
                 title: isVideo ? "Unable to play video" : "Unable to play audio",
                 detail: "The file may be damaged, incomplete, unavailable, or in a format macOS can't play.",
                 theme: theme,

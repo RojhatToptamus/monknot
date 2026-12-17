@@ -673,7 +673,7 @@ struct MarkdownPreviewView: FillingViewRepresentable {
         }
 
         private func sendEditorIcons(to webView: WKWebView) {
-            guard let json = try? WebViewBridge.literal(MarkdownEditorSymbolAssets.icons()) else { return }
+            guard let json = try? WebViewBridge.literal(MarkdownEditorIconAssets.icons()) else { return }
             webView.evaluateJavaScript("window.MonknotEditor && window.MonknotEditor.setIcons(\(json));")
         }
 

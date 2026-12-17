@@ -35,23 +35,23 @@ final class WorkspaceSearchStreamingTests: XCTestCase {
 
         state.setQuery("harbor", documents: documents)
         XCTAssertTrue(state.showsPreviousResults)
-        XCTAssertEqual(WorkspaceSearchStatus.text(for: state), "Searching…")
+        XCTAssertEqual(WorkspaceSearchStatus.text(for: state), "")
         try await waitOrFail { self.state.results.count == 2 }
         XCTAssertFalse(state.showsPreviousResults)
-        XCTAssertEqual(WorkspaceSearchStatus.text(for: state), "Reading 2 PDFs · 2 matches")
+        XCTAssertEqual(WorkspaceSearchStatus.text(for: state), "2 matches")
 
         state.selectNextResult()
         let selected = try XCTUnwrap(state.selectedResult)
         pdfs.release("c.pdf")
         try await waitOrFail { self.state.results.count == 3 }
         XCTAssertEqual(state.results.map(\.relativePath), ["b.md", "b.md", "c.pdf"])
-        XCTAssertEqual(WorkspaceSearchStatus.text(for: state), "Reading a.pdf · 3 matches")
+        XCTAssertEqual(WorkspaceSearchStatus.text(for: state), "3 in 2 files")
 
         pdfs.release("a.pdf")
         try await waitOrFail { !self.state.isSearching }
         XCTAssertEqual(state.results.map(\.relativePath), ["a.pdf", "b.md", "b.md", "c.pdf"])
         XCTAssertEqual(state.selectedResult, selected)
-        XCTAssertEqual(WorkspaceSearchStatus.text(for: state), "4 matches in 3 files")
+        XCTAssertEqual(WorkspaceSearchStatus.text(for: state), "4 in 3 files")
     }
 
     /// Opening the panel starts reading, and closing it stops after the pages being read.

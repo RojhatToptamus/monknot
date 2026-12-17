@@ -19,13 +19,11 @@ final class WorkspaceSearchState: ObservableObject {
         didSet {
             resultGroups = WorkspaceSearchResultGrouping.groups(from: results)
             resultListItems = WorkspaceSearchResultGrouping.listItems(from: resultGroups)
-            resultLocationWidthTemplates = WorkspaceSearchLocationColumn.widthTemplates(for: results)
         }
     }
     /// Derived from `results` once per search, not on every redraw of the result list.
     private(set) var resultGroups: [WorkspaceSearchResultGroup] = []
     private(set) var resultListItems: [WorkspaceSearchListItem] = []
-    private(set) var resultLocationWidthTemplates: [String] = []
     /// The query that produced `results`, which can trail `query` while a new search runs.
     @Published private(set) var resultsQuery = ""
     /// Grows when the results become those of another query, and not when more of the same arrive.

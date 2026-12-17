@@ -134,7 +134,7 @@ final class WorkspaceChromeMetricsTests: XCTestCase {
         for theme in [AppTheme.defaultLight, AppTheme.defaultDark] {
             for zoomScale in WorkspaceZoomPolicy.supportedLevels {
                 let segment = MonknotSegmentButton(
-                    systemImage: "text.alignleft",
+                    icon: .source,
                     accessibilityLabel: "Write",
                     isSelected: true,
                     theme: theme,
@@ -142,7 +142,7 @@ final class WorkspaceChromeMetricsTests: XCTestCase {
                     action: {}
                 )
                 let toolbarButton = MonknotIconButton(
-                    systemImage: "sidebar.right",
+                    icon: .terminalPanel,
                     label: "Show Right Drawer",
                     theme: theme,
                     zoomScale: zoomScale,
@@ -253,16 +253,15 @@ final class WorkspaceChromeMetricsTests: XCTestCase {
         }
     }
 
-    func testCommandOverlayPanelFitsItsRowsHeaderAndFooter() {
+    func testCommandOverlayPanelFitsItsRowsAndHeader() {
         let theme = AppTheme.defaultDark
-        // 44 header + 1 rule + three 34 menu rows 1 apart + the menu's 6 inset above and below + the
-        // menu's 32 footer (its rule is drawn inside it). Summed in parts: one long sum of literals is
-        // more than Swift 6.2 type-checks.
+        // 44 header + 1 rule + three 34 menu rows 1 apart + the menu's 6 inset above and below. Summed
+        // in parts: one long sum of literals is more than Swift 6.2 type-checks.
         let header: CGFloat = 44 + 1
         let threeRowMenu: CGFloat = 3 * 34 + 2 + 12
-        let threeRows = header + threeRowMenu + 32
+        let threeRows = header + threeRowMenu
         XCTAssertEqual(
-            MonknotCommandOverlayMetrics.panelHeight(rows: 3, hasFooter: true, theme: theme, zoomScale: 1),
+            MonknotCommandOverlayMetrics.panelHeight(rows: 3, theme: theme, zoomScale: 1),
             threeRows,
             accuracy: 0.01
         )
@@ -270,7 +269,7 @@ final class WorkspaceChromeMetricsTests: XCTestCase {
         let eightRowMenu: CGFloat = 8 * 34 + 7 + 12
         let eightRows = header + eightRowMenu
         XCTAssertEqual(
-            MonknotCommandOverlayMetrics.panelHeight(rows: 20, hasFooter: false, theme: theme, zoomScale: 1),
+            MonknotCommandOverlayMetrics.panelHeight(rows: 20, theme: theme, zoomScale: 1),
             eightRows,
             accuracy: 0.01
         )

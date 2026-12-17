@@ -417,24 +417,24 @@ final class FocusRestorationTests: XCTestCase {
         XCTAssertTrue(documentSearchField.currentEditor() === window.firstResponder)
     }
 
-    func testStandardZoomKeysCanRouteToFocusedPDFKit() {
+    func testZoomKeysAreTheStandardOnes() {
         XCTAssertEqual(
-            MonknotNativePDFZoomCommand.action(for: keyEvent("=", modifiers: [.command])),
+            MonknotPageZoomCommand.action(for: keyEvent("=", modifiers: [.command])),
             .zoomIn
         )
         XCTAssertEqual(
-            MonknotNativePDFZoomCommand.action(for: keyEvent("+", modifiers: [.command, .shift])),
+            MonknotPageZoomCommand.action(for: keyEvent("+", modifiers: [.command, .shift])),
             .zoomIn
         )
         XCTAssertEqual(
-            MonknotNativePDFZoomCommand.action(for: keyEvent("-", modifiers: [.command])),
+            MonknotPageZoomCommand.action(for: keyEvent("-", modifiers: [.command])),
             .zoomOut
         )
         XCTAssertEqual(
-            MonknotNativePDFZoomCommand.action(for: keyEvent("0", modifiers: [.command])),
+            MonknotPageZoomCommand.action(for: keyEvent("0", modifiers: [.command])),
             .actualSize
         )
-        XCTAssertNil(MonknotNativePDFZoomCommand.action(for: keyEvent("=", modifiers: [])))
-        XCTAssertNil(MonknotNativePDFZoomCommand.action(for: keyEvent("=", modifiers: [.command, .option])))
+        XCTAssertNil(MonknotPageZoomCommand.action(for: keyEvent("=", modifiers: [])))
+        XCTAssertNil(MonknotPageZoomCommand.action(for: keyEvent("=", modifiers: [.command, .option])))
     }
 }

@@ -28,8 +28,8 @@ final class PDFTextMarkupGeometryTests: PDFTextMarkupTestCase {
             )).fittingSize.width
             let emphasis = NSHostingView(rootView: MonknotSegmentedControl(
                 options: [
-                    MonknotSegmentOption(id: "bold", systemImage: "bold", accessibilityLabel: "Bold"),
-                    MonknotSegmentOption(id: "italic", systemImage: "italic", accessibilityLabel: "Italic")
+                    MonknotSegmentOption(id: "bold", icon: .bold, accessibilityLabel: "Bold"),
+                    MonknotSegmentOption(id: "italic", icon: .italic, accessibilityLabel: "Italic")
                 ],
                 toggled: .constant(["bold"]),
                 theme: theme,

@@ -28,31 +28,4 @@ final class StableWidthLayoutTests: XCTestCase {
         let widths = ["1/120", "9/120", "48/120", "120/120"].map(width)
         XCTAssertEqual(Set(widths).count, 1, "Turning pages must not resize the page indicator: \(widths)")
     }
-
-    func testSearchLocationColumnFitsTheWidestLabelOfEachKind() {
-        func result(_ kind: WorkspaceSearchResultKind, line: Int) -> WorkspaceSearchResult {
-            WorkspaceSearchResult(
-                id: "\(kind)-\(line)",
-                documentID: "/tmp/a",
-                relativePath: "a",
-                displayName: "a",
-                kind: kind,
-                line: line,
-                column: 1,
-                preview: "a"
-            )
-        }
-
-        XCTAssertEqual(WorkspaceSearchLocationColumn.widthTemplates(for: []), [])
-        XCTAssertEqual(
-            WorkspaceSearchLocationColumn.widthTemplates(for: [result(.text, line: 9), result(.text, line: 1_204)]),
-            ["0000"]
-        )
-        XCTAssertEqual(
-            WorkspaceSearchLocationColumn.widthTemplates(for: [result(.text, line: 12), result(.pdf, line: 3)]),
-            ["00", "p0"]
-        )
-        XCTAssertEqual(WorkspaceSearchLocationColumn.label(for: result(.pdf, line: 3)), "p3")
-        XCTAssertEqual(WorkspaceSearchLocationColumn.label(for: result(.text, line: 31)), "31")
-    }
 }

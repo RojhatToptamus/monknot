@@ -91,7 +91,7 @@ struct MonknotBanner<Actions: View>: View {
         case danger
     }
 
-    let systemImage: String
+    let icon: MonknotIcon
     let message: String
     var tone: Tone = .neutral
     let theme: AppTheme
@@ -105,7 +105,7 @@ struct MonknotBanner<Actions: View>: View {
     var body: some View {
         MonknotBar(theme: theme, zoomScale: zoomScale) {
             HStack(spacing: density(MonknotMetrics.rowGlyphGapBase)) {
-                MonknotFileKindGlyph(systemImage: systemImage, theme: theme, zoomScale: zoomScale)
+                MonknotRowGlyph(icon: icon, theme: theme, zoomScale: zoomScale)
                     .foregroundStyle(tone == .danger ? theme.dangerColor : theme.tertiaryForegroundColor)
                     .accessibilityHidden(true)
 
@@ -128,8 +128,8 @@ struct MonknotBanner<Actions: View>: View {
 }
 
 extension MonknotBanner where Actions == EmptyView {
-    init(systemImage: String, message: String, tone: Tone = .neutral, theme: AppTheme, zoomScale: Double) {
-        self.init(systemImage: systemImage, message: message, tone: tone, theme: theme, zoomScale: zoomScale) {
+    init(icon: MonknotIcon, message: String, tone: Tone = .neutral, theme: AppTheme, zoomScale: Double) {
+        self.init(icon: icon, message: message, tone: tone, theme: theme, zoomScale: zoomScale) {
             EmptyView()
         }
     }

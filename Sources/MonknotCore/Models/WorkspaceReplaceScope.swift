@@ -15,17 +15,6 @@ public enum WorkspaceReplaceScope: String, CaseIterable, Codable, Sendable {
             return "Selected file"
         }
     }
-
-    public var systemImage: String {
-        switch self {
-        case .entireWorkspace:
-            return "folder"
-        case .searchResultsOnly:
-            return "list.bullet"
-        case .selectedSearchResult:
-            return "doc"
-        }
-    }
 }
 
 /// What undoing a workspace Replace puts back: each file's text before the replace, written only

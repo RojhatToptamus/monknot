@@ -1996,6 +1996,9 @@ struct ContentView: View {
         case .htmlPreviewFragment(let fragment):
             guard fragment != state.htmlPreviewFragment else { return }
             state.htmlPreviewFragment = fragment
+        case .htmlPreviewZoom(let zoom):
+            guard zoom != state.htmlPreviewZoom else { return }
+            state.htmlPreviewZoom = zoom
         case .pdfViewportState(let viewportState):
             guard viewportState.isMeaningfullyDifferent(from: state.pdfViewportState) else { return }
             state.pdfViewportState = viewportState
@@ -3273,7 +3276,7 @@ struct WindowNavigationControls: View {
         // Two bar buttons, 2 apart (design.md §5.1).
         HStack(spacing: scaled(MonknotMetrics.barItemGapBase)) {
             MonknotIconButton(
-                systemImage: MonknotWorkspaceIcons.back,
+                icon: .back,
                 label: "Back",
                 theme: theme,
                 zoomScale: zoomScale,
@@ -3283,7 +3286,7 @@ struct WindowNavigationControls: View {
             )
 
             MonknotIconButton(
-                systemImage: MonknotWorkspaceIcons.forward,
+                icon: .forward,
                 label: "Forward",
                 theme: theme,
                 zoomScale: zoomScale,
@@ -3369,7 +3372,7 @@ private struct SuccessToast: View {
 
     var body: some View {
         HStack(spacing: scaled(MonknotMetrics.rowGlyphGapBase)) {
-            MonknotFileKindGlyph(systemImage: "checkmark", theme: theme, zoomScale: zoomScale)
+            MonknotRowGlyph(icon: .check, theme: theme, zoomScale: zoomScale)
                 .foregroundStyle(Color(hex: theme.semanticColors.diffAdded))
                 .accessibilityHidden(true)
 
@@ -3404,7 +3407,7 @@ private struct SuccessToast: View {
             }
 
             MonknotIconButton(
-                systemImage: "xmark",
+                icon: .close,
                 label: "Dismiss notification",
                 theme: theme,
                 zoomScale: zoomScale,
@@ -3487,7 +3490,6 @@ private struct AmbiguousMarkdownLinkPicker: View {
             zoomScale: zoomScale,
             panelHeight: MonknotCommandOverlayMetrics.panelHeight(
                 rows: documents.count,
-                hasFooter: false,
                 theme: theme,
                 zoomScale: zoomScale
             ),
@@ -3502,7 +3504,7 @@ private struct AmbiguousMarkdownLinkPicker: View {
                     LazyVStack(spacing: scaled(2)) {
                         ForEach(documents) { document in
                             MonknotCommandOverlayRow(
-                                leading: .glyph(document.fileGlyph.systemImage),
+                                leading: .glyph(document.fileGlyph.icon),
                                 title: document.displayName,
                                 detail: (document.relativePath as NSString).deletingLastPathComponent,
                                 isSelected: focusedDocumentID == document.id,

@@ -40,7 +40,7 @@ final class MonknotPopoverTests: FileOperationsTestCase {
             HStack(spacing: 20) {
                 if state.showsControl {
                     MonknotIconButton(
-                        systemImage: "textformat",
+                        icon: .textStyle,
                         label: "Probe Control",
                         theme: theme,
                         zoomScale: zoomScale,
@@ -552,6 +552,104 @@ final class MonknotPopoverTests: FileOperationsTestCase {
         XCTAssertTrue(controller.openPanel?.parent === second.window)
     }
 
+    // MARK: - Markup colours
+
+    private struct StyleProbe: View {
+        @State var isPresented = false
+        let color: Binding<PDFAnnotationPaletteColor>
+        let strokeWidth: Binding<Double>?
+
+        var body: some View {
+            PDFMarkupStyleButton(color: color, strokeWidth: strokeWidth, isPresented: $isPresented, theme: .defaultLight, zoomScale: 1)
+                .padding(20)
+                .frame(width: 400, height: 300, alignment: .topLeading)
+        }
+    }
+
+    private final class RedrawModel: ObservableObject {
+        @Published var count = 0
+    }
+
+    private struct RedrawnProbe: View {
+        @ObservedObject var model: RedrawModel
+        @State private var isPresented = false
+
+        var body: some View {
+            PDFMarkupStyleButton(color: .constant(.yellow), strokeWidth: nil, isPresented: $isPresented, theme: .defaultLight, zoomScale: 1 + Double(model.count) / 1_000)
+                .padding(20)
+                .frame(width: 400, height: 300, alignment: .topLeading)
+        }
+    }
+
+    /// Redraws its content as the popover's panel is attached, as a bar does while the pointer moves.
+    private final class RedrawingWindow: KeyTestWindow {
+        var model: RedrawModel?
+
+        override func addChildWindow(_ childWindow: NSWindow, ordered place: NSWindow.OrderingMode) {
+            super.addChildWindow(childWindow, ordered: place)
+            model?.count += 1
+            contentView?.layoutSubtreeIfNeeded()
+        }
+    }
+
+    /// A popover whose control redrew while it opened opened a second time, which closed both.
+    func testAControlThatRedrawsWhileItsPopoverOpensKeepsItOpen() async throws {
+        let model = RedrawModel()
+        let window = RedrawingWindow(contentRect: NSRect(x: 200, y: 300, width: 400, height: 300), styleMask: [.titled], backing: .buffered, defer: false)
+        window.isReleasedWhenClosed = false
+        window.model = model
+        window.contentView = NSHostingView(rootView: RedrawnProbe(model: model))
+        window.orderFrontRegardless()
+        defer { window.close() }
+        await click(at: NSPoint(x: 40, y: 266), in: window)
+        let opened = await waitUntil(timeout: 2) { self.controller.isOpen }
+        XCTAssertTrue(opened)
+        try await Task.sleep(nanoseconds: 300_000_000)
+        XCTAssertEqual(model.count, 1, "It opened once")
+        XCTAssertTrue(controller.isOpen, "It stays open")
+        controller.close(animated: false)
+    }
+
+    /// The colours stand side by side: ← and → move over them and ↩ takes one; a click takes one too,
+    /// and closes the popover unless a stroke is left to set.
+    func testMarkupColoursAreChosenByKeyAndByClick() async throws {
+        var chosen = PDFAnnotationPaletteColor.yellow
+        let color = Binding(get: { chosen }, set: { chosen = $0 })
+        for strokeWidth in [nil, Binding.constant(3.0)] {
+            chosen = .yellow
+            let window = KeyTestWindow(contentRect: NSRect(x: 200, y: 300, width: 400, height: 300), styleMask: [.titled], backing: .buffered, defer: false)
+            window.isReleasedWhenClosed = false
+            window.contentView = NSHostingView(rootView: StyleProbe(color: color, strokeWidth: strokeWidth))
+            window.orderFrontRegardless()
+            defer { window.close() }
+            func open() async throws -> NSPanel {
+                await click(at: NSPoint(x: 40, y: 266), in: window)
+                let opened = await waitUntil(timeout: 2) { self.controller.isOpen }
+                XCTAssertTrue(opened)
+                try await Task.sleep(nanoseconds: 200_000_000)
+                return try XCTUnwrap(controller.openPanel)
+            }
+
+            _ = try await open()
+            for key in [124, 124, 124, 123] as [UInt16] {
+                XCTAssertTrue(try press(key, modifiers: Self.arrow))
+            }
+            XCTAssertEqual(controller.openModel?.list.highlightedRow?.title, "Green")
+            XCTAssertTrue(try press(36, "\r"))
+            let took = await waitUntil(timeout: 1) { chosen == .green }
+            XCTAssertTrue(took)
+
+            // The fourth colour: the 6 inset, then 28 for each and 2 between them.
+            let panel = try await open()
+            await click(at: surfacePoint(x: 6 + 3 * 30 + 14, y: 6 + 14, in: panel), in: panel)
+            let clicked = await waitUntil(timeout: 1) { chosen == .pink }
+            XCTAssertTrue(clicked)
+            let closed = await waitUntil(timeout: 0.5) { !self.controller.isOpen }
+            XCTAssertEqual(closed, strokeWidth == nil)
+            controller.close(animated: false)
+        }
+    }
+
     // MARK: - The workspace switcher
 
     func testTheWorkspaceSwitcherOpensOnTheSharedSurfaceBelowItsHeader() async throws {
@@ -578,7 +676,7 @@ final class MonknotPopoverTests: FileOperationsTestCase {
         XCTAssertEqual(control.height, 28, accuracy: 0.5)
         XCTAssertEqual(surface.minX, control.minX - 6, accuracy: 0.5, "Its rows share the header row's edges")
         XCTAssertEqual(surface.maxY, control.minY - 4, accuracy: 0.5, "4 below the header row")
-        XCTAssertEqual(surface.width, 340, accuracy: 1, "340 wide")
+        XCTAssertEqual(surface.width, 232, accuracy: 1, "232 wide")
 
         let panel = try XCTUnwrap(controller.openPanel)
         XCTAssertEqual(panel.contentView?.accessibilityRole(), .popover)
@@ -665,18 +763,18 @@ final class MonknotPopoverTests: FileOperationsTestCase {
         let list = try XCTUnwrap(switcherList)
         XCTAssertEqual(
             list.rows.map(\.title),
-            [h.root.lastPathComponent, "Alpha", "Beta", "Gamma", "Add Workspace…", "Manage Workspaces…"]
+            [h.root.lastPathComponent, "Alpha", "Beta", "Gamma", "Add Workspace…", "Manage…"]
         )
         XCTAssertEqual(
             list.enabledRows.map(\.title),
-            ["Alpha", "Beta", "Gamma", "Add Workspace…", "Manage Workspaces…"],
+            ["Alpha", "Beta", "Gamma", "Add Workspace…", "Manage…"],
             "The open workspace cannot be chosen, so the keys skip it"
         )
         XCTAssertNil(list.highlighted, "Without Full Keyboard Access no row is highlighted until a key or the pointer moves")
 
         try down()
         XCTAssertEqual(highlightedTitle, "Alpha", "↓ from no highlight starts on the first row that can be chosen")
-        for expected in ["Beta", "Gamma", "Add Workspace…", "Manage Workspaces…", "Manage Workspaces…"] {
+        for expected in ["Beta", "Gamma", "Add Workspace…", "Manage…", "Manage…"] {
             try down()
             XCTAssertEqual(highlightedTitle, expected, "↓ moves on without wrapping")
         }
@@ -691,11 +789,11 @@ final class MonknotPopoverTests: FileOperationsTestCase {
         XCTAssertEqual(highlightedTitle, "Alpha", "⌃P moves up")
 
         XCTAssertTrue(try press(119, "\u{F72B}", modifiers: .function))
-        XCTAssertEqual(highlightedTitle, "Manage Workspaces…", "End jumps to the last row")
+        XCTAssertEqual(highlightedTitle, "Manage…", "End jumps to the last row")
         XCTAssertTrue(try press(115, "\u{F729}", modifiers: .function))
         XCTAssertEqual(highlightedTitle, "Alpha", "Home jumps to the first row")
         XCTAssertTrue(try press(121, "\u{F72D}", modifiers: .function))
-        XCTAssertEqual(highlightedTitle, "Manage Workspaces…", "Page Down jumps to the last row")
+        XCTAssertEqual(highlightedTitle, "Manage…", "Page Down jumps to the last row")
         XCTAssertTrue(try press(116, "\u{F72C}", modifiers: .function))
         XCTAssertEqual(highlightedTitle, "Alpha", "Page Up jumps to the first row")
 
@@ -748,10 +846,10 @@ final class MonknotPopoverTests: FileOperationsTestCase {
         try await reopenSwitcher(h)
         XCTAssertNil(switcherList?.highlighted, "Each opening starts with no highlight")
         try up()
-        XCTAssertEqual(highlightedTitle, "Manage Workspaces…", "↑ from no highlight starts on the last row")
+        XCTAssertEqual(highlightedTitle, "Manage…", "↑ from no highlight starts on the last row")
         XCTAssertTrue(try press(49, " "))
         let managed = await waitUntil(timeout: 1) { h.manageWorkspacesCount == 1 }
-        XCTAssertTrue(managed, "Space did not choose Manage Workspaces…")
+        XCTAssertTrue(managed, "Space did not choose Manage…")
         XCTAssertFalse(controller.isOpen)
 
         try await reopenSwitcher(h)
@@ -877,7 +975,7 @@ final class MonknotPopoverTests: FileOperationsTestCase {
         XCTAssertTrue(switched)
     }
 
-    func testTheKeysKeepTheirRowInViewPastSevenRows() async throws {
+    func testTheKeysKeepTheirRowInViewInALongList() async throws {
         let names = (1...12).map { String(format: "Folder %02d", $0) }
         _ = try await openSwitcher(saving: names)
         let scroll = try XCTUnwrap(scrollView(in: try XCTUnwrap(controller.openPanel?.contentView)), "The switcher's list does not scroll")
@@ -894,7 +992,7 @@ final class MonknotPopoverTests: FileOperationsTestCase {
         }
 
         let atTop = await waitUntil(timeout: 1) { isVisible(0) && !isVisible(12) }
-        XCTAssertTrue(atTop, "Seven rows show, the list starting at its top")
+        XCTAssertTrue(atTop, "Nine rows show, the list starting at its top")
         try up()
         try up()
         try up()
@@ -929,7 +1027,7 @@ final class MonknotPopoverTests: FileOperationsTestCase {
 
     /// With `MONKNOT_POPOVER_SNAPSHOT_DIR` set, renders every popover on its surface off screen (no
     /// window server, so it works with the screen locked) over the chrome, light and dark, at zoom 0.8,
-    /// 1 and 2: Stroke Width, Text Style and the workspace switcher.
+    /// 1 and 2: the markup colours, with and without a stroke, and Text Style.
     func testRenderThePopoverSurfaces() throws {
         guard let path = ProcessInfo.processInfo.environment["MONKNOT_POPOVER_SNAPSHOT_DIR"] else {
             throw XCTSkip("Set MONKNOT_POPOVER_SNAPSHOT_DIR to render the popovers")
@@ -948,7 +1046,8 @@ final class MonknotPopoverTests: FileOperationsTestCase {
                     alignment: .left
                 )
                 let contents: [(String, AnyView)] = [
-                    ("stroke-width", AnyView(PDFStrokeWidthPopover(strokeWidth: .constant(3), theme: theme, zoomScale: zoom))),
+                    ("markup-color", AnyView(PDFMarkupStylePopover(color: .constant(.yellow), strokeWidth: nil, close: {}, theme: theme, zoomScale: zoom))),
+                    ("drawing-style", AnyView(PDFMarkupStylePopover(color: .constant(.blue), strokeWidth: .constant(4), close: {}, theme: theme, zoomScale: zoom))),
                     ("text-style", AnyView(PDFFreeTextFormattingPopover(
                         formatting: formatting,
                         fontFamilies: ["Helvetica Neue", "Menlo", "New York"],
@@ -974,7 +1073,7 @@ final class MonknotPopoverTests: FileOperationsTestCase {
 
     /// With `MONKNOT_POPOVER_SNAPSHOT_DIR` set, captures the real switcher open in the sidebar, light
     /// and dark: the window with the popover's panel drawn where it opens, then with ↓ ↓ highlighting a
-    /// row, and with the keys past its seventh row. Needs an unlocked screen.
+    /// row, and with the keys past its ninth row. Needs an unlocked screen.
     func testCaptureTheSwitcher() async throws {
         guard let path = ProcessInfo.processInfo.environment["MONKNOT_POPOVER_SNAPSHOT_DIR"] else {
             throw XCTSkip("Set MONKNOT_POPOVER_SNAPSHOT_DIR to capture the switcher")

@@ -125,7 +125,7 @@ final class WindowChromeInteractionTests: XCTestCase {
     func testIconButtonsTakeTheirDisabledLookFromAnEnclosingDisabledContainer() throws {
         let theme = AppTheme.defaultLight
         func button(isDisabled: Bool = false) -> MonknotIconButton {
-            MonknotIconButton(systemImage: "plus", label: "Add", theme: theme, zoomScale: 1, isDisabled: isDisabled, action: {})
+            MonknotIconButton(icon: .plus, label: "Add", theme: theme, zoomScale: 1, isDisabled: isDisabled, action: {})
         }
 
         let enabled = try XCTUnwrap(MonknotRenderedInk.peakAlpha(of: button()))

@@ -17,7 +17,6 @@ struct WorkspaceQuickOpenView: View {
             zoomScale: zoomScale,
             panelHeight: MonknotCommandOverlayMetrics.panelHeight(
                 rows: state.matches.count,
-                hasFooter: true,
                 theme: theme,
                 zoomScale: zoomScale
             ),
@@ -25,7 +24,7 @@ struct WorkspaceQuickOpenView: View {
         ) {
             VStack(spacing: 0) {
                 MonknotCommandOverlayField(
-                    systemImage: "magnifyingglass",
+                    icon: .search,
                     placeholder: "Open file by name…",
                     text: Binding(
                         get: { state.query },
@@ -45,19 +44,6 @@ struct WorkspaceQuickOpenView: View {
                 MonknotCommandOverlaySeparator(theme: theme)
 
                 resultBody
-
-                if !state.matches.isEmpty {
-                    MonknotCommandOverlayFooter(
-                        hints: [
-                            .init(keys: "↑↓", action: "Choose"),
-                            .init(keys: "↩", action: "Open"),
-                            .init(keys: "Esc", action: "Close"),
-                        ],
-                        trailing: "\(state.matches.count) of \(documents.count) files",
-                        theme: theme,
-                        zoomScale: zoomScale
-                    )
-                }
             }
         }
         .onAppear { focusSearchField() }
@@ -73,15 +59,13 @@ struct WorkspaceQuickOpenView: View {
             emptyTitle: state.query.isEmpty
                 ? "Open a file by name"
                 : "No files match “\(state.query)”",
-            emptyMessage: state.query.isEmpty
-                ? "Start typing to filter workspace files."
-                : "Try part of a name, or ⇧⌘F to search contents.",
+            emptyMessage: state.query.isEmpty ? nil : "⇧⌘F searches inside files.",
             theme: theme,
             zoomScale: zoomScale,
             hover: state.select(index:)
         ) { document, isSelected in
             MonknotCommandOverlayRow(
-                leading: .glyph(document.fileGlyph.systemImage),
+                leading: .glyph(document.fileGlyph.icon),
                 title: document.displayName,
                 detail: (document.relativePath as NSString).deletingLastPathComponent,
                 isSelected: isSelected,

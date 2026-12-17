@@ -384,13 +384,13 @@ details > summary::-webkit-details-marker {
 details > summary::before {
   content: "";
   position: absolute;
-  top: 0.55em;
-  left: 0.64em;
-  width: 0;
-  height: 0;
-  border-top: 0.3em solid transparent;
-  border-bottom: 0.3em solid transparent;
-  border-left: 0.44em solid var(--mk-ink3);
+  top: 0.35em;
+  left: 0.36em;
+  width: 1em;
+  height: 1em;
+  background: var(--mk-ink3);
+  -webkit-mask: var(--mk-glyph-disclosure) center / contain no-repeat;
+  mask: var(--mk-glyph-disclosure) center / contain no-repeat;
 }
 
 details[open] > summary::before {

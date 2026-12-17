@@ -34,7 +34,8 @@ struct HTMLPreviewView: FillingViewRepresentable {
     /// The workspace: the page loads files from inside it only.
     let resourceRoot: URL?
     let theme: AppTheme
-    let zoomScale: Double
+    /// The page's zoom, its own rather than the workspace's.
+    let zoom: HTMLPageZoom
     let scrollPosition: DocumentScrollPosition?
     /// The part of the page after `#`: a section, or the slide of a deck.
     let fragment: String?
@@ -72,6 +73,9 @@ struct HTMLPreviewView: FillingViewRepresentable {
         let webView = HTMLPreviewWebView(frame: .zero, configuration: configuration)
         webView.identifier = .monknotDocumentFocusTarget
         webView.allowsBackForwardNavigationGestures = true
+        webView.allowsMagnification = true
+        webView.zoom = zoom
+        zoom.webView = webView
         context.coordinator.attach(to: webView)
         return webView
     }
@@ -85,8 +89,6 @@ struct HTMLPreviewView: FillingViewRepresentable {
         coordinator.onSearchResult = WebViewBridge.searchResultPublisher(for: $searchState)
         coordinator.syncScrollEnabled = syncScrollEnabled
         coordinator.backdrop = NSColor(theme.surfaceColor)
-        let zoom = CGFloat(WorkspaceZoomPolicy.documentScale(zoomScale))
-        if webView.pageZoom != zoom { webView.pageZoom = zoom }
 
         coordinator.show(source)
         coordinator.applySearch(searchState, options: searchOptions)
@@ -103,6 +105,7 @@ struct HTMLPreviewView: FillingViewRepresentable {
 /// just used, which counts as the user's press for the link the menu opens.
 final class HTMLPreviewWebView: PaneTransitionWebView {
     weak var coordinator: HTMLPreviewView.Coordinator?
+    weak var zoom: HTMLPageZoom?
     private var windowObservers: [NSObjectProtocol] = []
     private var isContextMenuOpen = false
     private var contextMenuClosedAt = Date.distantPast
@@ -123,6 +126,17 @@ final class HTMLPreviewWebView: PaneTransitionWebView {
         }
         observe(NSWindow.willCloseNotification) { [weak self] in self?.coordinator?.windowWillClose() }
         observe(NSWindow.didBecomeKeyNotification) { [weak self] in self?.coordinator?.windowDidReopen() }
+    }
+
+    override func magnify(with event: NSEvent) {
+        super.magnify(with: event)
+        zoom?.pageWasMagnified()
+    }
+
+    override func smartMagnify(with event: NSEvent) {
+        super.smartMagnify(with: event)
+        // WebKit animates to the part of the page that was tapped.
+        DispatchQueue.main.asyncAfter(deadline: .now() + 0.4) { [weak self] in self?.zoom?.pageWasMagnified() }
     }
 
     override func willOpenMenu(_ menu: NSMenu, with event: NSEvent) {

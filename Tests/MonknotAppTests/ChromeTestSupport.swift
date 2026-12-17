@@ -9,7 +9,7 @@ import XCTest
 /// Mac at a desk another app is in front, and CI's runner keeps it in the background too), so a plain
 /// window there never becomes key; this one does, as the app's window does in use, for the key
 /// handling, WebKit page focus and SwiftUI focus only a key window gets.
-final class KeyTestWindow: NSWindow {
+class KeyTestWindow: NSWindow {
     override var canBecomeKey: Bool { true }
     override var canBecomeMain: Bool { true }
     override var isKeyWindow: Bool { true }

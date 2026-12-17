@@ -4,7 +4,7 @@ Authoritative reference for the Monknot macOS app: a Markdown, PDF, image and co
 video and audio player and a terminal. Every interface change follows it, and a change that needs a
 rule this document does not have adds the rule here first, with its numbers and its reason.
 
-Monknot is a **native SwiftUI/AppKit app**. Glyphs are **SF Symbols**. Type is **SF Pro Text** for
+Monknot is a **native SwiftUI/AppKit app**. Glyphs are **Monknot's own set** (§8). Type is **SF Pro Text** for
 UI and **SF Mono** for code. Everything below is prescriptive: if a choice is not derivable from
 these rules, it is not a Monknot choice.
 
@@ -17,9 +17,9 @@ sections for what you are touching:
 |---|---|
 | a colour, a fill, a theme | §1, §2, §3, §14 |
 | a control: button, tab, row, field, menu, pop-up, segmented control | §0, §4, §5, §6, §7, §8 |
-| a glyph: its symbol, its size, a file's kind | §8, §6, §10.7 |
+| a glyph: its drawing, its size, a file's kind and colour | §8, §1.5, §6, §10.7 |
 | a right-click menu, or dragging files in the sidebar | §5.8, §10.4 (Moving files), §11 |
-| a popover: the switcher, Stroke Width, Text Style | §5.9, §2, §11 |
+| a popover: the switcher, markup colours, Text Style | §5.9, §2, §11 |
 | the outline rail and its panel | §10.5, §5.6, §9.6, §11 |
 | anything that changes size with zoom | §9 |
 | the window, a pane, a bar, the titlebar | §10.0–§10.7a |
@@ -101,7 +101,7 @@ the reason in the section named.
 | Borders around buttons, panels and cards | fills; a hairline only on fields and grouped containers | §3, §5.2 |
 | A shadow under docked panels or resting cards | a tone step; only floating surfaces cast | §2 |
 | Gradients, glows, glass and blur as decoration | flat, derived tones | §1, §13 |
-| Accent colour as decoration; icons coloured by file type | colour only as state, where §1.3 lists it; monochrome glyphs on the ink ladder | §1.3, §8.8 |
+| Colour as decoration: a tint on every icon | accent only as state, where §1.3 lists it; seven quiet colours that say what a file holds (§1.5); every other glyph on the ink ladder | §1.3, §1.5 |
 | A size picked per screen (a 14 pt label here, a 30 pt button there) | the scale tables, through zoom | §6, §9, §10.7 |
 | Bold for emphasis; a label that gets bolder when hovered or selected | two weights; state is a fill and one step of ink | §4 |
 | Uppercase, letter-spaced section labels | sentence-case 12 `ink3` group headers | §4.3 |
@@ -110,13 +110,14 @@ the reason in the section named.
 | Motion for its own sake: springs, bounces, staggered slide-ins | two timings; only what changes moves | §11 |
 | Empty states with an illustration and a paragraph | one glyph, a title, one line, at most two actions | §5.7 |
 | Copy that explains the interface or sells it | matter-of-fact and specific | §13 |
+| Words for what is already on screen: a name beside a colour, "Choose" beside ↑↓, a count over a list | the thing alone; its name is for VoiceOver and the tooltip | §13 |
 | A one-off copy of a shared control "for this screen" | extend the component | The bar |
 
 ---
 
 ## 0. Five principles
 
-1. **One row primitive.** `28 tall · 8 padding-x · 15 glyph in an 18 column · 8 gap · 13 label`, no
+1. **One row primitive.** `28 tall · 8 padding-x · 18 glyph · 8 gap · 13 label`, no
    gap between rows, inside a 10 list inset (`MonknotListRowLabel`). Sidebar rows, Recents,
    Settings' sections, Find in Workspace's results and the PDF navigator's lists are this row; a tab
    is the same row with 10 padding, for files and terminal sessions alike (`MonknotTab`). Menus and
@@ -220,25 +221,23 @@ backwards makes light chrome look seamless and dark chrome look over-ruled.
 
 Accent marks state, in exactly these places:
 
-1. The active tab's kind glyph
-2. The selected sidebar row's glyph (and Settings' selected section)
-3. A dirty/unsaved dot
-4. The workspace monogram in the sidebar header — the window's identity — and the current workspace's
-   `folder.fill` in the switcher
-5. A search match option that is on
-6. The outline's current heading: its mark on the rail, and the same mark at its row's end in the
+1. A dirty/unsaved dot
+2. The workspace monogram in the sidebar header — the window's identity — and the open workspace's
+   tile in the switcher
+3. A search match option that is on
+4. The outline's current heading: its mark on the rail, and the same mark at its row's end in the
    panel
-7. Where a drag in the sidebar will land, and the row that just landed: `accsoft` (§10.4)
+5. Where a drag in the sidebar will land, and the row that just landed: `accsoft` (§10.4)
 
 Controls use it only for focus (a focused field's hairline, the keyboard ring) and for on or primary
 (a switch that is on, a slider's fill, a primary button). `ok` and `danger` appear only as state: a
 running or failed terminal session, the success toast's check, a failed save, a missing file, an
 invalid field, a file-gone banner.
 
-Nothing else in the chrome is coloured. Panel toggles (sidebar, terminal, terminal fullscreen) never
+The only other colour in the chrome is a file's (§1.5). Panel toggles (sidebar, terminal, terminal fullscreen) never
 light up: the open panel is its own state, and their glyphs already say which way they act. A new use
-of colour takes the place of one of these, or does not happen.
-Glyphs are **never** tinted by file type, folder colour or language.
+of colour takes the place of one of these, or does not happen. A selected row or tab is its fill and
+its ink: its glyph does not turn `accent`, so accent never competes with a file's colour.
 
 The document is not chrome. In Preview, links and a checked task box take the accent, callouts tint
 their panel with `accent` (note), `ok` (tip), `skill` (important) or `danger` (warning, caution) at
@@ -256,8 +255,42 @@ glyph when its row or control is hovered or active.
 
 Hover raises the label and the glyph to `ink` **and** adds a `hover` fill. Selection moves one step up **and**
 adds the neutral `selected` fill — never an accent tint, so a selected row never reads as a text
-selection and the accent glyph (§1.3) stays the only colour in it. Search match options are the one exception: their selected state uses an `accent` glyph
+selection. Search match options are the one exception: their selected state uses an `accent` glyph
 with no resting fill, so the option stays visually subordinate to the query field.
+
+### 1.5 File colours
+
+A file's glyph says what the file holds by its shape and, for seven kinds, by its colour
+(`WorkspaceFileColor`), wherever the file shows: tabs, the sidebar, Recents, Quick Open, Find in
+Workspace, a drag's copy.
+
+| Colour | Hue (OKLCH) | Files |
+|---|---|---|
+| red | 26° | PDF |
+| amber | 72° | data: JSON, YAML, TOML, XML |
+| green | 150° | tables: CSV, TSV |
+| teal | 195° | images |
+| blue | 252° | web pages |
+| violet | 296° | code |
+| pink | 350° | video and audio |
+
+**Notes, plain text and files that open elsewhere have no colour.** They rest at `ink3` and go to `ink`
+hovered or selected, as every glyph does. A folder of notes therefore stays calm, and the few colours in
+it are the files that are something else. Colouring the notes too would colour everything and say
+nothing.
+
+**One lightness, one strength.** The seven differ only in hue: lightness 0.60 in a light theme and 0.74
+in a dark one, strength 0.145, in OKLCH, where equal numbers look equal. No kind calls louder than
+another, as a pure red beside a pure yellow would. `AppTheme.fileColorHex` derives them per theme:
+
+- the strength follows the theme's own `ok`, `danger` and `skill` (0.72 to 1.1 of the base), so Nord's
+  files are as muted as Nord;
+- the lightness moves away from the window, a hundredth at a time, until the colour reads **3.2:1** on
+  the chrome and on the canvas.
+
+A file keeps its colour hovered, selected and open. Disabled, it is `ink4`; missing on disk, `danger`;
+Quiet Sidebar subdues it with the rest. The colour never stands alone: each kind has its own shape.
+Nothing but a file takes one of these colours, and a file takes no other.
 
 ---
 
@@ -387,7 +420,7 @@ takes a fill plus one step up the ink ladder — fill is a far louder signal tha
 | Panel, sheet, overlay and empty-state title | 13 / 1, weight 600 |
 | Secondary + caption | 12 / 1.4 |
 | Group header (sidebar Recents, Settings sections, menus over the document) | 12 / 1.2, weight 400, `ink3`, sentence case ("Recents", "Basic blocks"), no tracking. Nothing in Monknot is uppercased. |
-| Source and code | 13 SF Mono (the theme's code size); Source's line is max(22, ⌈size × 1.45⌉), 22 at 13 (`MarkdownEditorLayout.lineHeight`) |
+| Source and code | 13 SF Mono (the theme's code size); Source's line is max(22, ⌈size × 1.45⌉), 22 at 13 (`MarkdownEditorLayout.lineHeight`), in every text file, the letters in its middle (`baselineOffset`) |
 | Terminal | 13.5 SF Mono (`TerminalDrawerView.fontSizeBase`) |
 
 ### 4.4 Shortcut labels
@@ -398,9 +431,8 @@ the monospaced code face or a smaller local font for these labels. The component
 presentations. A **quiet hint** uses `ink3` with no fill, border or padding. A **reference key cap**
 in Settings or the Keyboard Shortcuts reference uses `ink2`, 9 horizontal and 4 vertical padding,
 radius 6 and `surf3`/inset fill. A key cap contains only the key or modifier sequence; trigger
-context such as “after [[” belongs in the action label. A list footer pairs each quiet hint with its
-action in plain 12 `ink3` beside it (`↑↓` Choose · `↩` Open · `Esc` Close); words never go inside
-the label. Modifiers and named keys use the macOS key symbols (⌘ ⇧ ⌥ ⌃ ↩ ⇥ −); Escape is written “Esc”.
+context such as “after [[” belongs in the action label; words never go inside the label. A list never
+lists the keys every list has (↑ ↓, ↩, Esc). Modifiers and named keys use the macOS key symbols (⌘ ⇧ ⌥ ⌃ ↩ ⇥ −); Escape is written “Esc”.
 Shortcut text embedded in prose, help strings, tooltips and native menu items keeps the surrounding
 native text treatment.
 
@@ -411,11 +443,11 @@ native text treatment.
 ### 5.1 Icon-only button
 
 **Two sizes, no third** (`MonknotIconButton`). Every bar uses the `28 × 28` box, radius 8, its glyph
-centred at the bar's **14.5 optical size** (nominal 17, §8.2) — the same button as the Preview format
+**19** (§8.2) — the same button as the Preview format
 bar's. A button inside a row or a field (match options, a row's Remove, a stepper's − and +) is the
-small `22 × 22` box, radius 6, its glyph at **11.7** (nominal 13). No padding value — the box and the
+small `22 × 22` box, radius 6, its glyph **16**. No padding value — the box and the
 centring do it. Back and forward are two regular buttons 2 apart, with no shell around them: arrows
-with a shaft, `arrow.left` and `arrow.right`. A button that shows or hides a panel has no
+with a shaft. A button that shows or hides a panel has no
 on state (§1.3). A button that opens a menu of commands (More) is the same button (`MonknotMenuButton`),
 holding `press` while its menu shows; the menu is Monknot's menu (§5.8), below the button and 4 clear of
 it, above it where the screen ends, and ending on the button's trailing edge where it would cross the
@@ -429,7 +461,7 @@ themselves at `ink4`; nothing dims the bar.
 | Hover | `hover` fill, `ink` glyph |
 | Pressed | `press` fill |
 | On (format applied) | `on` fill (`fg` at 12 % light, 17 % dark), `ink` glyph. Preview's format bar uses it for bold, italic, strikethrough, code and link, so formatting never spends the accent, a format that is on never looks like the text selection under it, and the fill still reads on a 28 pt button where a menu row's `selected` fill disappears |
-| Open (its menu is showing) | `press` fill and `ink` glyph until the menu closes: the format bar's block selector, the table bar's Row and Column, the code language label, a block's grip while its block menu shows, the PDF bar's More and Text Style, a pop-up (the Draw style pop-up while Stroke Width shows), the sidebar header while the switcher is open. A callout's title takes its own tint at 16 % |
+| Open (its menu is showing) | `press` fill and `ink` glyph until the menu closes: the format bar's block selector, the table bar's Row and Column, the code language label, a block's grip while its block menu shows, the PDF bar's More and Text Style, a pop-up, the markup style while its colours show, the sidebar header while the switcher is open. A callout's title takes its own tint at 16 % |
 | Disabled | `ink4` glyph, no fill. No extra opacity on top. |
 
 **Search option exception.** Match Case and Match Whole Word are small buttons inside the search
@@ -462,9 +494,9 @@ Disabled, a push button draws the `track` at half with an `ink4` label.
 Hover adds the `hover` tint over the fill and press the `press` tint (§1.4), in both themes. It never
 changes padding, size, weight or elevation.
 
-A **pop-up** (`MonknotPopUpButton`: Settings' pickers, the PDF zoom, tool, markup colour and font,
+A **pop-up** (`MonknotPopUpButton`: Settings' pickers, the PDF zoom, tool and font,
 Find in Workspace's replace scope) is 28 tall: its value (13 `ink`, tabular, as wide as its longest
-option, or a swatch or glyph) and a 10 `chevron.down` in `ink3`, 10 leading (8 before a swatch or
+option, or a swatch or glyph) and a 13 chevron in `ink3`, 10 leading (8 before a swatch or
 glyph) and 8 trailing, on the `track` fill; `hover` tint under the pointer, `press` while its menu is
 open. Its menu is Monknot's menu (§5.8), opened below the button as More's is, so a value list and a
 command list beside it in a bar are one surface:
@@ -472,14 +504,14 @@ command list beside it in a bar are one surface:
 - **Where:** its leading edge on the button's, 4 below it, above it where the screen ends; at least
   as wide as the button. Where it would cross the window's trailing edge (the zoom ends the PDF bar),
   it ends on the button's trailing edge instead, so a menu never hangs off its window.
-- **Values:** the current one carries an 11 `checkmark` in `ink2` at the row's end, as Preview's
+- **Values:** the current one carries a 13 check in `ink2` at the row's end, as Preview's
   value menus do (`MonknotMenuRowCheck`), and opens highlighted and in view; every value row keeps
   the check's room, so the labels never shift. A value missing from the list (a zoom between
-  presets) leaves nothing checked or highlighted. A tool shows its glyph and a colour its swatch
-  (`MonknotColorSwatch`, the button's own) in the glyph column; plain names (zoom levels, fonts,
-  themes) have no glyph column.
-- **Commands** that are not values (Stroke Width…, which opens its popover below the pop-up, §5.9;
-  Add Text Box) follow a separator.
+  presets) leaves nothing checked or highlighted. A tool shows its glyph in the glyph column; plain
+  names (zoom levels, fonts, themes) have no glyph column.
+- **Colours are not a menu.** They open side by side in a popover (§10.7a): a list of colours would
+  have to name each one beside itself.
+- **Commands** that are not values (Add Text Box) follow a separator.
 - **Long lists** scroll past 380, as Preview's menus do: the chrome lists' thumb shows while the rows
   scroll and fades 0.7 s after, the keys keep the row they reach in view, and typing finds a row by
   its name, a space included ("Helvetica Neue").
@@ -489,11 +521,11 @@ command list beside it in a bar are one surface:
 ### 5.4 Button with glyph and label
 
 Padding **10 leading / 12 trailing** — asymmetric on purpose, because the glyph's own side bearing
-adds optical space on the left. Glyph 14 nominal (12.6 optical, §8.2) in a 16 column, gap 7, label 13.
+adds optical space on the left. Glyph 17 (§8.2), gap 7, label 13.
 
 ### 5.5 Segmented control
 
-Cells 24 tall (icon cells 28 wide, text cells 12 padding), radius 6, 16pt symbol, 2 between cells, on
+Cells 24 tall (icon cells 28 wide, text cells 12 padding), radius 6, a 19 glyph, 2 between cells, on
 a `track` fill 28 tall with radius 8 and **no border** (`MonknotSegmentedControl`), whose padding is
 what a 24 cell leaves (2 at 1×; each height is rounded once, §9.3), so it measures 28 at every zoom,
 like every other control in the bar. The titlebar's view mode, the PDF tools and navigator, the text
@@ -564,8 +596,8 @@ One implementation each (`MonknotFormControls.swift`, `SettingsComponents.swift`
 - **Colour well** the system's minimal well, 44 × 22, which draws its own edge (`MonknotColorWell`).
 - **Menu row** 30, **overlay row** 34 (§0).
 
-**Empty states.** One layout everywhere: a 34 glyph in `ink3`, a 13/600 title, one 12 `ink3`
-line, and at most two actions. A primary action shows its shortcut as a quiet hint beside it. No
+**Empty states.** One layout everywhere: a 44 glyph in `ink3`, a 13/600 title, and at most two actions.
+A 12 `ink3` line only says why something could not be shown or done; a title over its button needs none. A primary action shows its shortcut as a quiet hint beside it. No
 paragraphs of explanation and no decorative glyphs.
 
 **Sheets.** 20 padding, the 13/600 title with an optional 12 `ink3` line under it, the content, then
@@ -609,7 +641,7 @@ Preview's menus and the workspace switcher, so a menu looks the same wherever it
 in it (§5.9).
 
 - **Surface:** `surf2`, radius 12, `e2`, the 6 list inset. 232 wide, as Preview's narrow menus; a
-  longer label widens it, up to 320. Rows 30, 1 apart, 8 padding, a 15 glyph in the 18 column at
+  longer label widens it, up to 320. Rows 30, 1 apart, 8 padding, an 18 glyph at
   `ink2`, a 10 gap, a 13 label in `ink`. A separator is `line2`, 4 inside the inset, 6 above and below.
 - **Every row has a glyph.** The commands and their glyphs are one list (`MonknotMenuCommand`): a call
   site builds its buttons from it and the menu reads the glyph and role back from the title, so they
@@ -652,16 +684,16 @@ in it (§5.9).
 ### 5.9 Popovers
 
 A popover is the context menu's surface with controls in it: the workspace switcher, and the PDF bar's
-Stroke Width and Text Style. A control attaches it with `View.monknotPopover` and
+markup colours and Text Style. A control attaches it with `View.monknotPopover` and
 `MonknotPopoverController` shows it, one at a time. It is never the system's popover: an arrow, a
 material, another radius and shadow, and a spring beside Monknot's menus read as two apps.
 
 - **Surface:** `surf2`, radius 12, `e2`, no arrow. What it holds brings its inset. A **list** (the
-  switcher, 340 wide) takes the 6 list inset and menu rows 30, 1 apart. A **form** (Stroke Width 210,
-  Text Style 248) takes 12 padding, rows 10 apart, controls 8 apart, every control the shared one.
+  switcher, 232 wide) takes the 6 list inset and menu rows 30, 1 apart. A **strip** (the markup
+  colours) takes the 6 inset and its choices side by side in 28 cells, 2 apart. A **form** (Text Style
+  248) takes 12 padding, rows 10 apart, controls 8 apart, every control the shared one.
 - **Where:** 4 below its control, their leading edges together. A list sits 6 outside its control, so
-  its rows share the control's edges and glyph column: the switcher's folders sit on the header's
-  monogram. With no room below it opens 4 above; where it would cross the screen's trailing edge, or
+  its rows share the control's edges and glyph column: the switcher's monograms sit on the header's. With no room below it opens 4 above; where it would cross the screen's trailing edge, or
   the window's while ending on the control's edge keeps it in the window, the trailing edges meet, as a
   control's menu does.
   Only a surface that would still leave the screen is moved in, 6 clear of the edge, so one that fits
@@ -681,14 +713,15 @@ material, another radius and shadow, and a spring beside Monknot's menus read as
 - **Keys:** Esc and ⌘. close it. A ⌘ shortcut closes it and goes on to the window, as though it were
   not open. A **list** takes a context menu's keys (§5.8) whether or not Full Keyboard Access is on:
   ↑ ↓ (and ⌃P ⌃N) move the one highlight over its enabled rows — in the switcher, the saved
-  workspaces other than the open one, Add Workspace… and Manage Workspaces… — without wrapping, from
+  workspaces other than the open one, Add Workspace… and Manage… — without wrapping, from
   no highlight to the first or last; Home and End (Page Up and Page Down) jump; typing highlights the
   first row whose name starts with what was typed, a space included while a name is being typed, and
   a second's pause starts over; ↩ or Space chooses, and closes it, or with nothing highlighted only
   closes it; ⌫ removes a highlighted workspace, once however long it is held, the highlight moving to
-  the row that takes its place and the switcher staying open. Past seven rows the list scrolls to keep
+  the row that takes its place and the switcher staying open. Past nine rows the list scrolls to keep
   the keys' row in view, and keyboard focus follows the keys, so Tab goes on from the highlighted row.
-  Tab, and Space while a row's Remove has focus, stay with the focused control. A form's keys all
+  Tab, and Space while a row's Remove has focus, stay with the focused control. A **strip** takes the same
+  keys, with ← → beside ↑ ↓. A form's keys all
   belong to its focused control, ← → step the slider, and text being edited keeps every key.
 - **Closing:** a click outside closes it and does nothing else, so a click on its own control closes it
   rather than opening it again, and a right-click outside opens no menu. Scrolling outside, the window
@@ -696,7 +729,7 @@ material, another radius and shadow, and a spring beside Monknot's menus read as
   opening the menu bar, and its control going away (another tool, another tab) close it too. What it
   opens belongs to it: the font menu and the colour well's picker keep it open. Opening a popover
   closes any other and any context menu.
-- **VoiceOver** reads it as a popover named for its control (Workspaces, Stroke Width, Text Style); its
+- **VoiceOver** reads it as a popover named for its control (Workspaces, Markup Color, Text Style); its
   controls read as they do anywhere, and a workspace row offers Remove as an action.
 
 ---
@@ -705,12 +738,12 @@ material, another radius and shadow, and a spring beside Monknot's menus read as
 
 | Relationship | Rule |
 |---|---|
-| Glyph beside a label | **label + 2** (13 → 15) on sidebar rows, menu rows and tabs alike. At 1.0 the icon sits below cap height and reads as an afterthought; past 1.3 it leads and the name becomes its caption. |
+| Glyph beside a label | **18 square, its drawing 13.5 across**: label + 0.5 on sidebar rows, menu rows and tabs alike. Smaller, the icon reads as an afterthought; larger, it leads and the name becomes its caption. |
 | Gap, glyph to label | **8** beside a 13 label in rows and tabs; menu rows take **10** (their glyph reads lighter, at `ink2`), a push button's glyph **7**. Always smaller than the glyph it follows, or the two stop grouping as one object. |
-| Icon-only button | **the glyph's optical size is about half the box, its longest side at most two thirds.** 14.5 in a 28 bar button (nominal 17), 11.7 in a 22 (nominal 13), 14.4 in a segment's 28 × 24 cell (nominal 16); longest side 1.3 × that (18.9, 15.2, 18.7). Smaller, the button looks empty; above 70 % the glyph crowds the radius. |
+| Icon-only button | **the drawing is about half the box.** A 19 square in a 28 button draws a 14.3 tile, a 16 in a 22 button a 12 one. Smaller, the button looks empty; above 70 % the glyph crowds the radius. |
 | Row height | **28** in the chrome, the same as a tab chip, so the sidebar's rows and the titlebar's tabs share one rhythm. Menus and popovers take 30, overlays 34. |
 | Row padding-x | **8** on every row, leading and trailing equal. A row's glyph therefore sits 18 from the list's edge (10 inset + 8), and its label 44. |
-| Secondary glyph (close, chevron, check) | chevrons and a menu row's check **10**, the close and clear `xmark` **9** in a **16** round target, all **semibold**, everywhere — Preview's menus and bars too (`MonknotSecondaryGlyph`). Semibold so their stroke (1.21 at 10, 1.09 at 9) is a row glyph's (1.17 at 13.5 regular): a smaller mark at regular weight reads as a thinner set. Deliberately off the label ratio — these are not content, and sizing them like content gives a row three things all claiming to be the subject. |
+| Secondary glyph (close, chevron, check) | chevrons, a check and a tab's badge **13**, the close and clear × **12** in a **16** round target, everywhere — Preview's menus and bars too. They are smaller but drawn with the same 1.25 line as the glyph beside them (§8.2), so they never read as a thinner set. Deliberately off the label ratio — these are not content, and sizing them like content gives a row three things all claiming to be the subject. |
 | Dot indicator | **glyph ÷ 2.5** → 6. |
 | Bar divider | Only in Preview's floating bars (the format bar, link card and table bar): **1 × 16** in `line`, 3 clear on each side. Docked bars — the titlebar, the terminal's bar, the PDF bar — group by space alone: items 2 apart, groups 8 apart. Never full height — a full-height rule turns a bar into a table. |
 | Bar height | **tab height + 16** for the titlebar (44: 8 of air each side of a 28 control); **40** for every bar below it (`MonknotBar`: the terminal's and the PDF's, the sidebar and panel headers, the banners), 6 padding; a header over a list (the sidebar, Find in Workspace, Links) pads by the 10 list inset instead, so its title or monogram sits on the rows' glyph column and its last button ends on the list's edge. |
@@ -742,161 +775,146 @@ and never let a child be rounder than its parent.
 
 ---
 
-## 8. SF Symbols — size, alignment, spacing
+## 8. Glyphs — Monknot's own set
 
-### 8.1 Point size, not frame
+Every glyph is drawn for Monknot: `MonknotIcon` names them by meaning, `MonknotIconArtwork` draws them,
+`MonknotIconRenderer` renders them for the chrome, the PDF tools' cursors and Preview's page. No view
+uses an SF Symbol; only the system's own menus and controls show the system's.
 
-Size with `.font(.system(size: s, weight: .regular))` and let the symbol lay out at its intrinsic
-size.
+### 8.1 How a glyph is drawn
 
-- **Never `.imageScale`** — small/medium/large are relative to the surrounding font and give three
-  different results in three different rows.
-- **Never `.frame(width:height:)` on the symbol itself** — it squashes glyphs whose aspect is not
-  square.
+On a 20 × 20 grid, with three layers and one colour:
 
-### 8.2 One size and one stroke per place
+1. **One line**, round caps and joins. Its width is not part of the drawing (§8.2).
+2. **A wash**: the same colour at 20 % inside every closed shape, so a glyph has a body and holds its
+   place beside a label. A sign with nothing to fill — an arrow, a chevron, a plus — has none.
+3. **At most one solid detail**, where it says what the glyph is: the fold of a page, the pupil of the
+   eye, the pencil on New Markdown, the panel in the sidebar's window.
 
-Every place a glyph sits has a **nominal** size: 15 beside a label (sidebar rows, menu rows, tabs, in
-the 18 column), 17 alone in a 28 button, 16 in a segment, 13 in a 22 button, 14 beside a push
-button's or a 12 status line's label. The nominal is not what is drawn. `MonknotSymbolOptics` derives
-one **target** from it — 0.9 of the nominal, at most 14.5: **14.5 in a bar button, 14.4 in a segment,
-13.5 beside a label, 11.7 in a small button** — and every glyph in the place is drawn to it.
+**Where one thing lies over another, the one below stops short of it** (`gap`, `hole`), as a strand does
+in a drawing of a knot: the pencil over its square, the clip on the clipboard, the scissors' blades. Two
+lines that cross at this size otherwise close into a blot.
 
-**Why one point size per glyph fails.** SF Symbols differ widely in how much of their box they fill:
-at 15 pt `pencil` draws an 11 pt sliver and `folder.badge.plus` a 20 pt mark, so a menu of glyphs at
-one size reads tiny here, big there. **Why sizing each to its box also fails.** An SF Symbol's stroke
-is a fixed share of its point size (0.087 of it at regular), so a glyph scaled up to fill draws a
-heavier line than its neighbour: the old rule let a bar mix 12 and 19 pt glyphs, strokes from 1.04 to
-1.65, and that is what made the set look thrown together. The rule holds both:
+**Keylines make the set one size.** A square tile is 15 across with its line, a circle 16, a page
+13 × 16.4, a folder and a window 16.8 × 13.8; an open sign spans 13 to 15. A shape that looks small at
+its keyline is the wrong shape, not a reason to enlarge it. Corners of a tile are 3.6, of a page 3.
 
-- **The stroke band.** Every glyph in a place but lettering is drawn between **0.92 and 1.08 of the
-  target** in points, so no two strokes in a bar differ by more than 16 %, which reads as one weight.
-  Weight is `.regular` everywhere (secondary marks are the one exception, §6).
-- **Pictures** — objects with area — are sized within the band so their **optical size** meets the
-  target. It is measured once from the rendered symbol (`SymbolInkMetrics`): the geometric mean of
-  its ink box, weighted a little by ink so a dense glyph (a filled photo) is set a touch smaller.
-  A symbol drawn as a **base with something on it** — a pencil on a square, a badge on a folder, an
-  arrow into a tray — counts its base half: the eye sizes `square.and.pencil` by its square, so
-  measured whole (the pencil's tip in its box) it read smaller than the search glyph beside it. The
-  base is the layer covering at least 70 % of the box with most of the others' ink inside it; layers
-  side by side (a list's bullets and lines, a stack of pages, a letter and a cursor) are one shape.
-- **Marks** — open signs read by their extent: chevrons, single arrows, `plus`, `minus`, `xmark`,
-  `checkmark`, `ellipsis` and `textformat`'s Aa — are drawn **at the target**, so their stroke is the
-  place's.
-- **Lettering** — B, I, U and S, the letters a format command applies — is set **at the nominal**,
-  like type, so the four share a cap height.
-- **Longest side** at most **1.3 × the target** (18.9 in a bar button, 17.6 in the 18 column, 15.2 in
-  a small button): a very wide glyph shrinks to fit, and one that would have to leave the band to fit
-  is the wrong glyph for the set.
-- A narrow picture (a cursor, a bookmark, a list of lines) stops at the band's edge with its long side
-  already spanning the target, so it reads as tall as its neighbours; a stack of pages stops at the
-  other edge rather than draw a lighter stroke.
+**Draw the thing, not its name.** A glyph shows an object or a movement. The PDF's three letters are the
+one exception: no object says PDF, and its readers look for the letters.
 
-Both scale by the zoom factor. `MonknotIconSetTests` renders every glyph of every place through
-`MonknotSystemGlyph` at zoom 0.8, 1 and 2, light and dark, and checks the band, the optical size and
-the centring on what was drawn. Preview's editor glyphs come from the same function
-(`MarkdownEditorSymbolAssets`), so its menus and the chrome's are one set.
+### 8.2 One size per place, one line everywhere
+
+`MonknotGlyphSize` has a size for each place, the side of the square the glyph is drawn in; there is no
+other:
+
+| Place | Side |
+|---|---|
+| alone in a 28 button, in a segment | 19 |
+| beside a row's, a tab's or a banner's label | 18 |
+| beside a push button's label, a field's text or a status line | 17 |
+| alone in a 22 button | 16 |
+| a chevron, a check, a tab's badge | 13 |
+| the × of a tab or a field | 12 |
+| an empty state's illustration | 44 |
+
+**The line is 1.25 in every one of them** (2 in an illustration), times the zoom. A glyph that is only
+scaled draws a heavier line when it is large and a thinner one when it is small, and a bar then reads as
+icons from two sets. Here the chevron, the tab's glyph and the bar button beside it are one weight.
+
+All of it scales with the zoom factor. `MonknotIconArtworkTests` checks that every drawing stays in its
+square and sits in its middle; `MonknotIconSetTests` renders every size at zoom 0.8, 1 and 2. Preview's
+editor takes its glyphs from the same renderer at the same sizes (`MarkdownEditorIconAssets`).
 
 ### 8.3 Fixed glyph column
 
-Every symbol beside a label in the chrome sits in `.frame(width: 18 * z, alignment: .center)`, in a
-tab too.
-
-SF Symbols have different intrinsic widths — `folder` is wide, `doc.text` narrow, `doc.richtext`
-narrower still — so without a fixed column the label's left edge moves from row to row. **This is
-the single cause of a ragged-looking sidebar and this is the fix.** The column is 18 because no glyph
-beside a label may draw longer than 17.6 (1.3 × its 13.5 target, §8.2); its side bearing absorbs the
-rest.
+A glyph beside a label is the 18 column: its square is the column, whatever it draws
+(`MonknotRowGlyph`), so labels start on one edge. **Never crop a glyph to its ink**: a page is narrower
+than a globe, and the labels under them would step.
 
 ### 8.4 Vertical alignment
 
-Centre the symbol on the label's **cap height, not its baseline.** SF Symbols are drawn centred on
-the cap-height band, so a baseline-aligned symbol sits visibly low.
-
-Reliable form: `HStack(alignment: .center)` with both inside a fixed-height row — which the 28pt chrome row
-and the 30pt menu row already give you. If you must use `.firstTextBaseline`, apply an `.alignmentGuide` offset of about
-`-1pt * z`.
+`HStack(alignment: .center)` in a fixed-height row centres the glyph on the label's capitals. In a row
+set on its text's first baseline `MonknotGlyph` brings its own alignment guide, which does the same.
 
 ### 8.5 Horizontal spacing
 
-`HStack(spacing: 8 * z)` measured from the **column edge**, not the glyph edge, so the gap is
-identical regardless of which symbol occupies it. Never rely on a symbol's own side bearing.
+`HStack(spacing: 8 * z)`, measured from the glyph's square, so the gap is the same whatever the glyph.
 
-### 8.6 Optical adjustment
+### 8.6 No glyph is nudged
 
-**No glyph is nudged.** SF Symbols centres each glyph's ink in its box — across by its alignment rect,
-so a badged folder sits on the column by its folder and the badge hangs outside — and measured, the
-search glyph is centred too: the half point it was once pushed left put it off its column. Measure
-the rendered ink before adding a nudge (`MonknotIconSetTests`). The disclosure `chevron.right` is centred
-with no nudge: its ink sits on the file glyphs' centre line, and because it turns as a folder opens,
-any horizontal nudge would also drop the open chevron below the row's centre. These positional nudges are separate from the point-size corrections above;
-neither changes the control or glyph-column geometry.
+A glyph that looks off in its place is off in its drawing: move the drawing in its square, and every
+place is right. The disclosure chevron turns a quarter around its square's centre as a folder opens, so
+an offset in one direction would become one in the other.
 
 ### 8.7 The set
 
-`sidebar.left` (the workspace sidebar, and nothing else) · `rectangle.grid.1x2` (the PDF navigator) · `arrow.left` / `arrow.right` (back and forward) · `chevron.right` / `chevron.down`
-(disclosure) · `text.alignleft` (source) · `eye` (preview) · `sidebar.right` · `folder` (a workspace)
-· `terminal` · `arrow.up.left.and.arrow.down.right` (terminal fullscreen) · `xmark` · `plus` ·
-`square.and.pencil` (New Markdown, New File) · `character.cursor.ibeam` (Rename, Preview's Edit
-Link) · `magnifyingglass` · `ellipsis` (More) · `square.and.arrow.down` (Save) · `gearshape` ·
-`list.bullet.indent` (Go to Symbol, the PDF navigator's Outline). The shared names live in
-`MonknotWorkspaceIcons`, so one action draws one glyph wherever it appears.
+One action draws one glyph wherever it appears, and no two commands in a menu share one. The pairs that
+are easy to confuse:
+
+- `sidebar` is the workspace's sidebar and nothing else; a PDF's navigator is `pageStrip`.
+- `compose` makes a file (New Markdown, New File); `rename` edits a name in place, and Preview's link.
+- `copy` has two sheets; `duplicate` adds a plus on the front one.
+- `source` is the bare code sign, `code` the same sign on a tile: a file of code.
+- `reload` is one arrow (a page, a terminal); `turnInto` is two.
+- `link` copies a path or makes a link; `openLink` leaves the window; `pageLink` goes to another note.
 
 **A file's glyph says what it holds** (`WorkspaceFileGlyph`, from the file's kind and name), the same
-in a tab, a sidebar row, Recents, Quick Open and Find in Workspace:
+in a tab, a sidebar row, Recents, Quick Open and Find in Workspace, in its colour (§1.5):
 
 | File | Glyph |
 |---|---|
-| Markdown note | `doc.text` |
-| PDF | `book.closed`: an outline that stays clear in a long column, where a page with a picture turns into a spot |
-| Plain text: `.txt`, `.log`, `.rst`, README, LICENSE | `doc.plaintext` |
-| HTML, which Preview shows as a page | `globe` |
-| Code: source, scripts, notebooks, SVG, Makefile | `chevron.left.forwardslash.chevron.right` |
-| Data: JSON, YAML, TOML, XML, plist, `.env` | `curlybraces` |
-| Table: CSV, TSV | `tablecells` |
-| Image | `photo` |
-| Video | `play.rectangle` |
-| Audio | `waveform` |
-| Opens in its own app | `doc` |
+| Markdown note | `note`: a page with a fold and two lines |
+| PDF | `pdf`: the page with a solid foot and its letters |
+| Plain text: `.txt`, `.log`, `.rst`, README, LICENSE | `plainText`: a sheet without a fold, three lines |
+| HTML, which Preview shows as a page | `webPage`: a globe |
+| Code: source, scripts, notebooks, SVG, Makefile | `code`: angle brackets on a tile |
+| Data: JSON, YAML, TOML, XML, plist, `.env` | `data`: braces on a tile |
+| Table: CSV, TSV | `table`: a grid with its header |
+| Image | `image`: hills and a sun |
+| Video | `video`: a play triangle on a tile |
+| Audio | `audio`: a waveform on a tile |
+| Opens in its own app | `page`: the empty page |
 
-No other file shows the Markdown page. Source and Preview stay disabled, not hidden, for a file
-without a preview (§10.2).
+Pages hold text, tiles hold everything else. No other file shows the Markdown page. Source and Preview
+stay disabled, not hidden, for a file without a preview (§10.2).
 
-Use the **outline (non-fill) variant everywhere** except for three status marks, where the fill is the
-state: `folder.fill` for the active workspace, `pin.fill` on a pinned tab, and
-`exclamationmark.triangle.fill` for a warning (a banner, a status line). An empty state's 34 glyph is
-an illustration and stays outline.
+A solid glyph is a state, in three places: `folderCurrent` for the active workspace, `pinned` on a
+pinned tab, and `warningFilled` for a warning (a banner, a status line).
 
-### 8.8 Rendering mode
+### 8.8 One colour per glyph
 
-`.symbolRenderingMode(.monochrome)` with `.foregroundStyle` from the ink ladder. Never hierarchical
-or palette in the chrome — multi-tone symbols introduce a second grey that is not in the ladder, and
-against `ink3` at rest it reads as a rendering bug.
+A glyph is a template: the foreground style tints the line, the wash and the solid together. Its colour
+is a step of the ink ladder, or a file's colour. Never two hues in one glyph.
 
-### 8.9 When SF Symbols will not do
+### 8.9 In the document and on the page
 
-Only two cases, plus marks drawn in the document:
+The page's own stylesheets draw from the set too: `MarkdownRenderService` hands them each glyph as a CSS
+image made from its artwork (`MonknotIconArtwork.cssImage`), in Preview and in an exported PDF alike. No
+stylesheet holds a drawing of its own.
 
-1. **Outline rail marks** — not glyphs at all: `Capsule()` shapes 2 thick; no symbol encodes heading
-   depth.
-2. **Block handles' + and grip** — drawn to match each other in weight: the + a 1.5pt cross 9 long
-   with round caps in a 16 box, the grip six 2.6pt dots in two columns of three in a 10 × 16 box (SF
-   Symbols has no 2×3 grid), both `ink3` at rest. They are masks, so they take the handle's ink.
+- **Block handles**: `plus` and `grip` in a 16 box, `ink3` at rest. The grip is the one Settings ›
+  Workspaces shows.
+- **A toggle's triangle**: `disclosure`, 1 em, turning a quarter as it opens.
+- **Keys beside a writing suggestion**: `tabKey`, `forward` and `deleteKey` at 13 on their caps, in both editors;
+  "Esc" is written out.
+- **A task's tick**: `check`, 0.75 em, its line the box's own 1.5 so it reads on the accent.
 
-The toggle's triangle and a task's tick are CSS drawings in the document's marker column, markers like
-a list bullet rather than chrome glyphs.
+Outside the set are only marks that are not glyphs: the outline rail's capsules, whose length says a
+heading's depth, the spinner, whose line is the set's, and a list's bullets and numbers, which are type.
 
-Everywhere else a custom glyph will look imported. SF Symbols carry the system's stroke contrast and
-terminal shapes; a hand-drawn 15pt icon beside them always reads as foreign. If a custom glyph is
-genuinely unavoidable, match stroke 1.5 with round caps and joins at every size — a varying stroke
-is what makes an icon set look sourced from different libraries.
+### 8.10 Adding a glyph
+
+Name what it means in `MonknotIcon`, draw it in `MonknotIconArtwork` with the keylines and layers of
+§8.1, then look at it at 18 and 19 points beside its neighbours, light and dark, before anything else: a
+drawing that reads at 200 points often closes at 18. Reuse a shared shape (the page, the tile, the
+window, the folder) before drawing a new one.
 
 ---
 
 ## 9. Zoom — one factor, the whole workspace
 
 ⌘+ / ⌘− / ⌘0 change the workspace zoom (`Monknot.zoomScale`, handed to every view as `zoomScale`).
-**Every** metric in the window is a function of it: titlebar, tabs, sidebar rows, glyph point sizes,
+**Every** metric in the window is a function of it: titlebar, tabs, sidebar rows, glyph sizes and their line,
 gaps, paddings, radii, outline rail width and dash lengths, and all document text — except what §9.4
 lists. Text in the chrome also follows Settings › Appearance › UI font size: base × zoom × (UI font
 size ÷ 16, held to 0.875–1.25). Boxes and glyphs follow zoom alone, and every size in this document
@@ -953,15 +971,18 @@ the marks' lengths and their 2 thickness, and the panel's width, rows and bound.
 is not rounded, so a long outline keeps its 380; the marks inside it are still whole points thick.
 At 2.0 the 380 bound is 760, which most cards cut to their height less 12 above and below.
 
-### 9.7 Floor, and the PDF exception
+### 9.7 Floor, and the pages that zoom on their own
 
-At 0.8 a row is 22pt, its glyph 12pt and its label 10.5pt — the floor. Below that macOS hit-target guidance
+At 0.8 a row is 22pt, its glyph 14.5pt and its label 10.5pt — the floor. Below that macOS hit-target guidance
 breaks before the type does, which is why the scale stops there rather than at a smaller type size.
 
-**PDF is the exception**, and an image with it. A page has a true physical size, so over a PDF or an
-image ⌘+ zooms the **page** and leaves the workspace alone. The chrome stays at the workspace factor. Zoom is therefore two
-independent values: the PDF bar's zoom pop-up shows the page's, Settings › Editor › Interface zoom the
-workspace's.
+**A PDF, an image and an HTML page zoom on their own.** They have a size of their own, so over one of
+them ⌘+, ⌘− and ⌘0 zoom the **page** and leave the workspace alone, and the workspace's zoom leaves the
+page alone. The keys go to the page that has keyboard focus, or to the one the window shows while focus
+is in the sidebar or a field; in a text editor or the terminal they zoom the workspace
+(`MonknotPageZoomCommand`). Zoom is therefore two independent values: the PDF bar's zoom pop-up and the
+HTML page's control (§10.9a) show the page's; View › Interface Zoom and Settings › Editor › Interface
+zoom the workspace's. Each document keeps its page's zoom.
 
 Everything else zooms with the workspace — including **every page of Settings**, not just the editor.
 
@@ -1012,7 +1033,7 @@ close traffic light's coloured edge starts on the sidebar's glyph column (list g
 padding 8 = **18**), level with the workspace badge and the rows' glyphs, and about as far from the
 window's left edge as from its top (16). The terminal toggle ends over the terminal bar's buttons
 (card margin 6 + bar padding 6 = **12**), so its glyph stands in the column of the bar's close
-button; its ink then sits 17 from the right edge, matching the left. Both follow workspace zoom as
+button; its ink then sits 18 from the right edge, matching the left. Both follow workspace zoom as
 those columns do (`MonknotMetrics.titlebarLeadingInset`, `titlebarTrailingInset`). Move the native
 traffic-light trio as one group so its macOS inter-button spacing remains unchanged, and put it back
 in the same pass whenever AppKit lays its titlebar out (`WindowChromeConfigurator`).
@@ -1048,8 +1069,8 @@ the tab, or a window without tabs, Settings among them; ⇧⌘W closes a window 
 ### 10.2 Markdown mode cluster
 
 The trailing controls read as one set because they share every number: 28 tall, radius 8, no
-border, 8 between them (a group gap), no divider. Left is the two-cell view-mode segmented (`text.alignleft` /
-`eye`) on its track; right is the terminal toggle. Nothing in the cluster has a fill except the
+border, 8 between them (a group gap), no divider. Left is the two-cell view-mode segmented (`source` /
+`preview`) on its track; right is the terminal toggle. Nothing in the cluster has a fill except the
 track and the selected segment's chip. **If one of them needs a different height or a border, it does
 not belong in the cluster.**
 
@@ -1072,11 +1093,11 @@ its help text gives lines and words. An empty note shows none.
 One tab for files and terminal sessions (`MonknotTab`). Geometry: 28 tall, radius 8, 3 between
 tabs, strip inset 3 inside the titlebar, no dividers. On the chrome the active tab is a **chip**
 lifted out of it — `chip` fill, a 1 `chipring` hairline and in light themes the one-point `chipseat`
-(§5.5) — and its glyph is `accent`; inside a card (the terminal) it takes the neutral `selected`
-fill, as a selected row does. Other tabs have no fill at rest and no border; the label rests at
-`ink2` and the glyph at `ink3`, both `ink` under the pointer.
-Content: `10 padding · 15 kind glyph (18 column) · 8 gap · 13 label · 10 padding`, then an 8 gap and
-a 10 badge for a pinned tab (`pin.fill`, `ink3`) or a file missing on disk (`danger` triangle).
+(§5.5); inside a card (the terminal) it takes the neutral `selected` fill, as a selected row does.
+Other tabs have no fill at rest and no border; the label rests at `ink2` and the glyph at `ink3`, both
+`ink` under the pointer and while active. A file with a colour keeps it in every state (§1.5).
+Content: `10 padding · 18 kind glyph · 8 gap · 13 label · 10 padding`, then an 8 gap and a 13 badge for
+a pinned tab (`pinned`, `ink3`) or a file missing on disk (`danger` triangle).
 
 - **Width:** hug the label, cap at **220 outer**. No minimum, no floor, no shrinking. A tab is the
   same width with thirty open as with two, so the strip the user learned stays put. No slot is
@@ -1105,7 +1126,7 @@ a 10 badge for a pinned tab (`pin.fill`, `ink3`) or a file missing on disk (`dan
   **The app computes the elided string.** Never leave the label to the framework's default tail
   truncation — that can only clip the tail and would append a second ellipsis to an already
   middle-elided string, taking the extension with it.
-- **Close:** a 9pt semibold `xmark` in a 16 round target, `ink2` → `ink` with the `hover` fill under
+- **Close:** a 12 × in a 16 round target, `ink2` → `ink` with the `hover` fill under
   the pointer. It takes the glyph's place while the pointer is over the tab, active or not, and VoiceOver reaches it as the tab's named action. ⌘W closes the
   active tab.
 - **Opening:** a file the user makes or asks for — New Markdown, New File, Daily Note, the starter
@@ -1116,7 +1137,7 @@ a 10 badge for a pinned tab (`pin.fill`, `ink3`) or a file missing on disk (`dan
   stays at 35 % (a 120 ms fade) and the others make room at once.
 - **Pinned:** sits left of the unpinned run and scrolls with everything else. Pinning is about order
   and session persistence, not about staying on screen. A pinned tab never closes by accident: in
-  close's place it shows a `pin.slash` in the same target (the Unpin Tab glyph), which unpins it; ⌘W
+  close's place it shows the struck-through pin of Unpin Tab in the same target, which unpins it; ⌘W
   leaves it open and moves to the most recently active unpinned tab (nothing, when every tab is
   pinned). Its menu's Close Tab closes it, and Close Other Tabs closes only unpinned tabs.
 
@@ -1129,21 +1150,21 @@ something unrelated.
 
 Width 240 on a first window, 196 at least. Header 40: the workspace **monogram** (the name's initial,
 10.5/600 `onaccent`, on an 18 `accent` tile of radius 6) in the rows' glyph column, the name 13/600 on
-their text edge and a 10 `chevron.down` beside it, which open the workspace switcher; then Search
+their text edge and a 13 chevron beside it, which open the workspace switcher; then Search
 Workspace and New Markdown, two regular icon buttons 2 apart. · row 28 · list inset 10, 4 above the first row · no gap between rows · 14 indent
-per depth · disclosure chevron 10 · Recents group · footer row 28, Settings only, with no rule above
+per depth · disclosure chevron 13 · Recents group · footer row 28, Settings only, with no rule above
 it. The sidebar is part of the frame: `chrome`, no edge line.
 
 Rows are the **row primitive** (§0), on purpose.
 
-**One glyph per row.** A folder's disclosure chevron (10pt semibold, centred in the column, turning
-90° over 120 ms, instantly with Reduce Motion) sits in the 18pt glyph column, and folders carry no
+**One glyph per row.** A folder's disclosure chevron (13, centred in the column, turning 90° over
+120 ms, instantly with Reduce Motion) sits in the 18 glyph column, and folders carry no
 folder glyph. Files use their kind's glyph (§8.7) in the same column.
 Names at one depth therefore share a left edge, and a child steps right by exactly the 14 indent.
 
 Label 13/400 at `ink2` and glyph at `ink3` at rest — the same ladder as tabs, menus and Settings —
-both `ink` on hover or press; the selected row's label is `ink` and its glyph (a file's kind glyph,
-a folder's chevron) `accent`, on the `selected` fill (§1.3, §1.4). An unsaved file carries the tab's
+both `ink` on hover, press or selection, on the `selected` fill while selected (§1.4). A file with a
+colour keeps it in every state (§1.5). An unsaved file carries the tab's
 dot on its glyph (§10.3). Quiet Sidebar takes a fifth off each opacity, once, never below 52% light /
 48% dark.
 
@@ -1151,31 +1172,38 @@ dot on its glyph (§10.3). Quiet Sidebar takes a fifth off each opacity, once, n
 of ten. A row's place is arithmetic (`SidebarRowLayout`): every row has one height, and nothing in the
 tree may take another. The tree comes back where it was when Find in Workspace closes.
 
-**Find in Workspace** replaces the tree in the same column and keeps its geometry: the title where the
-header's name sits (18 from the edge), its close button where the header's last action sits, the
-query field in the 10 inset, then rows of the primitive — Replace, each file (its kind glyph and name
-at 13/400, its folder in 12 `ink3`, its count) and each match (its line number right-aligned in at
-least the glyph column, so short numbers put the match on the file's text edge). The status line puts
-its spinner in the glyph column and its text on the text edge. A hairline inside the inset separates
-the controls from the results.
+**Find in Workspace** takes the tree's place and nothing else moves: the header stays, its search button
+now the × that closes it, where the pointer already is. Below it the query field in the 10 inset, then,
+once there is a query, one 28 row: what was found on the rows' glyph edge (12 `ink3`, "89 in 4 files",
+"5 matches" in one), and Copy, Match Case, Match Whole Word and Replace as small buttons ending on the
+list's edge. Replace opens its field, its scope and its button between the field and that row. No title,
+no rule and no label says "search": the field with its glyph does.
+
+Results are one list of 26 rows (`WorkspaceSearchLayoutPolicy.rowHeightBase`, one height so a long list
+knows its length). A file is its glyph, its name at 13 and its folder in 12 `ink3`; its matches sit on
+its name's edge in 12 `ink2`, each line cut between words with the match marked, and without the
+Markdown marker that starts it (`WorkspaceSearchSnippet`). A PDF's match ends with its page. A file's
+count shows only where the list stops short of it ("50+"), and a line number never: the rows are there to
+count, and a number names no place in a note being read. Files left out for their size are named in one
+12 `ink3` line under the results.
 
 Text results show at once and each PDF's when its text is read, in the order the files have in the
-whole result. While PDFs are read the status line says so first ("Reading 3 PDFs · 42 matches", or the
-name of the last one), because a narrow sidebar cuts off the end; it never shows a percentage. Rows
+whole result. While files are read a spinner stands in for the field's glyph; the row says what is being
+read ("Reading 3 PDFs…") only until something is found, and never a percentage. Rows
 hold still while others arrive above them: the row under the pointer, or the first in view once the
 list is scrolled. The selection stays on its result, the status line keeps one height so the list below
 never moves, and another query's results start at the top. The results of the query before stay, dimmed,
 until the new ones have something to show.
 
-**The workspace switcher** is a list popover (§5.9), 340 wide, 4 below the header row and 6 outside it,
-so its folders sit on the monogram's column: a group header, then menu rows — each
-workspace with its path in 12 `ink3` and its ⌃⌘ number (Remove, a small button, replaces the number
-on the highlighted row and under the pointer), the open one the current row with the `accent`
-`folder.fill` — a separator, Add Workspace… and Manage Workspaces…. Labels are `ink`, glyphs `ink2`,
-as in the editor's menus. It opens with no row highlighted (with Full Keyboard Access, on the first
-it can open); ↑ ↓, typing a name and ↩ open another workspace from the keyboard, and ⌫ removes the
-highlighted one (§5.9). Past seven workspaces the list scrolls. Find in Workspace's Replace scope is a
-pop-up (§5.3).
+**The workspace switcher** is a list popover (§5.9), 232 wide, so it ends 4 inside a 240 sidebar, 4 below
+the header row and 6 outside it: its monograms sit on the header's. Each row is a workspace's monogram
+(`MonknotMonogram`) and its name at 13 `ink`; the open one's tile is `accent`, the others' neutral. The
+letters tell the rows apart where a column of folders says nothing. The folder a workspace is in shows,
+in 12 `ink3`, only beside a name another one has too; the whole path is the tooltip, and the ⌃⌘ numbers
+are in the File menu and Settings. Remove, a small button, shows on the highlighted row and under the
+pointer. Then a separator, Add Workspace… and Manage…. It opens with no row highlighted (with Full
+Keyboard Access, on the first it can open); ↑ ↓, typing a name and ↩ open another workspace from the
+keyboard, and ⌫ removes the highlighted one (§5.9). Past nine workspaces the list scrolls.
 
 **Selection.** The tree's selection is the items it picked — a clicked folder, or files and folders
 picked with the keys, ⇧ or ⌘ — or else the open document. Clicking a
@@ -1238,7 +1266,7 @@ several selected; the whole drag is designed, frame by frame (`SidebarDragSessio
 - **The row and its copy.** The row stays where it is at 35 % (a 120 ms fade); a copy of it — its glyph
   (`folder` for a folder) and name on `surf2`, radius 8, `e2`, 28 tall, at most 240 wide — lifts off in
   place and rides under the pointer, the name kept under it. For several items the copy reads "3 Items"
-  beside `doc.on.doc`, every row they come from dims, and they move one after another, a move that
+  beside the copy glyph, every row they come from dims, and they move one after another, a move that
   would rewrite links asking first.
 - **The target** is a folder: a folder row, or any row inside an open folder, means that folder; a file
   at the top level or the empty space below the rows means the workspace root. The folder's row and its
@@ -1300,11 +1328,11 @@ menu is Open and the file row's location items, and they follow a rename or move
 grows past a third of the sidebar; the tree keeps the rest. It is a jump list and never marks a
 selection.
 
-**Names.** A name that does not fit keeps its start, and a file's its extension, the ellipsis standing
-for the dot too: `Weekly plan for t…md` (`FileNameElision`). A space or a mark before the ellipsis is
-dropped. The start tells siblings apart (a number, a date, a first word), and while the sidebar changes
-width only the letter before the ellipsis changes; cut in the middle, a name changes at both of its
-ends with every point.
+**Names.** A name that does not fit is cut at its end, the ellipsis last, as VS Code cuts it:
+`Weekly plan for the n…` (`MonknotRowName`). While the sidebar changes width the letters before the
+ellipsis neither move nor change, and nothing is drawn after it. Never cut a row's name in the middle
+or keep its extension: both redraw letters with every point of width. The glyph shows a file's type
+and the tooltip its whole path.
 
 **Dividers** (sidebar and terminal alike). A divider follows the pointer between its pane's limits and
 stops where the document and the other pane would go below their minimums; a drag never closes or
@@ -1324,7 +1352,7 @@ document (high zoom in a small window), the button beeps rather than doing nothi
 
 A column of marks at the document's right edge, one per heading, and a panel of the headings beside
 it while the pointer or the keys are on it (`MarkdownOutlineRail`). Present whenever a Markdown
-document has two headings or more and Settings › Editor › Outline marks is on; no toolbar button.
+document has two headings or more and Settings › Editor › Outline beside notes is on; no toolbar button.
 In a long document it stays a compact column, so the page shows around it and every heading can
 still be pointed at.
 
@@ -1368,7 +1396,7 @@ The terminal sits on its own card (§10.0), on the document's `surface`. Its hea
 regular icon buttons 2 apart, set 8 from the session scroller and outside it, so adding a session
 never moves them.
 
-**Sessions are tabs** (§10.3, inside a card): 28 tall, hugging a `terminal` glyph and the session's
+**Sessions are tabs** (§10.3, inside a card): 28 tall, hugging the terminal glyph and the session's
 number in 13/400, the active one on the `selected` fill. **No session name** — four tabs all reading
 "zsh" identify nothing. The number is what tells them apart.
 
@@ -1397,29 +1425,28 @@ not.
 ### 10.7 Scale table — every box and glyph at 1×
 
 Glyph size and box size are two different numbers and both are fixed. **A glyph is never sized to
-fill its box.** If an icon looks small, that is correct — a bar's glyphs read at 14.5, a row's at 13.5
-(§8.2), never 20+. Glyphs are given below by their nominal size; §8.2 turns it into what is drawn.
+fill its box.** Glyphs are given below by the side of their square (§8.2); what is drawn in it spans
+about three quarters.
 
 | Region | Metrics |
 |---|---|
 | Frame | gaps 6 · cards radius 12, `cardring` 1 · card top 8 below the tab chips |
-| Titlebar | bar 44 · edges 18 leading (sidebar glyph column), 12 trailing (terminal bar's buttons) · traffic light 12 · icon button 28 box / 17 nominal glyph (14.5 optical), no border, back and forward `arrow.left` / `arrow.right` · segmented 28 outer (24 cells + 2 padding on a track) / 16 glyph · items 2 apart, groups 8 · strip inset 3 · 3 between tabs |
-| Tab | 28 · padding-x 10 · kind glyph 15 in the 18 column · gap 8 · label 13/400 · close 9 in 16, in the glyph column on hover (a pinned tab's `pin.slash` unpins) · unsaved dot 6 on the glyph · pin or warning badge 10 · max width 220 · no minimum |
+| Titlebar | bar 44 · edges 18 leading (sidebar glyph column), 12 trailing (terminal bar's buttons) · traffic light 12 · icon button 28 box / 19 glyph, no border · segmented 28 outer (24 cells + 2 padding on a track) / 19 glyph · items 2 apart, groups 8 · strip inset 3 · 3 between tabs |
+| Tab | 28 · padding-x 10 · kind glyph 18 · gap 8 · label 13/400 · close 12 in 16, in the glyph column on hover (a pinned tab's struck-through pin unpins) · unsaved dot 6 on the glyph · pin or warning badge 13 · max width 220 · no minimum |
 | Bar | 40 · padding 6 (10 for a header over a list) · 28 controls 2 apart, groups 8 apart · no rule (terminal, PDF, panel headers, banners) |
-| Sidebar | width 240 (196 minimum) · header 40: monogram 18 (radius 6, initial 10.5/600), name 13/600, chevron 10, search and New Markdown 28/17 · row 28 · padding-x 8 · disclosure chevron 10 or file glyph 15 in the 18 column · gap 8 · label 13/400 · indent 14 · list inset 10, top 4 · no gap between rows · Recents header: chevron, group header, count 12 · footer 28 |
-| Context menu | width 232, up to 320 (at least its control's) · list inset 6 · row 30, 1 apart · glyph 15 in 18 · gap 10 · label 13 `ink` · separator `line2` 4 inside the inset, 6 each side · no shortcuts · radius 12, `e2` · a control's menu 4 below it · a pop-up's check 10 semibold `ink2` at the row's end, its values at most 380 tall, then scrolling under the 4 / 6 thumb in a 9 lane |
+| Sidebar | width 240 (196 minimum) · header 40: monogram 18 (radius 6, initial 10.5/600), name 13/600, chevron 13, search and New Markdown 28/19 · row 28 · padding-x 8 · disclosure chevron 13 or file glyph 18 · gap 8 · label 13/400 · indent 14 · list inset 10, top 4 · no gap between rows · Recents header: chevron, group header, count 12 · footer 28 |
+| Context menu | width 232, up to 320 (at least its control's) · list inset 6 · row 30, 1 apart · glyph 18 · gap 10 · label 13 `ink` · separator `line2` 4 inside the inset, 6 each side · no shortcuts · radius 12, `e2` · a control's menu 4 below it · a pop-up's check 13 `ink2` at the row's end, its values at most 380 tall, then scrolling under the 4 / 6 thumb in a 9 lane |
 | Outline | rail 38, 10 from the scroll lane, centred · slot 12, shrinking to keep it ≤ 380, never under 4 · marks 2 thick, 16 / 12 / 9 / 6 by depth, 24 highlighted · panel 8 left of the rail, 232 – 320 wide, ≤ 380 tall, the 6 inset, rows 30, 14 per depth, current mark 12 × 2 · opens after 200 ms on the rail, closes 100 ms after the pointer leaves |
-| Popover | `surf2`, radius 12, `e2`, no arrow · 4 below its control (above where the screen ends) · list: the 6 inset, 6 outside its control · form: padding 12, rows 10 apart, controls 8 apart · switcher 340, Stroke Width 210, Text Style 248 |
+| Popover | `surf2`, radius 12, `e2`, no arrow · 4 below its control (above where the screen ends) · list: the 6 inset, 6 outside its control · strip: the 6 inset, cells 28, 2 apart, swatches 16, the current one ringed · form: padding 12, rows 10 apart, controls 8 apart · switcher 232, Text Style 248 |
 | Sidebar drag | start 4 · source row 35 % · copy 28 tall, ≤ 240, radius 8, `e2`, glyph and name · target region `accsoft`, radius 8 · auto-scroll zone one row, ≤ 12 rows/s · landing tint 900 ms |
-| Menus | list inset 6 · row 30 (34 in an overlay), rows 1 apart · glyph 15 in 18 · gap 10 · label 13 `ink` · detail 12 `ink3` · group header 12 `ink3` · separator `line2` 4 inside the inset · overlay header 44, footer 32 |
-| Preview editing | format bar: 28 buttons / 17 glyph, 2 between, 4 padding, dividers 1×16, block selector label 13 with a 10 semibold `chevron.down`; a callout's title the same · menus: width 272 (232 for Turn Into, callout kinds, table actions and languages), list padding 6, row 30 / 15 glyph (or a 12/600 `H1` tag) in the 18 column, gap 10, label 13 on a 1.35 line, hint 12 rounded `ink3`, section header 12 `ink3` sentence case, footer 32 with 12 `ink3` actions and 12 rounded `ink3` keys, submenu chevron and check 10 semibold, at most 380 tall; a menu of plain names (languages) has no glyph column · handles: + 22×24 and grip 18×24, the + a 16 × 16 glyph and the grip 10 × 16 (§8.9), radius 6, 1 apart, `ink3` at rest, `hover` fill with `ink` on hover, `press` and `ink` held or while the block menu shows, 6 left of the block (left of the marker for a list item), centred on its first line · drop line 3 tall, radius 2, caret colour at 70 % · tooltip 12 on 1.45, inverted surface, padding 8 × 5, radius 6 · link editor: field 28, width 340 · code language label 22 tall / 12, top-left · all on radius 12 surfaces, rows radius 8 |
-| Terminal | the bar (40) · session tabs 28, hugging glyph + number · Expand, New, Hide 28/17 |
-| PDF | the bar (40): navigator 28/17, page count 12 tabular · undo, redo · modes segmented · markup actions · style pop-up · zoom pop-up · save with the unsaved dot · navigator: header 40, segmented 28, rows 28, 14 per level |
-| Elsewhere | field 28 · push button 28 bars / 30 sheets · small icon button 22/13 · toggle 32×18, knob 14 · stepper 28 · slider track 4 / knob 16 · colour well 44×22 · overlay row 34 · Settings row ≥ 40, padding 12 × 8 |
+| Menus | list inset 6 · row 30 (34 in an overlay), rows 1 apart · glyph 18 · gap 10 · label 13 `ink` · detail 12 `ink3` · group header 12 `ink3` · separator `line2` 4 inside the inset · overlay header 44, an error line 32 |
+| Preview editing | format bar: 28 buttons / 19 glyph, 2 between, 4 padding, dividers 1×16, block selector label 13 with a 13 chevron; a callout's title the same · menus: width 272 (232 for Turn Into, callout kinds, table actions and languages), list padding 6, row 30 / 18 glyph (or a 12/600 `H1` tag), gap 10, label 13 on a 1.35 line, hint 12 rounded `ink3`, section header 12 `ink3` sentence case, submenu chevron and check 13, at most 380 tall; a menu of plain names (languages) has no glyph column · handles: + 22×24 and grip 18×24, the + and the grip 16 glyphs (§8.9), radius 6, 1 apart, `ink3` at rest, `hover` fill with `ink` on hover, `press` and `ink` held or while the block menu shows, 6 left of the block (left of the marker for a list item), centred on its first line · drop line 3 tall, radius 2, caret colour at 70 % · tooltip 12 on 1.45, inverted surface, padding 8 × 5, radius 6 · link editor: field 28, width 340 · code language label 22 tall / 12, top-left · all on radius 12 surfaces, rows radius 8 |
+| Terminal | the bar (40) · session tabs 28, hugging glyph + number · Expand, New, Hide 28/19 |
+| PDF | the bar (40): navigator 28/19, page count 12 tabular · undo, redo · modes segmented · markup actions · style pop-up · zoom pop-up · save with the unsaved dot · navigator: header 40, segmented 28, rows 28, 14 per level |
+| Elsewhere | field 28 · push button 28 bars / 30 sheets · small icon button 22/16 · toggle 32×18, knob 14 · stepper 28 · slider track 4 / knob 16 · colour well 44×22 · overlay row 34 · Settings row ≥ 40, padding 12 × 8 |
 
-**Hard ceilings.** No glyph draws longer than 1.3 × its target (§8.2): 18.9 in a bar button, 17.6 in
-the 18 column, 15.2 in a small button. No square button over 28. No row over 34. The only larger
-glyphs anywhere are empty-state illustrations at 34, which are not controls.
+**Hard ceilings.** No glyph over 19 (§8.2). No square button over 28. No row over 34. The only larger
+glyphs anywhere are empty-state illustrations at 44, which are not controls.
 
 ### 10.7a PDF and image bar
 
@@ -1427,14 +1454,12 @@ The PDF's card opens with its bar (`MonknotBar`, 40, no rule): the navigator tog
 count (12 `ink3`, tabular, as wide as any page of the document); Undo and Redo; the tools that stay on
 — Select, Draw, Erase, and for an image the area Highlight — as one segmented control; the markup
 actions (Highlight, Underline, Strike Through Selection, Add Text Box) as icon buttons; the current
-tool's style, a pop-up showing its colour swatch (with Stroke Width… while drawing) or, for a
-selected text box, Text Style; then, outside the layouts so they never move, the view's group — a
+tool's style, a pop-up showing its colour or, for a selected text box, Text Style; then, outside the layouts so they never move, the view's group — a
 PDF's page appearance pop-up (below) and the zoom pop-up — and Save, disabled while clean and
 carrying the unsaved dot (§1.3) when not. Groups sit 8 apart, nothing is `accent`, and nothing is
 ruled.
 
-Narrower, the bar folds rather than wraps: first Undo and Redo move into More (`ellipsis`, a menu
-button); then the modes and Add Text Box become one tool pop-up, and Highlight, Underline and Strike
+Narrower, the bar folds rather than wraps: first Undo and Redo move into More (a menu button); then the modes and Add Text Box become one tool pop-up, and Highlight, Underline and Strike
 Through Selection join Undo and Redo in More. Under 390 wide the navigator and the pages' appearance
 join them and the page count goes; under 262 (a large zoom beside a side pane) the tools do too, so only
 More, zoom and Save stand in the bar. No control is ever cut by the card's edge. The pages sit on the card's
@@ -1442,9 +1467,14 @@ surface tinted by the `track`, so a white page stands off it; the navigator sits
 divider `line2`, its lists the row primitive in the 10 list inset (selection 10 from the edge, text
 18), with the neutral selection.
 
+**Markup style** (`PDFMarkupStyleButton`). The pop-up opens the six colours side by side, the current one
+ringed in `ink`, with no names: VoiceOver and the tooltip have them. A click takes one and closes it.
+While drawing, the stroke is in the same popover, shown as it draws in the chosen colour beside the
+slider that sets it, and choosing a colour leaves it open. One control holds how a mark looks; it never
+takes a second popover to reach half of it.
+
 **Page appearance.** The bar's pop-up shows every PDF's pages as the file has them (Original), dimmed
-or dark. It shows the current one's glyph — `sun.max`, `sun.min` and `moon`, the brightness keys' two
-suns and a moon — and its menu shows the pages in the row it highlights until it closes, as Settings'
+or dark. It shows the current one's glyph — a bright sun, a dim one and a moon — and its menu shows the pages in the row it highlights until it closes, as Settings'
 theme preset does (§5.8). View › PDF Pages and Settings › Appearance › PDF pages set the same choice.
 Only the screen changes: the window server shows the pages through colour filters, so the file and
 every save keep its colours (§16). The filters sit on a lens over the document's scroll view, under
@@ -1486,7 +1516,7 @@ Video and audio that AVFoundation plays (MOV, MP4, M4V, MPEG, MP3, M4A, AAC, WAV
 are workspace documents, listed by extension and never read until they open. They play in AVKit's
 own player with its standard inline controls; Monknot draws no controls of its own. A video keeps
 its proportions inside the pane with the theme's `surface` around it, never letterbox bars. Audio
-has no picture: the empty-state layout (§5.7) with a `waveform` glyph and the file name sits above
+has no picture: the empty-state layout (§5.7) with the `audio` glyph and the file name sits above
 AVKit's control bar, 360 × 48 with radius 8.
 
 Nothing plays on its own. Space plays and pauses while the player has focus. The player belongs to
@@ -1498,10 +1528,16 @@ reliably play are not listed.
 
 ### 10.9a HTML pages
 
-An HTML file in Preview is the page Safari shows for the same file. Nothing of Monknot's is laid over
-it or styled into it: its margins, width, colours, background and scroll bar are its own, a page that
+An HTML file in Preview is the page Safari shows for the same file. Nothing of Monknot's stays over it or
+is styled into it: its margins, width, colours, background and scroll bar are its own, a page that
 names no background is white in a dark window too, and Content Width does not apply (§10.11). It takes
-the window's light or dark appearance for `prefers-color-scheme`, and the workspace's zoom as page zoom.
+the window's light or dark appearance for `prefers-color-scheme`.
+
+**It zooms on its own** (§9.7), as in a browser: ⌘+ and ⌘− step through 50 to 300 %, ⌘0 is the page's
+actual size, and a pinch magnifies what is shown. The zoom shows in a stepper that floats in the bottom
+right corner, 20 from the edge so it stays clear of the page's scroll bar: −, the percentage (a click on
+it is Actual Size), +. It appears for 1.6 s when the zoom changes and while the pointer is in the corner,
+and is otherwise gone: a control that stayed would lie over the page.
 
 **It never flashes.** A page that loads again (the file changed, or typing in Source paused for 0.4 s)
 stays on screen until the new one has drawn at the same scroll position. A page that opens shows the
@@ -1583,16 +1619,16 @@ CommonMark with tables and task lists renders:
 
 | Surface | Appears | Contents |
 |---|---|---|
-| Format bar | text selected with the pointer or keyboard, centred above the selection (below when there is no room); a selected image, video or audio player has the media bar instead | Turn Into selector (the block's name and `chevron.down`) and the alignment selector (the block's alignment glyph and `chevron.down`, disabled outside paragraphs and headings) · bold, italic, strikethrough, inline code · link |
-| Slash menu | `/` at the start of a text block — an empty line, heading or list item. Never after text, in code, a table cell or a toggle title, so a `/` in a sentence stays a slash | the blocks above in four sections (Basic blocks, Media, Advanced blocks, Inline), filtered by what follows the `/`; the Markdown to type instead as a trailing hint; a footer: `↑↓` Choose `↩` Insert `Esc` Close |
+| Format bar | text selected with the pointer or keyboard, centred above the selection (below when there is no room); a selected image, video or audio player has the media bar instead | Turn Into selector (the block's name and a chevron) and the alignment selector (the block's alignment glyph and a chevron, disabled outside paragraphs and headings) · bold, italic, strikethrough, inline code · link |
+| Slash menu | `/` at the start of a text block — an empty line, heading or list item. Never after text, in code, a table cell or a toggle title, so a `/` in a sentence stays a slash | the blocks above in four sections (Basic blocks, Media, Advanced blocks, Inline), filtered by what follows the `/`; the Markdown to type instead as a trailing hint |
 | Block handles | the pointer over a block, in its left gutter; gone while typing | + (a new line below with the slash menu open on it; ⌥ above; Esc takes the line back) and the grip (drag to move; click for the block menu). A tooltip after 450 ms names both gestures |
 | Block menu | a click on the grip, or ⌘/ at the caret | a search field, Turn into ›, Align › (a paragraph, heading or aligned group, its row showing the current alignment's glyph), Duplicate ⌘D, Copy, Move up ⇧⌘↑, Move down ⇧⌘↓, Delete; the block it acts on is tinted with the selection colour while it is open. Typing in the field lists the Turn Into targets and the alignments too |
 | Turn Into | the block menu's row (hover, → or ↩) or the format bar's selector | Text, Heading 1–3, the three lists, Toggle list, Code, Quote, Callout, the current one checked; beside the menu, aligned to its row |
-| Align | the block menu's row or the format bar's alignment selector, in the same place as Turn Into | Left ⇧⌘L, Center ⇧⌘E, Right ⇧⌘R with `text.alignleft`, `text.aligncenter`, `text.alignright`, the current one checked. From the block menu it aligns the whole block, an aligned group with everything in it; from the format bar, the blocks the selection reaches |
+| Align | the block menu's row or the format bar's alignment selector, in the same place as Turn Into | Left ⇧⌘L, Center ⇧⌘E, Right ⇧⌘R with their alignment glyphs, the current one checked. From the block menu it aligns the whole block, an aligned group with everything in it; from the format bar, the blocks the selection reaches |
 | Media bar | the pointer over an image, video or audio player, or one selected; it waits 250 ms after the pointer leaves, so the pointer can reach it | Align left, Center, Align right, the current one on. Inside a picture's top-right corner, 8 in, when the picture is wider than the bar and three times as tall; above it otherwise, and above an audio player, whose controls fill it. Not shown for media in a list item or table cell, which have no alignment of their own. Choosing keeps the media selected |
 | Resize handles | the pointer over an image or video | a 6 wide capsule on each side, 2 in from the edge, 40 % of the media's height between 16 and 48, centred on it, in the tooltip's ink with a 1 pt ring of the page so it reads on any picture; a 14 wide target with the resize cursor |
 | Callout kind | a click on a callout's title | Note, Tip, Important, Warning, Caution |
-| Wikilink menu | `[[` in text, not in code | the workspace's Markdown notes by title, each with `doc.text`, filtered and ordered as Source's ⇥ completion (up to 12); "No matching pages" when none do, closing once the query passes three characters; ↩ or ⇥ replaces `[[` and the query with `[[Title]]` in one patch, caret after it, its own undo step "Insert Link"; `]`, `\|` or moving the caret out closes it |
+| Wikilink menu | `[[` in text, not in code | the workspace's Markdown notes by title, each with the note glyph, filtered and ordered as Source's ⇥ completion (up to 12); "No matching pages" when none do, closing once the query passes three characters; ↩ or ⇥ replaces `[[` and the query with `[[Title]]` in one patch, caret after it, its own undo step "Insert Link"; `]`, `\|` or moving the caret out closes it |
 | Link card | caret inside a link | the address in 12 `ink2`, Open, Edit, Remove |
 | Link editor | ⌘K, Link in the format bar or card, Web bookmark, Page | one field (an address, or the new page's name); ↩ applies, Esc cancels and restores the selection |
 | Table bar | caret in a table, above it, left-aligned | Row and Column menus, Delete Table |
@@ -1895,17 +1931,19 @@ in reverse, however it is closed.
 
 ## 12. Settings
 
-A row's second line says what the setting changes for the person, in their words, and only when its
-name does not: never how it works or what it is called inside. A page does not repeat its name as its
-first group header. No field takes the focus when a page opens, so a stray key changes nothing.
+**A row is its name and its control.** The name says what the setting does, so most rows have no second
+line; one is for what a name cannot hold (what reviewing an outside change means). If a line only says
+the name again in other words, the name is wrong or the line is. Groups are told apart by space, 16
+between them (`SettingsGroupGap`); a group has a header only where its rows need one to be understood
+(the light or dark theme being edited). A page never repeats its name. No field takes the focus when a page opens, so a stray key changes nothing.
 
-Instant apply plus **Revert**. No Save button — a Save button in a preferences window implies the
+Instant apply plus **Revert**, which shows only once there is something to put back. No Save button — a Save button in a preferences window implies the
 change has not happened yet, which is false in every macOS app since 10.7.
 
 The window uses the main window's frame (§10.0): categories on `chrome`, the page on a card inset 6
 from the trailing and bottom edges. Category rows are the sidebar's rows (§10.4) in the 10 list inset,
-12 below the titlebar: 28, a 15 glyph in the 18 column, a 13/400 label at `ink2`, the selected one on
-the `selected` fill with an `accent` glyph.
+12 below the titlebar: 28, an 18 glyph, a 13/400 label at `ink2`, the selected one on the `selected`
+fill with its glyph and label in `ink`.
 
 A page pads 20 at the sides, 16 above and 24 below. Groups are the control `track`, radius 12, no
 border; a row is at least 40 tall with 12 × 8 padding, its label 13 `ink` with an optional 12 `ink3`
@@ -1914,6 +1952,14 @@ below the group before them (none at the top of a page) and 8 above their own gr
 header's line without moving it. The controls are the app's own: segmented control (§5.5), pop-up
 (§5.3), toggle, stepper, slider, field and colour well (§5.7), push buttons 28. File › Export PDF uses
 the same rows and controls as Settings › Export, at the workspace zoom.
+
+**Workspaces** (`WorkspacesSettingsView`) is the saved folders, 52 a row: a 28 monogram, the name over
+its path in 12 `ink3`, and the ⌃⌘ number its place gives it. A row drags to a new place: under the
+pointer its monogram turns into a grip, and held it lifts off the list (`surf2`, radius 8, `e2`) while
+the others make room at once. A click on the name edits it where it stands, with no field drawn until
+then. Remove takes the number's place under the pointer. With Full Keyboard Access the grip takes focus
+and ↑ ↓ move the row; VoiceOver has Move Up, Move Down and Remove as actions. Add Workspace… sits under
+the list, and Revert, at its other end, undoes every change since the page opened.
 
 The window is 600 × 560 at 100% and scales with workspace zoom, never past the screen's visible area;
 its pages scroll vertically inside it. A menu button is as wide as its longest option, so previewing
@@ -1927,6 +1973,11 @@ options never resizes it.
   across the top of a card: 40, 6 padding, no rule, a glyph in the 18 column under where a bar's first
   button sits, one 13 `ink` line, 28 push buttons 8 apart, on the elevated surface — or `dangersoft`
   when the file is gone. Warnings are soft fills, never danger borders.
+- **Say nothing twice.** What a person can see needs no words: a colour is not labelled with its name, a
+  list does not say how many rows it has or that ↩ opens one, a title is not repeated over its own page,
+  and a control's second line is not its name again. The words go where the screen is silent: the
+  tooltip, VoiceOver, and what cannot be seen (why a file is missing, what an action will change on
+  disk). When a line can go and nobody would ask, it goes.
 - Short captions over before/after grids.
 - No emoji in the interface's own words. No decorative gradients. No icon-plus-coloured-left-border cards.
 - Copy is matter-of-fact and specific. Say the number, not "optimised spacing".
@@ -1970,7 +2021,7 @@ and fills (`border`, `soft`, `soft-strong`, §1.2).
 
 **Fonts.** A theme's font is a *substitution*, not a redesign. Every size, weight, ratio and metric
 in this document stays as it is: a text face with a cap height near SF Pro Text's keeps the
-15 pt-glyph-to-13 pt-label ratio. Do **not** re-derive proportions for a new font; the system face
+18-glyph-to-13-label ratio. Do **not** re-derive proportions for a new font; the system face
 stays at the end of the stack (`MarkdownRenderService.fontStack`), so the page still reads as native
 when the font is missing.
 
@@ -2033,16 +2084,20 @@ Before calling any UI work done:
 - [ ] Declared box sizes are outer sizes: a 28 button measures 28.
 - [ ] Push buttons are 28 (bars) or 30 (sheets). No third height.
 - [ ] Rows that hold the same kind of thing use identical numbers.
-- [ ] Symbols sit in the 18pt column, tabs included, `.regular`, `.monochrome`, cap-height centred.
-- [ ] Icon buttons are 28/17 in bars and 22/13 in rows and fields; no third size.
-- [ ] Every glyph in a bar or a list is drawn on one stroke (0.92–1.08 of its place's target) and its
-      pictures meet one optical size; `MonknotIconSetTests` lists the place's glyphs (§8.2).
-- [ ] A file shows its kind's glyph (`WorkspaceFileGlyph`); only a Markdown note shows `doc.text`.
+- [ ] Every glyph is a `MonknotIcon` drawn by `MonknotGlyph` or `MonknotRowGlyph`; no SF Symbol in a
+      view (§8).
+- [ ] Icon buttons are 28/19 in bars and 22/16 in rows and fields; no third size.
+- [ ] No words repeat what is on screen (§13): no name beside a colour, no count over a list, no second
+      line that says the name again.
+- [ ] A new glyph is on the keylines with one line, one wash and at most one solid detail, and was
+      looked at in its place at 1×, light and dark (§8.1, §8.10).
+- [ ] A file shows its kind's glyph in its kind's colour (`WorkspaceFileGlyph`, §1.5); only a Markdown
+      note shows `note`, and nothing but a file shows a file's colour.
 - [ ] Every bar below the titlebar is 40 with items 2 apart and groups 8 apart, and no rule.
 - [ ] One scroll thumb (§5.7) on every surface: check documents with "Show scroll bars: Always",
       where WebKit would otherwise draw its own 17pt bar.
-- [ ] No glyph draws longer than 1.3 × its target; every glyph sized by `MonknotSymbolOptics` (or
-      `MonknotSecondaryGlyph` for a chevron, a check or a close), never a hand-picked point size (§8.2). No square button over 28 (§10.7).
+- [ ] Every glyph takes a `MonknotGlyphSize`, never a hand-picked size (§8.2). No square button over 28
+      (§10.7).
 - [ ] Every metric derives from the workspace zoom through `MonknotMetrics` (§9.3). No `.scaleEffect`
       for zoom (§9.2); only a surface's grow-in scales.
       Nothing clamped but the UI-font factor.
@@ -2124,9 +2179,8 @@ symptom, so they are worth checking deliberately rather than hoping to notice.
     reads as a second app (a translucent zoom list next to More's opaque one), and shows shortcuts
     that act on something else. Build it from `MonknotMenuCommand` or `MonknotPopUpButton` and let
     `MonknotContextMenuController` draw it (§5.8).
-19. **Glyphs at one point size** — SF Symbols fill their boxes very differently, so a list of glyphs
-    at one size reads tiny here, big there. Pictures are sized by what they draw
-    (`MonknotSymbolOptics`, §8.2); never fix one glyph with a hand-picked point size.
+19. **A glyph from another set** — one SF Symbol among Monknot's glyphs, or one drawn off the keylines:
+    its line and its size differ a little, and the whole bar looks assembled. Draw it into the set (§8.10).
 20. **Two highlights in one menu** — a hover fill beside the keyboard's row, or a current item with
     its own fill: the eye cannot tell which row ↩ will choose. One highlight (§5.6).
 21. **The system's popover in the chrome** — an arrow, a material and a spring beside Monknot's menus
@@ -2135,10 +2189,8 @@ symptom, so they are worth checking deliberately rather than hoping to notice.
     the outline is long: in a long document it covers the page, and the headings past its end can only
     be reached by scrolling it first. Bound it, shrink the slots, and scroll a bounded list with its
     highlight kept in view (§10.5).
-23. **Glyphs sized past their stroke** — scaling a small glyph up to fill (a pencil at 19 pt beside
-    14 pt neighbours) draws a heavier line, and the bar reads as icons from two sets. Keep every
-    glyph in its place's stroke band; a glyph that cannot reach the target inside it is the wrong
-    glyph (§8.2).
+23. **A glyph scaled with its line** — a small chevron drawn as a shrunken large one has a thinner line
+    than the glyph beside it. The line is 1.25 in every place (§8.2); only the drawing scales.
 24. **One glyph for every file** — a `.txt`, a `.json` and a `.swift` wearing the Markdown note's page
     read as notes. Give each kind its glyph (`WorkspaceFileGlyph`, §8.7).
 25. **A view setting drawn into the document** — PDFKit draws a page the same way to save it as to

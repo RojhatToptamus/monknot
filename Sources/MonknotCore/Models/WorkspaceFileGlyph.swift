@@ -3,7 +3,7 @@ import UniformTypeIdentifiers
 
 /// What a file holds, as its glyph says it in a tab, a sidebar row, Recents, Quick Open and Find in
 /// Workspace (design.md §8.7). A text file is not a Markdown note: plain text, code, structured data
-/// and tables each have their own glyph, and audio is not a video. Every name exists on macOS 14.
+/// and tables each have their own glyph, and audio is not a video.
 public enum WorkspaceFileGlyph: String, CaseIterable, Sendable {
     case markdown
     case pdf
@@ -86,30 +86,19 @@ public enum WorkspaceFileGlyph: String, CaseIterable, Sendable {
         return .plainText
     }
 
-    public var systemImage: String {
+    public var icon: MonknotIcon {
         switch self {
-        case .markdown:
-            return "doc.text"
-        case .pdf:
-            return "book.closed"
-        case .plainText:
-            return "doc.plaintext"
-        case .webPage:
-            return "globe"
-        case .code:
-            return "chevron.left.forwardslash.chevron.right"
-        case .data:
-            return "curlybraces"
-        case .table:
-            return "tablecells"
-        case .image:
-            return "photo"
-        case .video:
-            return "play.rectangle"
-        case .audio:
-            return "waveform"
-        case .other:
-            return "doc"
+        case .markdown: return .note
+        case .pdf: return .pdf
+        case .plainText: return .plainText
+        case .webPage: return .webPage
+        case .code: return .code
+        case .data: return .data
+        case .table: return .table
+        case .image: return .image
+        case .video: return .video
+        case .audio: return .audio
+        case .other: return .page
         }
     }
 }
@@ -117,8 +106,8 @@ public enum WorkspaceFileGlyph: String, CaseIterable, Sendable {
 extension WorkspaceDocumentKind {
     /// The kind's glyph when nothing but the kind is known; a document's own glyph tells its text
     /// files apart (`WorkspaceDocument.fileGlyph`).
-    public var systemImage: String {
-        WorkspaceFileGlyph(kind: self, path: "").systemImage
+    public var icon: MonknotIcon {
+        WorkspaceFileGlyph(kind: self, path: "").icon
     }
 }
 
@@ -135,13 +124,10 @@ extension WorkspaceTabItem {
 }
 
 extension EditorMode {
-    /// SF Symbol for the markdown source / preview toggle.
-    public var systemImage: String {
+    public var icon: MonknotIcon {
         switch self {
-        case .source:
-            return "text.alignleft"
-        case .preview:
-            return "eye"
+        case .source: return .source
+        case .preview: return .preview
         }
     }
 }

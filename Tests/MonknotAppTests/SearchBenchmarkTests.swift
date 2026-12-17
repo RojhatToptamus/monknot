@@ -133,7 +133,6 @@ final class SearchBenchmarkTests: FlowEditorTestCase {
         let start = now()
         let groups = WorkspaceSearchResultGrouping.groups(from: results)
         let items = WorkspaceSearchResultGrouping.listItems(from: groups)
-        _ = WorkspaceSearchLocationColumn.widthTemplates(for: results)
         print(String(format: "bench grouping %d results into %d rows: %.2f ms", results.count, items.count, now() - start))
     }
 

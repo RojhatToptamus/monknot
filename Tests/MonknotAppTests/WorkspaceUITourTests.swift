@@ -94,8 +94,8 @@ final class WorkspaceUITourTests: WorkspaceStoreTestCase {
             Stop(name: "20-quick-open-dark", theme: .dark, mode: .source, layout: .init(overlay: .quickOpen)),
             Stop(name: "21-find-light", layout: .init(overlay: .documentSearch("Markdown"))),
             Stop(name: "22-find-dark", theme: .dark, mode: .source, layout: .init(overlay: .documentSearch("Markdown"))),
-            Stop(name: "23-workspace-search-light", layout: .init(overlay: .workspaceSearch("step"))),
-            Stop(name: "24-workspace-search-dark", theme: .dark, layout: .init(overlay: .workspaceSearch("step"))),
+            Stop(name: "23-workspace-search-light", layout: .init(overlay: .workspaceSearch("notes"))),
+            Stop(name: "24-workspace-search-dark", theme: .dark, layout: .init(overlay: .workspaceSearch("notes"))),
             Stop(name: "25-shortcuts-light", mode: .source, layout: .init(overlay: .keyboardShortcuts)),
             Stop(name: "26-pdf-latte", layout: .init(overlay: .pdfNavigator), document: "Pitch deck.pdf", tabs: ["Product brief.md"], themeID: "catppuccin-latte"),
             Stop(name: "27-pdf-mocha", theme: .dark, layout: .init(overlay: .pdfNavigator), document: "Pitch deck.pdf", tabs: ["Product brief.md"], themeID: "catppuccin-mocha"),
@@ -108,6 +108,10 @@ final class WorkspaceUITourTests: WorkspaceStoreTestCase {
             Stop(name: "34-long-source-latte", mode: .source, layout: .init(showsSidebar: true, showsTerminal: true), document: "Long notes.md", themeID: "catppuccin-latte"),
             // A long outline in a full-height card: the rail stays a bounded column (design.md §10.5).
             Stop(name: "35-long-preview-mocha", theme: .dark, document: "Long notes.md", themeID: "catppuccin-mocha"),
+            // The page's zoom control shows in the window server's image (`MONKNOT_UI_TOUR_RAW`).
+            Stop(name: "36-html-latte", document: "Harbour.html", tabs: ["Product brief.md", "Pitch deck.pdf", "Server.swift"], themeID: "catppuccin-latte", prepare: Self.zoomPage),
+            Stop(name: "38-replace-latte", layout: .init(overlay: .workspaceSearch("notes")), themeID: "catppuccin-latte", prepare: Self.openReplace),
+            Stop(name: "37-html-mocha", theme: .dark, document: "Harbour.html", tabs: ["Product brief.md", "Pitch deck.pdf", "Server.swift"], themeID: "catppuccin-mocha", prepare: Self.zoomPage),
         ]
         let filters = only?.split(separator: "|").map(String.init)
         let settingsStops: [(section: String, theme: ThemePreference)] = [
@@ -130,11 +134,11 @@ final class WorkspaceUITourTests: WorkspaceStoreTestCase {
     func testCaptureTheReadmeImages() async throws {
         let directory = try Self.outputDirectory(named: "MONKNOT_README_SHOTS_DIR")
         let root = try await makeBorealisWorkspace()
-        let size = NSSize(width: 1_240, height: 780)
+        let size = Self.laptopScreen
         let stops: [Stop] = [
-            Stop(name: "monknot-pdf", size: size, document: "Field-note.pdf", tabs: ["README.md"], zoom: 1.15, activeWindowControls: true),
-            Stop(name: "monknot-terminal", layout: .init(showsSidebar: false, showsTerminal: true), size: size, document: "README.md", tabs: ["checklist.md"], zoom: 1.15, activeWindowControls: true, prepare: Self.runTerminal),
-            Stop(name: "monknot-workspace", size: size, document: "README.md", tabs: ["notes/route-plan.md"], zoom: 1.15, activeWindowControls: true, prepare: Self.openBlockMenu),
+            Stop(name: "monknot-pdf", size: size, document: "Field-note.pdf", zoom: Self.pictureZoom, activeWindowControls: true, prepare: Self.enlargePDFPage),
+            Stop(name: "monknot-terminal", layout: .init(showsSidebar: false, showsTerminal: true), size: size, document: "README.md", zoom: Self.pictureZoom, activeWindowControls: true, prepare: Self.runTerminal),
+            Stop(name: "monknot-workspace", size: size, document: "README.md", zoom: Self.pictureZoom, activeWindowControls: true, prepare: Self.openBlockMenu),
         ]
         for stop in Self.picked(stops) {
             try await capture(stop, root: root, into: directory)
@@ -144,7 +148,7 @@ final class WorkspaceUITourTests: WorkspaceStoreTestCase {
 
     /// Takes the website's product shots (website/shots) in Harbor light and dark from the Borealis
     /// workspace, each filling the laptop's screen: a window of a 14-inch MacBook Pro's default 1512
-    /// by 982 points, saved at the page's 1600 by 1039. The social card is the dark editor's top. Runs
+    /// by 982 points, saved at the page's 1600 by 1039. The social card is the top of the dark split view. Runs
     /// only when `MONKNOT_WEBSITE_SHOTS_DIR` names a folder for them; `MONKNOT_UI_TOUR_ONLY` picks
     /// shots by name.
     func testCaptureTheWebsiteImages() async throws {
@@ -152,18 +156,18 @@ final class WorkspaceUITourTests: WorkspaceStoreTestCase {
         let root = try await makeBorealisWorkspace()
         var stops: [Stop] = []
         for (theme, name) in [(ThemePreference.light, "light"), (.dark, "dark")] {
-            let screen = Stop(name: "", theme: theme, size: Self.laptopScreen, document: "README.md", zoom: Self.laptopZoom, activeWindowControls: true)
+            let screen = Stop(name: "", theme: theme, size: Self.laptopScreen, document: "README.md", zoom: Self.pictureZoom, activeWindowControls: true)
             stops += [
-                screen.named("editor-\(name)", tabs: ["notes/route-plan.md"], prepare: Self.openBlockMenu),
-                screen.named("split-\(name)", tabs: ["notes/route-plan.md"], splitView: true),
-                screen.named("pdf-\(name)", document: "Field-note.pdf", tabs: ["README.md"], prepare: Self.openPageAppearanceMenu),
-                screen.named("terminal-\(name)", layout: .init(showsSidebar: true, showsTerminal: true), tabs: ["checklist.md"], prepare: Self.runTerminal),
+                screen.named("editor-\(name)", prepare: Self.openBlockMenu),
+                screen.named("split-\(name)", layout: .init(showsSidebar: false, showsTerminal: false), splitView: true),
+                screen.named("pdf-\(name)", document: "Field-note.pdf", prepare: Self.enlargePDFPage),
+                screen.named("terminal-\(name)", layout: .init(showsSidebar: false, showsTerminal: true), prepare: Self.runTerminal),
             ]
         }
         for stop in Self.picked(stops) {
             try await capture(stop, root: root, into: directory)
             let picture = directory.appendingPathComponent("\(stop.name).png")
-            if stop.name == "editor-dark" {
+            if stop.name == "split-dark" {
                 try Self.writeImage(
                     try Self.screenImage(of: Self.image(at: picture), size: CGSize(width: 1_200, height: 630)),
                     to: directory.appendingPathComponent("monknot-social.jpg")
@@ -177,10 +181,10 @@ final class WorkspaceUITourTests: WorkspaceStoreTestCase {
         }
     }
 
-    /// Records writing assistance in Source on a plain-text note, in Harbor dark and light, with the
-    /// system's spell checker and Apple's on-device model as the app uses them: a sentence's typos and
-    /// grammar slip offered as one repair for review and taken with Tab, a completion taken whole by
-    /// holding Tab, then Writing Tools. Each frame fills the laptop's screen like the
+    /// Records writing assistance in Preview, in Harbor dark and light, with the system's spell
+    /// checker and Apple's on-device model as the app uses them: a sentence's typos and grammar slip
+    /// offered as one repair for review and taken with Tab, then a completion taken whole by holding
+    /// Tab. Each frame fills the laptop's screen like the
     /// website's shots; `writing-assistance[-light]/` holds the frames and `frames.json`, each frame's
     /// delay and the frames where each step shows, for the website's GIFs and posters. Runs only when
     /// `MONKNOT_WEBSITE_SHOTS_DIR` names a folder, on a Mac where the model is available.
@@ -190,8 +194,7 @@ final class WorkspaceUITourTests: WorkspaceStoreTestCase {
             throw XCTSkip("Apple's on-device model is not available on this Mac")
         }
         let root = try await makeBorealisWorkspace()
-        // The heading lines keep Writing Tools' panel, which opens beside the caret's line, inside the window.
-        try "Field brief, day two\nNorth Ridge to Glass Lake\nTeam of four, two sleds\nClear until early afternoon\n\n".write(to: root.appendingPathComponent("Field-brief.txt"), atomically: true, encoding: .utf8)
+        try Self.borealisFieldBrief.write(to: root.appendingPathComponent("Field-brief.md"), atomically: true, encoding: .utf8)
         let defaults = UserDefaults.standard
         let settings: [String: Any] = [
             EditorTextCheckingOptions.spellingPreferenceKey: true,
@@ -208,8 +211,8 @@ final class WorkspaceUITourTests: WorkspaceStoreTestCase {
             let frames = directory.appendingPathComponent(name, isDirectory: true)
             try? FileManager.default.removeItem(at: frames)
             try FileManager.default.createDirectory(at: frames, withIntermediateDirectories: true)
-            let stop = Stop(name: name, theme: theme, mode: .source, size: Self.laptopScreen, document: "Field-brief.txt", tabs: ["research/weather-window.md"], zoom: Self.laptopZoom, activeWindowControls: true, prepare: { host, window, _ in
-                try await self.recordWritingAssistance(into: frames, host: host, window: window)
+            let stop = Stop(name: name, theme: theme, size: Self.laptopScreen, document: "Field-brief.md", zoom: Self.pictureZoom, activeWindowControls: true, prepare: { host, window, store in
+                try await Self.recordWritingAssistance(into: frames, host: host, window: window, store: store)
             })
             try await capture(stop, root: root, into: frames)
             try? FileManager.default.removeItem(at: frames.appendingPathComponent("\(name).png"))
@@ -258,7 +261,7 @@ final class WorkspaceUITourTests: WorkspaceStoreTestCase {
         defer { tabState.remove(for: root) }
 
         let store = makeWorkspaceStore()
-        let library = WorkspaceLibraryStore(userDefaults: UserDefaults(suiteName: "MonknotUITour.\(UUID().uuidString)")!)
+        let library = Self.savedWorkspaces()
         let host = NSHostingView(rootView: ContentView(
             store: store,
             themeStore: ThemeSettingsStore(defaults: defaults),
@@ -322,47 +325,15 @@ final class WorkspaceUITourTests: WorkspaceStoreTestCase {
             try NSBitmapImageRep(cgImage: image).representation(using: .png, properties: [:])?
                 .write(to: directory.appendingPathComponent("\(stop.name)-raw.png"))
         }
-        // A window behind the app in front has no WebKit tiles in its image; WebKit's own snapshot
-        // is drawn over each web view's frame instead.
+        let layers = await Self.webLayers(in: host)
         let scale = CGFloat(image.width) / window.frame.width
         let composite = NSImage(size: NSSize(width: image.width, height: image.height))
         composite.lockFocus()
         NSGraphicsContext.current?.cgContext.draw(image, in: CGRect(x: 0, y: 0, width: image.width, height: image.height))
-        for webView in Self.descendants(of: WKWebView.self, in: host) where !webView.isHiddenOrHasHiddenAncestor && webView.bounds.width > 0 {
-            let configuration = WKSnapshotConfiguration()
-            configuration.afterScreenUpdates = true
-            guard let snapshot = try? await webView.takeSnapshot(configuration: configuration) else { continue }
-            let frame = webView.convert(webView.bounds, to: nil)
-            NSGraphicsContext.saveGraphicsState()
-            // A web view inside a card is clipped by the card's rounded corners, as on screen.
-            if let card = Self.ancestor(of: WorkspaceCardView.self, from: webView) {
-                let cardFrame = card.convert(card.bounds, to: nil)
-                let scaledFrame = CGRect(x: cardFrame.minX * scale, y: cardFrame.minY * scale, width: cardFrame.width * scale, height: cardFrame.height * scale)
-                NSBezierPath(roundedRect: scaledFrame, xRadius: card.cornerRadius * scale, yRadius: card.cornerRadius * scale).addClip()
-            }
-            snapshot.draw(in: CGRect(x: frame.minX * scale, y: frame.minY * scale, width: frame.width * scale, height: frame.height * scale))
-            NSGraphicsContext.restoreGraphicsState()
-            // The card's ring draws over its content on screen; draw it again over the snapshot.
-            if let card = Self.ancestor(of: WorkspaceCardView.self, from: webView), let ring = card.layer?.borderColor, let color = NSColor(cgColor: ring) {
-                let cardFrame = card.convert(card.bounds, to: nil)
-                let inset = CGRect(x: cardFrame.minX * scale, y: cardFrame.minY * scale, width: cardFrame.width * scale, height: cardFrame.height * scale).insetBy(dx: scale / 2, dy: scale / 2)
-                let path = NSBezierPath(roundedRect: inset, xRadius: card.cornerRadius * scale, yRadius: card.cornerRadius * scale)
-                path.lineWidth = scale
-                color.setStroke()
-                path.stroke()
-            }
-        }
-        if stop.activeWindowControls {
-            for (type, fill, rim) in Self.activeWindowControlColors {
-                guard let button = window.standardWindowButton(type) else { continue }
-                let frame = button.convert(button.bounds, to: nil)
-                let diameter = min(frame.width, frame.height) * scale
-                let circle = NSBezierPath(ovalIn: CGRect(x: frame.midX * scale - diameter / 2, y: frame.midY * scale - diameter / 2, width: diameter, height: diameter))
-                NSColor(hex: fill).setFill()
-                circle.fill()
-                circle.lineWidth = scale / 2
-                NSColor(hex: rim).setStroke()
-                circle.stroke()
+        if let context = NSGraphicsContext.current?.cgContext {
+            for layer in layers { layer.draw(in: context, scale: scale) }
+            if stop.activeWindowControls {
+                for control in Self.activeControls(of: window) { control.draw(in: context, scale: scale) }
             }
         }
         for popover in popovers {
@@ -387,6 +358,85 @@ final class WorkspaceUITourTests: WorkspaceStoreTestCase {
         guard let tiff = composite.tiffRepresentation, let bitmap = NSBitmapImageRep(data: tiff) else { return }
         try bitmap.representation(using: NSBitmapImageRep.FileType.png, properties: [:])?
             .write(to: directory.appendingPathComponent("\(stop.name).png"))
+    }
+
+    /// A web view's picture and its place in the window, in points from the window's bottom left. A
+    /// window behind the app in front has no WebKit tiles in its image, so WebKit's own snapshot is
+    /// drawn over each web view's frame instead.
+    fileprivate struct WebLayer: @unchecked Sendable {
+        let picture: CGImage
+        let frame: CGRect
+        let card: (frame: CGRect, radius: CGFloat, ring: CGColor?)?
+
+        func draw(in context: CGContext, scale: CGFloat) {
+            let place = CGRect(x: frame.minX * scale, y: frame.minY * scale, width: frame.width * scale, height: frame.height * scale)
+            context.saveGState()
+            defer { context.restoreGState() }
+            guard let card else {
+                context.draw(picture, in: place)
+                return
+            }
+            let edge = CGRect(x: card.frame.minX * scale, y: card.frame.minY * scale, width: card.frame.width * scale, height: card.frame.height * scale)
+            let radius = card.radius * scale
+            // The card's rounded corners clip what is in it, and its ring draws over it, as on screen.
+            // Beside the web view the window's own picture has the ring already.
+            context.clip(to: place)
+            context.saveGState()
+            context.addPath(CGPath(roundedRect: edge, cornerWidth: radius, cornerHeight: radius, transform: nil))
+            context.clip()
+            context.draw(picture, in: place)
+            context.restoreGState()
+            guard let ring = card.ring else { return }
+            context.addPath(CGPath(roundedRect: edge.insetBy(dx: scale / 2, dy: scale / 2), cornerWidth: radius, cornerHeight: radius, transform: nil))
+            context.setLineWidth(scale)
+            context.setStrokeColor(ring)
+            context.strokePath()
+        }
+    }
+
+    fileprivate static func webLayers(in host: NSView) async -> [WebLayer] {
+        var layers: [WebLayer] = []
+        for webView in descendants(of: WKWebView.self, in: host) where !webView.isHiddenOrHasHiddenAncestor && webView.bounds.width > 0 {
+            let configuration = WKSnapshotConfiguration()
+            configuration.afterScreenUpdates = true
+            guard let snapshot = try? await webView.takeSnapshot(configuration: configuration),
+                  let picture = snapshot.cgImage(forProposedRect: nil, context: nil, hints: nil)
+            else { continue }
+            layers.append(WebLayer(
+                picture: picture,
+                frame: webView.convert(webView.bounds, to: nil),
+                card: ancestor(of: WorkspaceCardView.self, from: webView).map { card in
+                    (card.convert(card.bounds, to: nil), card.cornerRadius, card.layer?.borderColor)
+                }
+            ))
+        }
+        return layers
+    }
+
+    /// A window button in its active colours, which a test process, never the active app, does not
+    /// show: its frame in points from the window's bottom left.
+    fileprivate struct ActiveControl: @unchecked Sendable {
+        let frame: CGRect
+        let fill: CGColor
+        let rim: CGColor
+
+        func draw(in context: CGContext, scale: CGFloat) {
+            let diameter = min(frame.width, frame.height) * scale
+            let circle = CGRect(x: frame.midX * scale - diameter / 2, y: frame.midY * scale - diameter / 2, width: diameter, height: diameter)
+            context.setFillColor(fill)
+            context.fillEllipse(in: circle)
+            context.setStrokeColor(rim)
+            context.setLineWidth(scale / 2)
+            context.strokeEllipse(in: circle)
+        }
+    }
+
+    fileprivate static func activeControls(of window: NSWindow) -> [ActiveControl] {
+        activeWindowControlColors.compactMap { type, fill, rim in
+            window.standardWindowButton(type).map { button in
+                ActiveControl(frame: button.convert(button.bounds, to: nil), fill: NSColor(hex: fill).cgColor, rim: NSColor(hex: rim).cgColor)
+            }
+        }
     }
 
     private static func click(at point: NSPoint, in window: NSWindow) {
@@ -547,6 +597,15 @@ final class WorkspaceUITourTests: WorkspaceStoreTestCase {
         }
     }
 
+    /// A library with a few folders in it, two of them with one name.
+    private static func savedWorkspaces() -> WorkspaceLibraryStore {
+        let library = WorkspaceLibraryStore(userDefaults: UserDefaults(suiteName: "MonknotUITour.\(UUID().uuidString)")!)
+        for path in ["Documents/Recipes", "Documents/Reading", "Projects/Lantern Guide", "Projects/Orchard/Notes", "Documents/Notes"] {
+            library.add(FileManager.default.homeDirectoryForCurrentUser.appendingPathComponent(path, isDirectory: true))
+        }
+        return library
+    }
+
     private func captureSettings(section: String, theme: ThemePreference, name: String, into directory: URL) async throws {
         let defaults = UserDefaults.standard
         let savedTheme = defaults.object(forKey: "Monknot.themePreference")
@@ -561,7 +620,7 @@ final class WorkspaceUITourTests: WorkspaceStoreTestCase {
         defer { withExtendedLifetime(updater) {} }
         let host = NSHostingView(rootView: PreferencesView(
             themeStore: ThemeSettingsStore(defaults: defaults),
-            workspaceLibrary: WorkspaceLibraryStore(userDefaults: UserDefaults(suiteName: "MonknotUITour.\(UUID().uuidString)")!),
+            workspaceLibrary: Self.savedWorkspaces(),
             updater: updater.updater
         ))
         let size = host.fittingSize
@@ -595,6 +654,12 @@ final class WorkspaceUITourTests: WorkspaceStoreTestCase {
             ("Projects/Research/Sources.md", "# Sources\n"),
             ("todo.txt", "buy milk\ncall the printer\nrenew the domain\n"),
             ("config.json", "{ \"theme\": \"light\" }\n"),
+            ("Archive.zip", ""),
+            ("Budget.csv", "Item,Cost\nPaper,4\n"),
+            ("Interview.m4a", ""),
+            ("Intro.mov", ""),
+            ("Server.swift", "print(\"Ready\")\n"),
+            ("Harbour.html", "<!doctype html><style>body { font: 17px/1.5 -apple-system; margin: 48px auto; max-width: 34em }</style><h1>Harbour walk</h1><p>The path starts at the ferry pier and follows the water to the lighthouse.</p>"),
             ("Long notes.md", "# Long notes\n\n" + (1...60).map { "## Section \($0)\n\nA paragraph of notes for section \($0), long enough to wrap across the text column once or twice so the document scrolls well past one screen.\n" }.joined(separator: "\n")),
         ] {
             let url = root.appendingPathComponent(path)
@@ -682,9 +747,10 @@ final class WorkspaceUITourTests: WorkspaceStoreTestCase {
     /// A 14-inch MacBook Pro's default screen, in points, and the website's picture of it.
     private static let laptopScreen = NSSize(width: 1_512, height: 982)
     fileprivate nonisolated static let screenShotSize = CGSize(width: 1_600, height: 1_039)
-    /// Every website shot and the writing demo use one zoom, so the window keeps its size from tab to
-    /// tab and its file tabs stay left of the laptop's notch.
-    private static let laptopZoom = 1.15
+    /// The README's pictures, the website's shots and the writing demo all use one zoom, large enough
+    /// to read where they are shown small. Each opens one document, so its file tab stays left of the
+    /// laptop's notch.
+    private static let pictureZoom = 1.5
 
     private static func outputDirectory(named variable: String) throws -> URL {
         guard let output = ProcessInfo.processInfo.environment[variable] else {
@@ -703,41 +769,42 @@ final class WorkspaceUITourTests: WorkspaceStoreTestCase {
         return stops.filter { stop in filters.contains { stop.name.contains($0) } }
     }
 
+    /// Opens Replace with the last button of the search's row: 12 from a 240 sidebar's edge, below the
+    /// titlebar, the header and the field.
+    private static func openReplace(_ host: NSView, _ window: NSWindow, _ store: WorkspaceStore) async throws {
+        try await Task.sleep(nanoseconds: 600_000_000)
+        for type in [NSEvent.EventType.leftMouseDown, .leftMouseUp] {
+            let point = NSPoint(x: 219, y: host.bounds.height - 136)
+            window.sendEvent(try XCTUnwrap(mouseEventForChromeTesting(type: type, location: point, windowNumber: window.windowNumber)))
+            try await Task.sleep(nanoseconds: 60_000_000)
+        }
+    }
+
+    /// Zooms the HTML page just before its picture is taken, while the zoom control still shows.
+    private static func zoomPage(_ host: NSView, _ window: NSWindow, _ store: WorkspaceStore) async throws {
+        Task {
+            try await Task.sleep(nanoseconds: 1_200_000_000)
+            MonknotPageZoomCommand.perform(.zoomIn, in: window)
+            MonknotPageZoomCommand.perform(.zoomIn, in: window)
+        }
+    }
+
     /// A new line after README.md's to-do list, with the block menu filtered by "to".
     private static func openBlockMenu(_ host: NSView, _ window: NSWindow, _ store: WorkspaceStore) async throws {
         try await typeInPreview("\r\r/to", after: "Export the final brief as PDF", host: host, window: window, store: store)
     }
 
-    /// The PDF bar's page appearance menu open below its pop-up: Original, Dim and Dark.
-    private static func openPageAppearanceMenu(_ host: NSView, _ window: NSWindow, _ store: WorkspaceStore) async throws {
-        func shownPDFView() -> PDFView? {
+    /// The PDF's page at the zoom of the window around it, from its top.
+    private static func enlargePDFPage(_ host: NSView, _ window: NSWindow, _ store: WorkspaceStore) async throws {
+        func shown() -> PDFView? {
             descendants(of: PDFView.self, in: host).first { !$0.isHiddenOrHasHiddenAncestor && $0.document != nil }
         }
-        let shown = Date().addingTimeInterval(5)
-        while shownPDFView() == nil, Date() < shown {
-            try await Task.sleep(nanoseconds: 50_000_000)
-        }
-        let pdfView = try XCTUnwrap(shownPDFView())
-        let pages = pdfView.convert(pdfView.bounds, to: nil)
-        let barHeight = MonknotMetrics.interfaceDensity(40, theme: .defaultLight, zoomScale: laptopZoom)
-        let bar = NSRect(x: pages.minX, y: pages.maxY, width: pages.width, height: barHeight)
-        // Each of the bar's pop-ups lays a plain view, its menu's presenter, under itself; the page
-        // appearance is the one before the zoom.
-        var popUps: [NSRect] = []
-        for view in descendants(of: NSView.self, in: host) where type(of: view) == NSView.self && !view.isHiddenOrHasHiddenAncestor {
-            let frame = view.convert(view.bounds, to: nil)
-            if bar.contains(NSPoint(x: frame.midX, y: frame.midY)), frame.width >= 20, frame.height >= 20 {
-                popUps.append(frame)
-            }
-        }
-        popUps.sort { $0.minX < $1.minX }
-        let popUp = try XCTUnwrap(popUps.dropLast().last)
-        click(at: NSPoint(x: popUp.midX, y: popUp.midY), in: window)
-        let deadline = Date().addingTimeInterval(3)
-        while MonknotContextMenuController.shared.openTitles != ["Original", "Dim", "Dark"], Date() < deadline {
-            try await Task.sleep(nanoseconds: 50_000_000)
-        }
-        XCTAssertEqual(MonknotContextMenuController.shared.openTitles, ["Original", "Dim", "Dark"])
+        _ = await waitUntil(timeout: 5) { shown() != nil }
+        let pdfView = try XCTUnwrap(shown())
+        try await Task.sleep(nanoseconds: 500_000_000)
+        pdfView.scaleFactor = pictureZoom
+        let page = try XCTUnwrap(pdfView.document?.page(at: 0))
+        pdfView.go(to: PDFDestination(page: page, at: NSPoint(x: 0, y: page.bounds(for: .cropBox).maxY)))
     }
 
     /// The terminal's shell run and drawn, with focus in it.
@@ -814,67 +881,57 @@ final class WorkspaceUITourTests: WorkspaceStoreTestCase {
         }
     }
 
-    /// Types the demo into Source as a person would while `DemoRecorder` saves the window.
-    private func recordWritingAssistance(into frames: URL, host: NSView, window: NSWindow) async throws {
-        let textView = try XCTUnwrap(Self.descendants(of: MarkdownNSTextView.self, in: host).first)
-        window.makeFirstResponder(textView)
-        textView.setSelectedRange(NSRange(location: (textView.string as NSString).length, length: 0))
-        let ready = await waitUntil(timeout: 5) { textView.flowWritingToolsReady }
-        XCTAssertTrue(ready, "Writing assistance scanned the note")
-        let controls = Self.activeWindowControlColors.compactMap { type, fill, rim -> DemoRecorder.Control? in
-            window.standardWindowButton(type).map { button in
-                DemoRecorder.Control(frame: button.convert(button.bounds, to: nil), fill: NSColor(hex: fill).cgColor, rim: NSColor(hex: rim).cgColor)
-            }
+    /// Types the demo into Preview as a person would while `DemoRecorder` saves the window.
+    private static func recordWritingAssistance(into frames: URL, host: NSView, window: NSWindow, store: WorkspaceStore) async throws {
+        let end = (store.documentText as NSString).length
+        try await setPreviewSelection(end, end, host: host, window: window)
+        let webView = try XCTUnwrap(descendants(of: WKWebView.self, in: host).first { !$0.isHiddenOrHasHiddenAncestor })
+        func shows(_ selector: String) async -> Bool {
+            (try? await webView.evaluateJavaScript("Boolean(document.querySelector('\(selector)'))")) as? Bool == true
         }
-        let recorder = DemoRecorder(windowID: CGWindowID(window.windowNumber), windowWidth: window.frame.width, controls: controls, directory: frames)
-        recorder.start()
+        /// WebKit runs no animations in a test process, so what fades in is shown as it ends.
+        func finishFades() async {
+            _ = try? await webView.evaluateJavaScript("document.getAnimations().forEach((animation) => animation.finish()); true")
+        }
         func pause(_ seconds: Double) async throws {
             try await Task.sleep(nanoseconds: UInt64(seconds * 1_000_000_000))
         }
         func type(_ text: String) async throws {
             for (index, character) in text.enumerated() {
-                Self.press(String(character), in: window)
+                press(String(character), in: window)
                 // A steady hand, a little slower between words.
                 try await pause(character == " " ? 0.09 : 0.045 + Double(index % 3) * 0.01)
             }
         }
 
-        /// Waits for `fixed`, or for a repair offered for review, which Tab takes.
-        func settle(until fixed: String, step: String) async throws {
-            guard await waitUntil(timeout: 6, { textView.string.contains(fixed) || textView.flowSuggestion != nil }) else {
-                return XCTFail("Nothing fixed \(step)")
-            }
-            recorder.mark(step)
-            try await pause(1.5)
-            if textView.flowSuggestion != nil {
-                Self.press("\t", in: window)
-                _ = await waitUntil(timeout: 2) { textView.flowSuggestion == nil }
-                try await pause(0.4)
-            }
-        }
-
-        try await pause(0.5)
+        let recorder = DemoRecorder(window: window, host: host, directory: frames)
+        recorder.start()
+        try await pause(0.8)
         // The sentence's typos and grammar slip come as one repair for review, and Tab takes it.
         try await type("These maps is definately useful, but the route was labled incorectly.")
-        try await settle(until: "maps are definitely", step: "review")
-        try await pause(0.6)
+        let offered = await waitUntil(timeout: 8) { await shows(".mk-flow-insert") }
+        XCTAssertTrue(offered, "A repair was offered for review")
+        await finishFades()
+        recorder.mark("review")
+        try await pause(1.8)
+        press("\t", in: window)
+        let repaired = await waitUntil(timeout: 3) {
+            store.documentText.contains("These maps are definitely useful, but the route was labeled incorrectly.")
+        }
+        XCTAssertTrue(repaired, "Tab took the whole repair: \(store.documentText.suffix(90))")
+        try await pause(1.4)
         // Holding Tab takes the whole completion.
-        Self.press("\r", in: window)
+        press("\r", in: window)
         try await type("The field team will recheck the labels before ")
-        if await waitUntil(timeout: 8, { textView.flowProseSuggestion != nil }) {
-            recorder.mark("completion")
-            try await pause(1.3)
-            Self.press("\t", in: window, type: [.keyDown])
-            _ = await waitUntil(timeout: 3) { textView.flowProseSuggestion == nil }
-            Self.press("\t", in: window, type: [.keyUp])
-        } else {
-            XCTFail("The on-device model offered no completion")
-        }
-        try await pause(1.0)
-        if textView.writingToolsRequestHandler?() == true {
-            recorder.mark("writingTools")
-            try await pause(2.8)
-        }
+        let completed = await waitUntil(timeout: 8) { await shows(".mk-flow-ghost") }
+        XCTAssertTrue(completed, "The on-device model offered a completion")
+        await finishFades()
+        recorder.mark("completion")
+        try await pause(1.6)
+        press("\t", in: window, type: [.keyDown])
+        _ = await waitUntil(timeout: 3) { !(await shows(".mk-flow-ghost")) }
+        press("\t", in: window, type: [.keyUp])
+        try await pause(1.8)
         await recorder.stop()
     }
 
@@ -1017,6 +1074,26 @@ final class WorkspaceUITourTests: WorkspaceStoreTestCase {
 
     """
 
+    private static let borealisFieldBrief = """
+    # Field brief
+
+    Day two runs from North Ridge to Glass Lake with a team of four and two sleds.
+
+    > [!NOTE]
+    > **Weather:** clear until early afternoon, then wind from the north.
+
+    ## Before leaving
+
+    - [x] Test the radios at Alder Bay
+    - [x] Pack two spare batteries
+    - [ ] Photograph every route marker
+    - [ ] Leave the route plan with the harbor office
+
+    ## Maps
+
+
+    """
+
     private static let borealisRoutePlan = """
     # Route plan
 
@@ -1150,157 +1227,74 @@ final class WorkspaceUITourTests: WorkspaceStoreTestCase {
     """
 }
 
-/// Saves a window, with this process's windows in front of it (Writing Tools' panel), ten times a
-/// second until stopped, each picture filling the laptop's screen as `frame-NNN.png`. `frames.json`
-/// holds each frame's delay in milliseconds and the frames `mark` named.
-private final class DemoRecorder: @unchecked Sendable {
-    /// A window button's frame in the window, in points from its bottom left, and its active colours.
-    struct Control {
-        let frame: CGRect
-        let fill: CGColor
-        let rim: CGColor
-    }
-
-    private let windowID: CGWindowID
-    private let windowWidth: CGFloat
-    private let controls: [Control]
+/// Saves a window ten times a second, each frame as the website shows it, with when each was taken.
+@MainActor
+private final class DemoRecorder {
+    private let window: NSWindow
+    private let host: NSView
     private let directory: URL
-    private let lock = NSLock()
-    private var isStopped = false
+    private let encoder = DispatchQueue(label: "MonknotUITour.demo", attributes: .concurrent)
+    private let written = DispatchGroup()
     private var times: [TimeInterval] = []
     private var marks: [String: Int] = [:]
-    private let finished = DispatchGroup()
+    private var recording: Task<Void, Never>?
 
-    init(windowID: CGWindowID, windowWidth: CGFloat, controls: [Control], directory: URL) {
-        self.windowID = windowID
-        self.windowWidth = windowWidth
-        self.controls = controls
+    init(window: NSWindow, host: NSView, directory: URL) {
+        self.window = window
+        self.host = host
         self.directory = directory
     }
 
     func start() {
-        finished.enter()
-        let thread = Thread { [self] in
-            let start = Date()
-            let encoder = DispatchQueue(label: "MonknotUITour.demo", attributes: .concurrent)
-            let written = DispatchGroup()
-            var index = 0
-            while !lock.withLock({ isStopped }) {
-                Thread.sleep(until: start.addingTimeInterval(Double(index) / 10))
-                index += 1
-                guard let (picture, front) = capture() else { continue }
-                let number = lock.withLock { () -> Int in
-                    times.append(Date().timeIntervalSince(start))
-                    return times.count - 1
+        let start = Date()
+        let controls = WorkspaceUITourTests.activeControls(of: window)
+        recording = Task {
+            while !Task.isCancelled {
+                let taken = Date().timeIntervalSince(start)
+                if let picture = CGWindowListCreateImage(
+                    .null, .optionIncludingWindow, CGWindowID(window.windowNumber), [.boundsIgnoreFraming, .bestResolution]
+                ) {
+                    let layers = await WorkspaceUITourTests.webLayers(in: host)
+                    let scale = CGFloat(picture.width) / window.frame.width
+                    let url = directory.appendingPathComponent(String(format: "frame-%03d.png", times.count))
+                    times.append(taken)
+                    encoder.async(group: written) {
+                        // With alpha: the window's rounded corners stay empty for `screenImage` to fill.
+                        guard let space = CGColorSpace(name: CGColorSpace.sRGB), let context = CGContext(
+                            data: nil, width: picture.width, height: picture.height, bitsPerComponent: 8, bytesPerRow: 0,
+                            space: space, bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue
+                        ) else { return }
+                        context.draw(picture, in: CGRect(x: 0, y: 0, width: picture.width, height: picture.height))
+                        for layer in layers { layer.draw(in: context, scale: scale) }
+                        for control in controls { control.draw(in: context, scale: scale) }
+                        guard let frame = context.makeImage(),
+                              let image = try? WorkspaceUITourTests.screenImage(of: frame, size: WorkspaceUITourTests.screenShotSize)
+                        else { return }
+                        try? WorkspaceUITourTests.writeImage(image, to: url)
+                    }
                 }
-                let url = directory.appendingPathComponent(String(format: "frame-%03d.png", number))
-                encoder.async(group: written) { [self] in
-                    guard let painted = paintingControls(on: picture, clearOf: front),
-                          let image = try? WorkspaceUITourTests.screenImage(of: painted, size: WorkspaceUITourTests.screenShotSize)
-                    else { return }
-                    try? WorkspaceUITourTests.writeImage(image, to: url)
-                }
+                let next = (taken * 10).rounded(.down) / 10 + 0.1
+                try? await Task.sleep(nanoseconds: UInt64(max(0.005, next - Date().timeIntervalSince(start)) * 1_000_000_000))
             }
-            written.wait()
-            finished.leave()
         }
-        thread.qualityOfService = .userInitiated
-        thread.start()
     }
 
     /// Names the latest frame.
     func mark(_ name: String) {
-        lock.withLock { marks[name] = max(0, times.count - 1) }
+        marks[name] = max(0, times.count - 1)
     }
 
     func stop() async {
-        lock.withLock { isStopped = true }
+        recording?.cancel()
+        await recording?.value
         await withCheckedContinuation { continuation in
-            finished.notify(queue: .global()) { continuation.resume() }
+            written.notify(queue: .global()) { continuation.resume() }
         }
-        let (times, marks) = lock.withLock { (self.times, self.marks) }
         // Each frame shows until the next; the last holds a moment before the demo starts over.
         let delays = zip(times, times.dropFirst()).map { Int((($1 - $0) * 1_000).rounded()) } + [1_500]
         let json: [String: Any] = ["delays": delays, "marks": marks]
         if let data = try? JSONSerialization.data(withJSONObject: json, options: [.prettyPrinted, .sortedKeys]) {
             try? data.write(to: directory.appendingPathComponent("frames.json"))
         }
-    }
-
-    /// The window's picture with its buttons in their active colours, which a test process, never
-    /// the active app, does not show, painted only where `front` (the windows in front of it) leaves
-    /// them uncovered.
-    private func paintingControls(on picture: CGImage, clearOf front: CGImage?) -> CGImage? {
-        guard let space = CGColorSpace(name: CGColorSpace.sRGB),
-              let context = CGContext(
-                  data: nil, width: picture.width, height: picture.height, bitsPerComponent: 8, bytesPerRow: 0,
-                  space: space, bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue
-              )
-        else { return nil }
-        context.draw(picture, in: CGRect(x: 0, y: 0, width: picture.width, height: picture.height))
-        let scale = CGFloat(picture.width) / windowWidth
-        let circles = controls.map { control -> (CGRect, Control) in
-            let diameter = min(control.frame.width, control.frame.height) * scale
-            return (CGRect(x: control.frame.midX * scale - diameter / 2, y: control.frame.midY * scale - diameter / 2, width: diameter, height: diameter), control)
-        }
-        if let front, let first = circles.first {
-            let region = circles.reduce(first.0) { $0.union($1.0) }.insetBy(dx: -scale, dy: -scale).integral
-            guard let mask = Self.uncoveredMask(of: front, in: region) else { return nil }
-            context.clip(to: region, mask: mask)
-        }
-        for (circle, control) in circles {
-            context.setFillColor(control.fill)
-            context.fillEllipse(in: circle)
-            context.setStrokeColor(control.rim)
-            context.setLineWidth(scale / 2)
-            context.strokeEllipse(in: circle)
-        }
-        return context.makeImage()
-    }
-
-    /// A grey mask of `region` (from the picture's bottom left): white where nothing of `front` is
-    /// drawn, black under it.
-    private static func uncoveredMask(of front: CGImage, in region: CGRect) -> CGImage? {
-        let width = Int(region.width)
-        let height = Int(region.height)
-        guard let crop = front.cropping(to: CGRect(x: region.minX, y: CGFloat(front.height) - region.maxY, width: region.width, height: region.height)),
-              let pixels = CGContext(
-                  data: nil, width: width, height: height, bitsPerComponent: 8, bytesPerRow: width * 4,
-                  space: CGColorSpaceCreateDeviceRGB(), bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue
-              )
-        else { return nil }
-        pixels.draw(crop, in: CGRect(x: 0, y: 0, width: width, height: height))
-        guard let rgba = pixels.data?.assumingMemoryBound(to: UInt8.self) else { return nil }
-        let clear = (0..<(width * height)).map { 255 - rgba[$0 * 4 + 3] }
-        guard let provider = CGDataProvider(data: Data(clear) as CFData) else { return nil }
-        return CGImage(
-            width: width, height: height, bitsPerComponent: 8, bitsPerPixel: 8, bytesPerRow: width,
-            space: CGColorSpaceCreateDeviceGray(), bitmapInfo: CGBitmapInfo(rawValue: CGImageAlphaInfo.none.rawValue),
-            provider: provider, decode: nil, shouldInterpolate: false, intent: .defaultIntent
-        )
-    }
-
-    /// The window with this process's windows in front of it, composited as the screen shows them
-    /// (a panel's material blends with the window behind it), and those windows alone, each within the
-    /// window's bounds.
-    private func capture() -> (window: CGImage, front: CGImage?)? {
-        guard let windows = CGWindowListCopyWindowInfo([.optionOnScreenAboveWindow, .optionIncludingWindow], windowID) as? [[String: Any]],
-              let main = windows.first(where: { ($0[kCGWindowNumber as String] as? CGWindowID) == windowID }),
-              let boundsDictionary = main[kCGWindowBounds as String] as? NSDictionary,
-              let bounds = CGRect(dictionaryRepresentation: boundsDictionary as CFDictionary)
-        else { return nil }
-        let processID = ProcessInfo.processInfo.processIdentifier
-        // Front to back, as the window list orders them.
-        let front = windows
-            .filter { ($0[kCGWindowOwnerPID as String] as? Int32) == processID }
-            .compactMap { $0[kCGWindowNumber as String] as? CGWindowID }
-            .filter { $0 != windowID }
-        func picture(of ids: [CGWindowID]) -> CGImage? {
-            var pointers = ids.map { UnsafeRawPointer(bitPattern: UInt($0)) }
-            guard let array = CFArrayCreate(nil, &pointers, pointers.count, nil) else { return nil }
-            return CGImage(windowListFromArrayScreenBounds: bounds, windowArray: array, imageOption: [.bestResolution])
-        }
-        guard let window = picture(of: front + [windowID]) else { return nil }
-        return (window, front.isEmpty ? nil : picture(of: front))
     }
 }

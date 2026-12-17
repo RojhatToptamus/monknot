@@ -158,7 +158,6 @@ struct SidebarView: View {
                     theme: theme,
                     zoomScale: zoomScale,
                     title: prompt.title,
-                    message: prompt.message,
                     placeholder: prompt.placeholder,
                     confirmTitle: prompt.confirmTitle,
                     initialName: prompt.name,
@@ -241,24 +240,23 @@ struct SidebarView: View {
     private var sidebarColumn: some View {
         VStack(spacing: 0) {
             VStack(spacing: 0) {
-                if !workspaceSearch.isPresented {
-                    SidebarProjectHeader(
-                        workspaceURL: store.workspaceURL,
-                        workspaces: workspaceLibrary.entries,
-                        isBusy: store.isBusy,
-                        canCreateMarkdown: store.workspaceURL != nil && !store.isBusy,
-                        canSearch: store.workspaceURL != nil,
-                        theme: theme,
-                        zoomScale: zoomScale,
-                        switchWorkspace: switchWorkspace,
-                        addWorkspace: openFolder,
-                        removeWorkspace: removeWorkspace,
-                        manageWorkspaces: manageWorkspaces,
-                        createMarkdown: newMarkdown,
-                        showWorkspaceSearch: showWorkspaceSearch,
-                        switcherRequest: workspaceSwitcherRequest
-                    )
-                }
+                SidebarProjectHeader(
+                    workspaceURL: store.workspaceURL,
+                    workspaces: workspaceLibrary.entries,
+                    isBusy: store.isBusy,
+                    canCreateMarkdown: store.workspaceURL != nil && !store.isBusy,
+                    canSearch: store.workspaceURL != nil,
+                    isSearching: workspaceSearch.isPresented,
+                    theme: theme,
+                    zoomScale: zoomScale,
+                    switchWorkspace: switchWorkspace,
+                    addWorkspace: openFolder,
+                    removeWorkspace: removeWorkspace,
+                    manageWorkspaces: manageWorkspaces,
+                    createMarkdown: newMarkdown,
+                    toggleWorkspaceSearch: workspaceSearch.isPresented ? dismissWorkspaceSearch : showWorkspaceSearch,
+                    switcherRequest: workspaceSwitcherRequest
+                )
 
                 sidebarMainContent
                     .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
@@ -391,7 +389,7 @@ struct SidebarView: View {
                             availableSidebarHeight: geometry.size.height,
                             kindGlyph: { entry in
                                 (store.document(id: entry.documentID)?.fileGlyph
-                                    ?? WorkspaceFileGlyph(path: entry.documentID)).systemImage
+                                    ?? WorkspaceFileGlyph(path: entry.documentID)).icon
                             },
                             openDocument: openRecentDocument(_:),
                             location: locationActions
@@ -1052,7 +1050,6 @@ struct SidebarView: View {
             sidebarPrompt = SidebarNamePrompt(
                 operation: .renameDocument(document.id),
                 title: "Rename",
-                message: "Enter a new file name.",
                 placeholder: "File name",
                 confirmTitle: "Rename",
                 name: document.displayName
@@ -1060,8 +1057,7 @@ struct SidebarView: View {
         } else {
             sidebarPrompt = SidebarNamePrompt(
                 operation: .renameFolder(item.id),
-                title: "Rename Folder",
-                message: "Enter a new folder name.",
+                title: "Rename",
                 placeholder: "Folder name",
                 confirmTitle: "Rename",
                 name: item.name
@@ -1105,11 +1101,11 @@ struct SidebarView: View {
     private func beginDrag(_ row: VisibleSidebarNode) {
         let item = row.dropTargetNode
         let urls = menuTargets(for: item.url)
-        let systemImage = urls.count > 1
-            ? MonknotWorkspaceIcons.dragItems
+        let icon = urls.count > 1
+            ? MonknotIcon.copy
             : item.kind == .folder
-                ? MonknotWorkspaceIcons.openFolder
-                : (item.document?.fileGlyph ?? .other).systemImage
+                ? MonknotIcon.folder
+                : (item.document?.fileGlyph ?? .other).icon
         let copies = treeMouse.modifierFlags.contains(.option)
         dragSession.treeView = treeMouse.treeView
         treeMouse.dragSession = dragSession
@@ -1122,7 +1118,7 @@ struct SidebarView: View {
                 url: item.url,
                 urls: urls,
                 title: urls.count > 1 ? "\(urls.count) Items" : row.displayName,
-                systemImage: systemImage
+                icon: icon
             ),
             copies: copies,
             theme: theme,
@@ -1375,11 +1371,9 @@ struct SidebarView: View {
     }
 
     private func beginCreateFile(in directoryURL: URL?) {
-        let directoryName = directoryURL?.lastPathComponent ?? "workspace root"
         sidebarPrompt = SidebarNamePrompt(
             operation: .createFile(directoryURL),
-            title: "New File",
-            message: "Create a file in \(directoryName).",
+            title: directoryURL.map { "New File in \($0.lastPathComponent)" } ?? "New File",
             placeholder: "Untitled.md",
             confirmTitle: "Create",
             name: store.suggestedNewFileName(in: directoryURL)
@@ -1387,11 +1381,9 @@ struct SidebarView: View {
     }
 
     private func beginCreateFolder(in directoryURL: URL?) {
-        let directoryName = directoryURL?.lastPathComponent ?? "workspace root"
         sidebarPrompt = SidebarNamePrompt(
             operation: .createFolder(directoryURL),
-            title: "New Folder",
-            message: "Create a folder in \(directoryName).",
+            title: directoryURL.map { "New Folder in \($0.lastPathComponent)" } ?? "New Folder",
             placeholder: "Folder name",
             confirmTitle: "Create",
             name: store.suggestedNewFolderName(in: directoryURL)
@@ -1444,7 +1436,6 @@ private struct SidebarNamePrompt: Identifiable {
     let id = UUID()
     let operation: Operation
     let title: String
-    let message: String
     let placeholder: String
     let confirmTitle: String
     var name: String
@@ -1700,6 +1691,8 @@ private struct SidebarProjectHeader: View {
     let isBusy: Bool
     let canCreateMarkdown: Bool
     let canSearch: Bool
+    /// Find in Workspace shows below the header, and its button closes it.
+    let isSearching: Bool
     let theme: AppTheme
     let zoomScale: Double
     let switchWorkspace: (SavedWorkspaceEntry) -> Void
@@ -1707,7 +1700,7 @@ private struct SidebarProjectHeader: View {
     let removeWorkspace: (SavedWorkspaceEntry) -> Void
     let manageWorkspaces: () -> Void
     let createMarkdown: () -> Void
-    let showWorkspaceSearch: () -> Void
+    let toggleWorkspaceSearch: () -> Void
     var switcherRequest = 0
     @State private var isSwitcherPresented = false
 
@@ -1757,7 +1750,7 @@ private struct SidebarProjectHeader: View {
                 } label: {
                     HStack(spacing: scaled(MonknotMetrics.rowGlyphGapBase)) {
                         // The monogram sits in the rows' glyph column and the name on their text edge.
-                        SidebarWorkspaceMonogram(name: workspaceName, isDisabled: isBusy, theme: theme, zoomScale: zoomScale)
+                        MonknotMonogram(name: workspaceName, isDisabled: isBusy, theme: theme, zoomScale: zoomScale)
 
                         HStack(spacing: scaled(5)) {
                             // Disabled while a workspace loads: `ink4`, and no hover ink (design.md §5.1).
@@ -1809,16 +1802,16 @@ private struct SidebarProjectHeader: View {
             }
 
             MonknotIconButton(
-                systemImage: MonknotWorkspaceIcons.searchWorkspace,
-                label: "Search Workspace",
+                icon: isSearching ? .close : .search,
+                label: isSearching ? "Close Search" : "Find in Workspace",
                 theme: theme,
                 zoomScale: zoomScale,
                 isDisabled: !canSearch,
-                action: showWorkspaceSearch
+                action: toggleWorkspaceSearch
             )
 
             MonknotIconButton(
-                systemImage: MonknotWorkspaceIcons.newMarkdown,
+                icon: .compose,
                 label: "New Markdown",
                 theme: theme,
                 zoomScale: zoomScale,
@@ -1843,7 +1836,7 @@ private struct SidebarWorkspaceChevron: View {
     @Environment(\.isEnabled) private var isEnabled
 
     var body: some View {
-        MonknotSecondaryGlyph(systemImage: "chevron.down", theme: theme, zoomScale: zoomScale)
+        MonknotGlyph(icon: .chevronDown, size: .mark, theme: theme, zoomScale: zoomScale)
             .foregroundStyle(
                 !isEnabled
                     ? theme.disabledForegroundColor
@@ -1854,40 +1847,14 @@ private struct SidebarWorkspaceChevron: View {
     }
 }
 
-/// The workspace's initial on an accent tile (design.md §10.4): it gives the header an anchor and
-/// tells windows on different folders apart at a glance.
-private struct SidebarWorkspaceMonogram: View {
-    let name: String
-    let isDisabled: Bool
-    let theme: AppTheme
-    let zoomScale: Double
-
-    static func initial(of name: String) -> String {
-        guard let first = name.first(where: { $0.isLetter || $0.isNumber }) else { return "•" }
-        return String(first).uppercased()
-    }
-
-    var body: some View {
-        let side = MonknotMetrics.interfaceGlyph(18, theme: theme, zoomScale: zoomScale)
-        Text(Self.initial(of: name))
-            .font(.system(size: MonknotMetrics.interfaceText(10.5, theme: theme, zoomScale: zoomScale), weight: .semibold))
-            .foregroundStyle(isDisabled ? theme.disabledForegroundColor : theme.onAccentForegroundColor)
-            .frame(width: side, height: side)
-            .background(
-                isDisabled ? theme.controlTrackFillColor : theme.accentColor,
-                in: RoundedRectangle(cornerRadius: theme.chromeRadius(6, zoomScale: zoomScale), style: .continuous)
-            )
-            .accessibilityHidden(true)
-    }
-}
-
-/// The workspace switcher (design.md §10.4): a list popover of the editor's menu rows, 340 wide, on
-/// Monknot's popover surface (§5.9). The open workspace is the current row with the `accent` folder;
-/// each row shows its path and its ⌃⌘ shortcut, which Remove replaces on the highlighted row and under
-/// the pointer. The keys, the pointer and keyboard focus move one highlight (`MonknotPopoverListModel`).
+/// The workspace switcher (design.md §10.4): a list popover of menu rows on Monknot's popover surface
+/// (§5.9), each a workspace's monogram and name, the open one's tile `accent`. Remove shows on the
+/// highlighted row and under the pointer. The keys, the pointer and keyboard focus move one highlight
+/// (`MonknotPopoverListModel`).
 private struct WorkspaceSwitcherPopover: View {
-    static let widthBase: CGFloat = 340
-    static let visibleRowLimit = 7
+    /// A context menu's width: 4 inside a 240 sidebar on both sides.
+    static let widthBase = MonknotContextMenuLayout.minimumWidthBase
+    static let visibleRowLimit = 9
     static let addRowID = "add-workspace"
     static let manageRowID = "manage-workspaces"
 
@@ -1922,7 +1889,7 @@ private struct WorkspaceSwitcherPopover: View {
             )
         } + [
             MonknotPopoverListRow(id: Self.addRowID, title: "Add Workspace…", choose: addWorkspace),
-            MonknotPopoverListRow(id: Self.manageRowID, title: "Manage Workspaces…", choose: manageWorkspaces),
+            MonknotPopoverListRow(id: Self.manageRowID, title: "Manage…", choose: manageWorkspaces),
         ]
     }
 
@@ -1937,7 +1904,15 @@ private struct WorkspaceSwitcherPopover: View {
         MonknotMetrics.interfaceDensity(base, theme: theme, zoomScale: zoomScale)
     }
 
-    /// Up to seven menu rows, 1 apart as in the editor's menus.
+    /// The folder a workspace is in, for one whose name another has too.
+    private func folderTellingApart(_ workspace: SavedWorkspaceEntry) -> String? {
+        guard workspaces.contains(where: { $0.id != workspace.id && $0.displayName == workspace.displayName }) else {
+            return nil
+        }
+        return ((workspace.path as NSString).deletingLastPathComponent as NSString).lastPathComponent
+    }
+
+    /// Up to nine menu rows, 1 apart as in the editor's menus.
     private var workspaceListHeight: CGFloat {
         let visibleCount = CGFloat(min(workspaces.count, Self.visibleRowLimit))
         return scaled(visibleCount * MonknotMetrics.menuRowHeightBase + max(0, visibleCount - 1))
@@ -1945,24 +1920,16 @@ private struct WorkspaceSwitcherPopover: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: 0) {
-            MonknotMenuGroupHeader(title: "Workspaces", theme: theme, zoomScale: zoomScale)
-
-            if workspaces.isEmpty {
-                Text("No saved workspaces")
-                    .font(MonknotTypography.rowDetail(theme: theme, zoomScale: zoomScale))
-                    .foregroundStyle(theme.tertiaryForegroundColor)
-                    .padding(.horizontal, scaled(10))
-                    .frame(height: scaled(MonknotMetrics.menuRowHeightBase), alignment: .leading)
-            } else {
+            if !workspaces.isEmpty {
                 ScrollViewReader { proxy in
                     MonknotScrollView(theme: theme) {
                         LazyVStack(spacing: 1) {
-                            ForEach(Array(workspaces.enumerated()), id: \.element.id) { index, workspace in
+                            ForEach(workspaces) { workspace in
                                 let rowID = Self.rowID(workspace)
                                 WorkspaceSwitcherRow(
                                     workspace: workspace,
                                     rowID: rowID,
-                                    shortcutIndex: index < 9 ? index + 1 : nil,
+                                    folder: folderTellingApart(workspace),
                                     isActive: workspace.path == activeWorkspacePath,
                                     isBusy: isBusy,
                                     isHighlighted: list.highlighted == rowID,
@@ -1986,22 +1953,22 @@ private struct WorkspaceSwitcherPopover: View {
                         }
                     }
                     .frame(height: workspaceListHeight)
-                    // Past seven rows the list scrolls: the keys keep their row in view.
+                    // Past nine rows the list scrolls: the keys keep their row in view.
                     .onChange(of: list.keyboardMoves) { _, _ in
                         if let id = list.highlighted {
                             proxy.scrollTo(id)
                         }
                     }
                 }
-            }
 
-            MonknotMenuSeparator(theme: theme, zoomScale: zoomScale)
+                MonknotMenuSeparator(theme: theme, zoomScale: zoomScale)
+            }
 
             VStack(spacing: 1) {
                 WorkspaceSwitcherActionRow(
                     rowID: Self.addRowID,
                     title: "Add Workspace…",
-                    systemImage: "folder.badge.plus",
+                    icon: .plus,
                     isHighlighted: list.highlighted == Self.addRowID,
                     theme: theme,
                     zoomScale: zoomScale,
@@ -2012,8 +1979,8 @@ private struct WorkspaceSwitcherPopover: View {
 
                 WorkspaceSwitcherActionRow(
                     rowID: Self.manageRowID,
-                    title: "Manage Workspaces…",
-                    systemImage: "gearshape",
+                    title: "Manage…",
+                    icon: .settings,
                     isHighlighted: list.highlighted == Self.manageRowID,
                     theme: theme,
                     zoomScale: zoomScale,
@@ -2043,7 +2010,7 @@ private struct WorkspaceSwitcherPopover: View {
 private struct WorkspaceSwitcherRow: View {
     let workspace: SavedWorkspaceEntry
     let rowID: String
-    let shortcutIndex: Int?
+    let folder: String?
     let isActive: Bool
     let isBusy: Bool
     /// The list's one highlight is on this row (design.md §5.9).
@@ -2075,47 +2042,35 @@ private struct WorkspaceSwitcherRow: View {
         ZStack(alignment: .trailing) {
             Button(action: open) {
                 MonknotMenuRowLabel(
-                    leading: .glyph(isActive ? "folder.fill" : "folder"),
+                    leading: .monogram(workspace.displayName, isCurrent: isActive),
                     title: workspace.displayName,
-                    detail: (workspace.path as NSString).abbreviatingWithTildeInPath,
-                    isCurrent: isActive,
+                    detail: folder,
                     isDisabled: isUnavailable,
                     theme: theme,
                     zoomScale: zoomScale
                 ) {
-                    // One width for the trailing slot: the shortcut fades out under Remove instead of
-                    // leaving the layout, so the path never re-truncates on hover.
-                    ZStack(alignment: .trailing) {
-                        Color.clear.frame(
-                            width: MonknotIconButton.IconButtonSize.small.dimension(theme: theme, zoomScale: zoomScale),
-                            height: 1
-                        )
-                        if let shortcutIndex {
-                            MonknotShortcutLabel(
-                                shortcut: "⌃⌘\(shortcutIndex)",
-                                theme: theme,
-                                zoomScale: zoomScale
-                            )
-                            .monknotStateOpacity(showsRemove ? 0 : 1)
-                        }
-                    }
+                    // Remove's place, kept on every row, so a name never shortens under the pointer.
+                    Color.clear.frame(
+                        width: MonknotIconButton.IconButtonSize.small.dimension(theme: theme, zoomScale: zoomScale),
+                        height: 1
+                    )
                 }
             }
-            // The current workspace is marked by its accent `folder.fill` alone (design.md §1.3), so
-            // the one highlight is the list's.
+            // The open workspace is marked by its accent tile alone (design.md §1.3), so the one
+            // highlight is the list's.
             .buttonStyle(MonknotMenuRowButtonStyle(theme: theme, zoomScale: zoomScale, isHighlighted: isHighlighted))
             .focused(focus, equals: rowID)
             .focusEffectDisabled()
             .disabled(isBusy || isActive)
+            .help((workspace.path as NSString).abbreviatingWithTildeInPath)
             .accessibilityAction(named: "Remove") {
                 if !isBusy {
                     remove()
                 }
             }
 
-            // Crossfades with the shortcut, as a tab's close button does with its glyph.
             MonknotIconButton(
-                systemImage: "xmark",
+                icon: .close,
                 label: "Remove \(workspace.displayName)",
                 theme: theme,
                 zoomScale: zoomScale,
@@ -2128,8 +2083,7 @@ private struct WorkspaceSwitcherRow: View {
                 },
                 action: remove
             )
-            // On the row's trailing padding minus the small button's own inset, so its glyph
-            // sits where the shortcut's last character was.
+            // On the row's trailing padding less the small button's own inset, so its glyph ends there.
             .padding(.trailing, MonknotMetrics.interfaceDensity(MonknotMetrics.menuRowPaddingBase - 4, theme: theme, zoomScale: zoomScale))
             .monknotStateOpacity(showsRemove ? 1 : 0)
             .allowsHitTesting(showsRemove)
@@ -2144,7 +2098,7 @@ private struct WorkspaceSwitcherRow: View {
 private struct WorkspaceSwitcherActionRow: View {
     let rowID: String
     let title: String
-    let systemImage: String
+    let icon: MonknotIcon
     let isHighlighted: Bool
     let theme: AppTheme
     let zoomScale: Double
@@ -2155,7 +2109,7 @@ private struct WorkspaceSwitcherActionRow: View {
     var body: some View {
         Button(action: action) {
             MonknotMenuRowLabel(
-                leading: .glyph(systemImage),
+                leading: .glyph(icon),
                 title: title,
                 theme: theme,
                 zoomScale: zoomScale
@@ -2330,7 +2284,7 @@ private struct SidebarNodeRow: View {
 
     private var fileRow: some View {
         rowButton(
-            leading: .kind(systemImage: documentIconName),
+            leading: .kind(icon: documentIcon),
             title: node.name,
             action: {
                 if let document = node.document {
@@ -2398,8 +2352,8 @@ private struct SidebarNodeRow: View {
         return parts.joined(separator: ", ")
     }
 
-    private var documentIconName: String {
-        (node.document?.fileGlyph ?? .other).systemImage
+    private var documentIcon: MonknotIcon {
+        (node.document?.fileGlyph ?? .other).icon
     }
 
     /// New File and New Folder (in the folder, or beside the file), Rename and the location items,
@@ -2946,7 +2900,7 @@ private struct SidebarSettingsButton: View {
             openSettings()
         } label: {
             MonknotListRowLabel(
-                leading: .kind(systemImage: MonknotWorkspaceIcons.settings),
+                leading: .kind(icon: .settings),
                 title: "Settings",
                 depth: 0,
                 isSelected: false,
@@ -3031,13 +2985,13 @@ enum SidebarRecentDocumentsLayoutPolicy {
 }
 
 /// A jump list of recently opened documents. It never marks a selection: the open document is always its
-/// first entry and the tree already marks it, and design.md §1.3 gives the selected-row accent to one row.
+/// first entry and the tree already marks it, and only one row may show as selected.
 private struct SidebarRecentDocumentsSection: View {
     let entries: [RecentDocumentEntry]
     let theme: AppTheme
     let zoomScale: Double
     let availableSidebarHeight: CGFloat
-    let kindGlyph: (RecentDocumentEntry) -> String
+    let kindGlyph: (RecentDocumentEntry) -> MonknotIcon
     let openDocument: (String) -> Void
     let location: SidebarLocationActions
     @State private var isExpanded = false
@@ -3089,7 +3043,7 @@ private struct SidebarRecentDocumentsSection: View {
                                 openDocument(entry.documentID)
                             } label: {
                                 MonknotListRowLabel(
-                                    leading: .kind(systemImage: kindGlyph(entry)),
+                                    leading: .kind(icon: kindGlyph(entry)),
                                     title: entry.displayName,
                                     depth: 1,
                                     theme: theme,
@@ -3233,7 +3187,7 @@ private struct EmptySidebarView: View {
                             switchWorkspace(entry)
                         } label: {
                             MonknotListRowLabel(
-                                leading: .kind(systemImage: "folder"),
+                                leading: .kind(icon: .folder),
                                 title: entry.displayName,
                                 depth: 0,
                                 theme: theme,
@@ -3285,7 +3239,7 @@ private struct MarkdownLinkMoveReviewSheet: View {
             VStack(alignment: .leading, spacing: scaled(12)) {
                 HStack(spacing: scaled(8)) {
                     Text(review.plan.sourceURL.lastPathComponent)
-                    MonknotSystemGlyph(systemImage: "arrow.right", nominalPointSizeBase: 13, theme: theme, zoomScale: zoomScale)
+                    MonknotGlyph(icon: .forward, size: .small, theme: theme, zoomScale: zoomScale)
                         .foregroundStyle(theme.tertiaryForegroundColor)
                         .accessibilityHidden(true)
                     Text(review.plan.destinationURL.lastPathComponent)
@@ -3306,7 +3260,7 @@ private struct MarkdownLinkMoveReviewSheet: View {
                                     HStack(alignment: .firstTextBaseline, spacing: scaled(6)) {
                                         Text(rewrite.oldDestination)
                                             .foregroundStyle(theme.tertiaryForegroundColor)
-                                        MonknotSystemGlyph(systemImage: "arrow.right", nominalPointSizeBase: 12, theme: theme, zoomScale: zoomScale)
+                                        MonknotGlyph(icon: .forward, size: .mark, theme: theme, zoomScale: zoomScale)
                                             .foregroundStyle(theme.tertiaryForegroundColor)
                                             .accessibilityHidden(true)
                                         Text(rewrite.newDestination)
@@ -3365,7 +3319,6 @@ private struct SidebarNameInputSheet: View {
     let theme: AppTheme
     let zoomScale: Double
     let title: String
-    let message: String
     let placeholder: String
     let confirmTitle: String
     let cancel: () -> Void
@@ -3379,7 +3332,6 @@ private struct SidebarNameInputSheet: View {
         theme: AppTheme,
         zoomScale: Double,
         title: String,
-        message: String,
         placeholder: String,
         confirmTitle: String,
         initialName: String,
@@ -3390,7 +3342,6 @@ private struct SidebarNameInputSheet: View {
         self.theme = theme
         self.zoomScale = zoomScale
         self.title = title
-        self.message = message
         self.placeholder = placeholder
         self.confirmTitle = confirmTitle
         self.cancel = cancel
@@ -3408,7 +3359,7 @@ private struct SidebarNameInputSheet: View {
     }
 
     var body: some View {
-        MonknotSheetLayout(title: title, message: message, theme: theme, zoomScale: zoomScale, width: 360) {
+        MonknotSheetLayout(title: title, theme: theme, zoomScale: zoomScale, width: 360) {
             VStack(alignment: .leading, spacing: scaled(6)) {
                 TextField(placeholder, text: $name)
                     .textFieldStyle(.plain)

@@ -1,20 +1,12 @@
 import MonknotCore
 import SwiftUI
 
-/// The search field's glyph: `magnifyingglass` sized as a picture beside the query (14 nominal), drawn
-/// as the search buttons draw it.
+/// The search field's glyph, beside the query.
 struct MonknotSearchGlyph: View {
     let theme: AppTheme
     let zoomScale: Double
-    var pointSizeBase: CGFloat = 14
 
     var body: some View {
-        MonknotSystemGlyph(
-            systemImage: "magnifyingglass",
-            nominalPointSizeBase: pointSizeBase,
-            theme: theme,
-            zoomScale: zoomScale
-        )
-            .accessibilityHidden(true)
+        MonknotGlyph(icon: .search, size: .label, theme: theme, zoomScale: zoomScale)
     }
 }

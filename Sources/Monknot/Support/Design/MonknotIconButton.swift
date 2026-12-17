@@ -40,7 +40,7 @@ struct MonknotIconButton: View {
         isFocused && !isDisabled
     }
 
-    let systemImage: String
+    let icon: MonknotIcon
     let label: String
     let theme: AppTheme
     let zoomScale: Double
@@ -79,10 +79,10 @@ struct MonknotIconButton: View {
     /// The two icon buttons (design.md §5.1). Every bar uses `regular`; a button inside a row or a
     /// field uses `small`. There is no third size.
     enum IconButtonSize {
-        /// 28 box, 17 pt nominal glyph (optically capped): the titlebar, sidebar and panel headers,
+        /// 28 box, 19 glyph: the titlebar, sidebar and panel headers,
         /// card bars such as the terminal header and the PDF toolbar.
         case regular
-        /// 22 box, 13 pt glyph: match options and actions inside a field or a row.
+        /// 22 box, 16 glyph: match options and actions inside a field or a row.
         case small
 
         var dimensionBase: CGFloat {
@@ -92,10 +92,10 @@ struct MonknotIconButton: View {
             }
         }
 
-        var iconPointSizeBase: CGFloat {
+        var glyph: MonknotGlyphSize {
             switch self {
-            case .regular: return MonknotMetrics.iconPointSizeBase
-            case .small: return MonknotMetrics.smallIconPointSizeBase
+            case .regular: return .bar
+            case .small: return .small
             }
         }
 
@@ -112,10 +112,6 @@ struct MonknotIconButton: View {
 
         func height(theme: AppTheme, zoomScale: Double) -> CGFloat {
             dimension(theme: theme, zoomScale: zoomScale)
-        }
-
-        func iconSize(theme: AppTheme, zoomScale: Double) -> CGFloat {
-            MonknotMetrics.interfaceGlyph(iconPointSizeBase, theme: theme, zoomScale: zoomScale)
         }
 
         func cornerRadius(theme: AppTheme, zoomScale: Double) -> CGFloat {
@@ -160,12 +156,7 @@ struct MonknotIconButton: View {
 
     var body: some View {
         Button(action: action) {
-            MonknotSystemGlyph(
-                systemImage: systemImage,
-                nominalPointSizeBase: size.iconPointSizeBase,
-                theme: theme,
-                zoomScale: zoomScale
-            )
+            MonknotGlyph(icon: icon, size: size.glyph, theme: theme, zoomScale: zoomScale)
                 .monknotStateStyle(Self.iconColor(
                     theme: theme,
                     isActive: isActive,
@@ -282,7 +273,7 @@ private struct MonknotIconButtonStyle: ButtonStyle {
 /// menu, Monknot's own (§5.8), is open below it (design.md §5.1). Each group of commands follows a
 /// separator.
 struct MonknotMenuButton: View {
-    let systemImage: String
+    let icon: MonknotIcon
     let label: String
     let theme: AppTheme
     let zoomScale: Double
@@ -292,7 +283,7 @@ struct MonknotMenuButton: View {
 
     var body: some View {
         MonknotIconButton(
-            systemImage: systemImage,
+            icon: icon,
             label: label,
             theme: theme,
             zoomScale: zoomScale,
@@ -308,7 +299,7 @@ struct MonknotMenuButton: View {
 }
 
 extension View {
-    /// The unsaved dot (design.md §1.3, place 3): 6 pt `accent` on the glyph's bottom-trailing corner,
+    /// The unsaved dot (design.md §1.3, place 1): 6 pt `accent` on the glyph's bottom-trailing corner,
     /// knocking a 1.5 pt ring out of the glyph's strokes so it reads on any fill.
     func monknotDirtyDot(isVisible: Bool, theme: AppTheme, zoomScale: Double) -> some View {
         modifier(MonknotDirtyDot(isVisible: isVisible, theme: theme, zoomScale: zoomScale))
@@ -355,11 +346,11 @@ struct MonknotPressTrackingButtonStyle: ButtonStyle {
     }
 }
 
-/// The close and clear target: tabs, fields and banners (16 target, 9 pt xmark; a pinned tab's
-/// `pin.slash`).
+/// The close and clear target: tabs, fields and banners (16 target, a 12 ×; a pinned tab's
+/// unpin, 16).
 struct MonknotTabCloseButton: View {
     let label: String
-    var systemImage = "xmark"
+    var icon = MonknotIcon.close
     let theme: AppTheme
     let zoomScale: Double
     var isVisible = true
@@ -379,12 +370,7 @@ struct MonknotTabCloseButton: View {
 
     var body: some View {
         Button(action: action) {
-            MonknotSecondaryGlyph(
-                systemImage: systemImage,
-                pointSizeBase: MonknotMetrics.closeGlyphPointSizeBase,
-                theme: theme,
-                zoomScale: zoomScale
-            )
+            MonknotGlyph(icon: icon, size: icon == .close ? .close : .small, theme: theme, zoomScale: zoomScale)
                 .monknotStateStyle(
                     isDisabled
                         ? theme.disabledForegroundColor

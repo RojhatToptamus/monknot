@@ -488,7 +488,7 @@ final class PDFPageAppearanceViewTests: PDFNavigatorTestCase {
         try await click(button, in: window)
         XCTAssertEqual(menu.openTitles, ["Original", "Dim", "Dark"])
         XCTAssertEqual(menu.openModel?.entries.map { $0.item?.isChecked == true }, [true, false, false])
-        XCTAssertEqual(menu.openModel?.entries.map { $0.item?.systemImage }, ["sun.max", "sun.min", "moon"])
+        XCTAssertEqual(menu.openModel?.entries.map { $0.item?.icon }, [.brightPage, .dimPage, .darkPage])
         press(125, in: menu)
         press(125, in: menu)
         let previewed = await waitUntil { self.isClose((try? self.shownWhite(pdfView)) ?? nil, to: self.paper(of: .defaultDark)) }

@@ -6,9 +6,9 @@ struct MonknotSegmentOption: Identifiable {
     let content: MonknotSegmentButton.Content
     let accessibilityLabel: String
 
-    init(id: String, systemImage: String, accessibilityLabel: String) {
+    init(id: String, icon: MonknotIcon, accessibilityLabel: String) {
         self.id = id
-        self.content = .symbol(systemImage)
+        self.content = .symbol(icon)
         self.accessibilityLabel = accessibilityLabel
     }
 
@@ -120,7 +120,7 @@ struct MonknotChip: View {
 
 struct MonknotSegmentButton: View {
     enum Content: Equatable {
-        case symbol(String)
+        case symbol(MonknotIcon)
         case text(String)
     }
 
@@ -129,7 +129,6 @@ struct MonknotSegmentButton: View {
     static let textCellPaddingBase: CGFloat = 12
     static let cellRadiusBase: CGFloat = 6
     static let cellGapBase: CGFloat = 2
-    static let glyphPointSizeBase: CGFloat = 16
 
     static func showsFocusRing(isFocused: Bool, isDisabled: Bool) -> Bool {
         isFocused && !isDisabled
@@ -172,7 +171,7 @@ struct MonknotSegmentButton: View {
     }
 
     init(
-        systemImage: String,
+        icon: MonknotIcon,
         accessibilityLabel: String,
         isSelected: Bool,
         theme: AppTheme,
@@ -181,7 +180,7 @@ struct MonknotSegmentButton: View {
         action: @escaping () -> Void
     ) {
         self.init(
-            content: .symbol(systemImage),
+            content: .symbol(icon),
             accessibilityLabel: accessibilityLabel,
             isSelected: isSelected,
             theme: theme,
@@ -229,13 +228,8 @@ struct MonknotSegmentButton: View {
     @ViewBuilder
     private var label: some View {
         switch content {
-        case let .symbol(systemImage):
-            MonknotSystemGlyph(
-                systemImage: systemImage,
-                nominalPointSizeBase: Self.glyphPointSizeBase,
-                theme: theme,
-                zoomScale: zoomScale
-            )
+        case let .symbol(icon):
+            MonknotGlyph(icon: icon, size: .bar, theme: theme, zoomScale: zoomScale)
             .monknotStateStyle(foreground)
             .frame(width: MonknotMetrics.interfaceControl(Self.iconCellWidthBase, theme: theme, zoomScale: zoomScale))
         case let .text(title):

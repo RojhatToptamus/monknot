@@ -4097,7 +4097,12 @@ struct MarkdownTextEditor: FillingViewRepresentable {
             else { return [] }
             return results.filter { result in
                 switch result.resultType {
-                case .spelling, .correction:
+                case .correction:
+                    // AppKit writes a correction it is given into the text at once, whatever
+                    // isAutomaticSpellingCorrectionEnabled says ("i" became "I" while typing "is").
+                    // The misspelled word's underline comes with its spelling result.
+                    return false
+                case .spelling:
                     guard flowCheckingOptions.checksSpelling else { return false }
                 case .grammar:
                     guard flowCheckingOptions.checksGrammar else { return false }
@@ -4123,8 +4128,8 @@ struct MarkdownTextEditor: FillingViewRepresentable {
             }
             if flowCheckingOptions.checksGrammar {
                 // macOS can omit grammar results unless spelling participates
-                // in the unified request. didCheckTextIn filters those helper
-                // spelling results when the user has spelling disabled.
+                // in the unified request. didCheckTextIn drops the corrections, and
+                // the spelling results when the user has spelling disabled.
                 types |= NSTextCheckingResult.CheckingType.spelling.rawValue
                 types |= NSTextCheckingResult.CheckingType.correction.rawValue
                 types |= NSTextCheckingResult.CheckingType.grammar.rawValue
@@ -4725,6 +4730,13 @@ enum MarkdownEditorLayout {
     static func lineHeight(forFontSize fontSize: CGFloat) -> CGFloat {
         max(22, ceil(fontSize * 1.45))
     }
+
+    /// How far the text rises to sit in the middle of its line. AppKit puts a line's extra height
+    /// above the letters, which leaves them low in the caret, a selection and a highlight.
+    static func baselineOffset(for font: NSFont) -> CGFloat {
+        let natural = font.ascender - font.descender + font.leading
+        return max(0, ((lineHeight(forFontSize: font.pointSize) - natural) / 2).rounded())
+    }
 }
 
 private enum MarkdownSyntaxHighlighter {
@@ -4741,11 +4753,9 @@ private enum MarkdownSyntaxHighlighter {
         guard let storage = textView.textStorage else { return }
         let fullRange = paragraphs ?? NSRange(location: 0, length: (source as NSString).length)
         let paragraphStyle = NSMutableParagraphStyle()
-        if enabled {
-            let lineHeight = MarkdownEditorLayout.lineHeight(forFontSize: font.pointSize)
-            paragraphStyle.minimumLineHeight = lineHeight
-            paragraphStyle.maximumLineHeight = lineHeight
-        }
+        let lineHeight = MarkdownEditorLayout.lineHeight(forFontSize: font.pointSize)
+        paragraphStyle.minimumLineHeight = lineHeight
+        paragraphStyle.maximumLineHeight = lineHeight
 
         // The words the user writes are `ink`, as in the preview (quotes included); Markdown
         // block syntax steps down to `ink3`, so structure stays visible without dimming text.
@@ -4753,7 +4763,8 @@ private enum MarkdownSyntaxHighlighter {
         let baseAttributes: [NSAttributedString.Key: Any] = [
             .font: font,
             .foregroundColor: primary,
-            .paragraphStyle: paragraphStyle
+            .paragraphStyle: paragraphStyle,
+            .baselineOffset: MarkdownEditorLayout.baselineOffset(for: font)
         ]
 
         storage.beginEditing()
@@ -4788,6 +4799,7 @@ private enum MarkdownSyntaxHighlighter {
         }
         storage.endEditing()
         textView.typingAttributes = baseAttributes
+        (textView as? MarkdownNSTextView)?.sourceFont = font
     }
 }
 
@@ -5352,6 +5364,9 @@ class MarkdownNSTextView: NSTextView {
     }
     /// The text size the column's measure follows (zoom included): a larger font keeps the same
     /// number of characters per line.
+    /// The editor's own font. `font` is the first character's, which is bold in a note that starts
+    /// with a heading.
+    var sourceFont: NSFont?
     var columnFontSize = ContentWidthPreference.measureReferenceFontSize {
         didSet {
             guard columnFontSize != oldValue else { return }
@@ -6729,11 +6744,11 @@ class MarkdownNSTextView: NSTextView {
         return NSPoint(x: fragment.minX + location.x, y: fragment.minY + location.y)
     }
 
-    private func flowInsertionAttributes(at offset: Int) -> [NSAttributedString.Key: Any] {
+    func flowInsertionAttributes(at offset: Int) -> [NSAttributedString.Key: Any] {
         guard let textStorage, textStorage.length > 0 else { return typingAttributes }
         let index = min(max(0, offset == textStorage.length ? offset - 1 : offset), textStorage.length - 1)
         var attributes = textStorage.attributes(at: index, effectiveRange: nil)
-        attributes[.font] = font ?? attributes[.font]
+        attributes[.font] = sourceFont ?? font ?? attributes[.font]
         attributes.removeValue(forKey: .backgroundColor)
         return attributes
     }
@@ -6823,9 +6838,11 @@ class MarkdownNSTextView: NSTextView {
         let groupGap = max(7, (11 * scale).rounded())
         let textHeight = ceil(keyFont.ascender - keyFont.descender + keyFont.leading)
         let keyHeight = textHeight + verticalPadding * 2
+        let glyphSide = MonknotGlyphSize.mark.rawValue * scale
         let widths = groups.map { key, action -> (CGFloat, CGFloat) in
             (
-                ceil((key as NSString).size(withAttributes: keyAttributes).width) + horizontalPadding * 2,
+                (Self.flowKeyIcon(key) == nil ? ceil((key as NSString).size(withAttributes: keyAttributes).width) : glyphSide)
+                    + horizontalPadding * 2,
                 ceil((action as NSString).size(withAttributes: attributes).width)
             )
         }
@@ -6860,12 +6877,21 @@ class MarkdownNSTextView: NSTextView {
             let keyRadius = max(3, (6 * scale).rounded())
             flowCuePalette.surface.setFill()
             NSBezierPath(roundedRect: keyRect, xRadius: keyRadius, yRadius: keyRadius).fill()
-            let keyText = NSAttributedString(string: group.0, attributes: keyAttributes)
-            let keySize = keyText.size()
-            keyText.draw(at: NSPoint(
-                x: keyRect.midX - keySize.width / 2,
-                y: keyRect.midY - keySize.height / 2
-            ))
+            if let icon = Self.flowKeyIcon(group.0) {
+                drawFlowKey(icon, in: NSRect(
+                    x: keyRect.midX - glyphSide / 2,
+                    y: keyRect.midY - glyphSide / 2,
+                    width: glyphSide,
+                    height: glyphSide
+                ))
+            } else {
+                let keyText = NSAttributedString(string: group.0, attributes: keyAttributes)
+                let keySize = keyText.size()
+                keyText.draw(at: NSPoint(
+                    x: keyRect.midX - keySize.width / 2,
+                    y: keyRect.midY - keySize.height / 2
+                ))
+            }
             x = keyRect.maxX + keyActionGap
             let action = NSAttributedString(string: group.1, attributes: attributes)
             let actionSize = action.size()
@@ -6879,6 +6905,31 @@ class MarkdownNSTextView: NSTextView {
             let size = trailing.size()
             trailing.draw(at: NSPoint(x: x, y: origin.y + keyHeight / 2 - size.height / 2))
         }
+    }
+
+    /// The glyph a key's cap shows; nil for a key written out ("Esc").
+    private static func flowKeyIcon(_ key: String) -> MonknotIcon? {
+        switch key {
+        case "⇥": return .tabKey
+        case "→": return .forward
+        case "⌫": return .deleteKey
+        default: return nil
+        }
+    }
+
+    private func drawFlowKey(_ icon: MonknotIcon, in rect: NSRect) {
+        guard let context = NSGraphicsContext.current?.cgContext else { return }
+        var color = NSColor.labelColor.cgColor
+        effectiveAppearance.performAsCurrentDrawingAppearance { color = flowCuePalette.primaryText.cgColor }
+        context.saveGState()
+        MonknotIconRenderer.draw(
+            icon,
+            in: rect,
+            lineWidth: MonknotGlyphSize.lineWidthBase * max(0.1, zoomScale),
+            color: color,
+            context: context
+        )
+        context.restoreGState()
     }
 
     func invalidateRenderedFlowSuggestion() {

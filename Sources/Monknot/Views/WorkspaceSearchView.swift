@@ -8,14 +8,8 @@ enum WorkspaceSearchLayoutPolicy {
         WorkspaceZoomPolicy.clamp(zoomScale)
     }
 
-    /// The shared field's height (`View.monknotField`).
-    static func fieldHeight(theme: AppTheme, zoomScale: Double) -> CGFloat {
-        MonknotMetrics.interfaceControl(
-            MonknotMetrics.iconButtonSizeBase,
-            theme: theme,
-            zoomScale: zoomScale
-        )
-    }
+    /// A file's row and a match's. One height, so a lazy list knows its length.
+    static let rowHeightBase: CGFloat = 26
 }
 
 struct WorkspaceSearchView: View {
@@ -59,15 +53,7 @@ struct WorkspaceSearchView: View {
 
     var body: some View {
         VStack(spacing: 0) {
-            searchHeader
             searchControls
-
-            // Inside the list gutter, like the rows it separates from the controls.
-            Rectangle()
-                .fill(theme.separatorColor)
-                .frame(height: 1)
-                .padding(.horizontal, scaled(MonknotMetrics.listGutterBase))
-
             searchBody
         }
         .onAppear {
@@ -123,66 +109,49 @@ struct WorkspaceSearchView: View {
         }
     }
 
-    /// Same geometry as the sidebar header it replaces, a bar in the list inset: the title on the rows'
-    /// glyph edge and the close button where the header's last action sits (design.md §10.4).
-    private var searchHeader: some View {
-        MonknotBar(theme: theme, zoomScale: zoomScale, inset: .list) {
-            Text("Find in Workspace")
-                .font(MonknotTypography.panelTitle(theme: theme, zoomScale: zoomScale))
-                .foregroundStyle(theme.sidebarColor(theme.foregroundColor))
-                .lineLimit(1)
-                .padding(.leading, scaled(MonknotMetrics.rowPaddingBase))
-
-            Spacer(minLength: scaled(8))
-
-            MonknotIconButton(
-                systemImage: "xmark",
-                label: "Close Workspace Search",
-                theme: theme,
-                zoomScale: zoomScale,
-                action: close
-            )
-        }
-    }
-
+    /// The field in the list gutter, and once there is a query, what was found beside the options of
+    /// the search.
     private var searchControls: some View {
         VStack(alignment: .leading, spacing: scaled(MonknotMetrics.Spacing.s)) {
             queryField
-                .padding(.horizontal, scaled(MonknotMetrics.listGutterBase))
-
-            VStack(alignment: .leading, spacing: scaled(2)) {
-                replaceDisclosure
+            if hasQuery {
                 if isReplaceExpanded {
-                    VStack(alignment: .leading, spacing: scaled(MonknotMetrics.Spacing.s)) {
-                        replaceField
-                        replaceActions
-                        if let message = state.replaceStatusMessage {
-                            Text(message)
-                                .font(MonknotTypography.rowDetail(theme: theme, zoomScale: zoomScale))
-                                .foregroundStyle(theme.tertiaryForegroundColor)
-                                .lineLimit(3)
-                                .fixedSize(horizontal: false, vertical: true)
-                        }
+                    replaceField
+                    replaceActions
+                    if let message = state.replaceStatusMessage {
+                        Text(message)
+                            .font(MonknotTypography.rowDetail(theme: theme, zoomScale: zoomScale))
+                            .foregroundStyle(theme.tertiaryForegroundColor)
+                            .lineLimit(3)
+                            .fixedSize(horizontal: false, vertical: true)
+                            .padding(.horizontal, scaled(MonknotMetrics.rowPaddingBase))
                     }
-                    // In the list gutter, like the query field.
-                    .padding(.bottom, scaled(MonknotMetrics.Spacing.xs))
                 }
                 searchStatusRow
             }
-            .padding(.horizontal, scaled(MonknotMetrics.listGutterBase))
         }
-        .padding(.bottom, scaled(MonknotMetrics.Spacing.xs))
+        .padding(.horizontal, scaled(MonknotMetrics.listGutterBase))
+        .padding(.top, scaled(MonknotMetrics.listTopInsetBase))
     }
 
-    /// The same field as Find in the titlebar: a 28 inset field with the search glyph, the query, Clear,
-    /// and the two match options, whose glyph turns `accent` while on (design.md §1.3).
+    /// The search glyph, the query and Clear. While files are read, a spinner takes the glyph's place, so
+    /// nothing moves when a search starts or ends.
     private var queryField: some View {
         HStack(spacing: scaled(6)) {
-            MonknotSearchGlyph(theme: theme, zoomScale: zoomScale)
-                .foregroundStyle(theme.tertiaryForegroundColor)
+            ZStack {
+                MonknotSearchGlyph(theme: theme, zoomScale: zoomScale)
+                    .foregroundStyle(theme.tertiaryForegroundColor)
+                    .monknotStateOpacity(state.isSearching ? 0 : 1)
+                MonknotProgressIndicator(
+                    size: MonknotMetrics.interfaceControl(MonknotMetrics.inlineSpinnerSizeBase, theme: theme, zoomScale: zoomScale),
+                    theme: theme,
+                    isAnimating: state.isSearching
+                )
+                .monknotStateOpacity(state.isSearching ? 1 : 0)
+            }
 
             TextField(
-                "Search notes and PDFs",
+                "Search",
                 text: Binding(
                     get: { state.query },
                     set: {
@@ -220,36 +189,23 @@ struct WorkspaceSearchView: View {
                     focusSearchField()
                 }
             }
-
-            HStack(spacing: scaled(2)) {
-                searchOptionButton(
-                    systemImage: "textformat",
-                    label: "Match Case",
-                    isActive: searchOptions.isCaseSensitive
-                ) {
-                    searchOptions.isCaseSensitive.toggle()
-                }
-
-                searchOptionButton(
-                    systemImage: "character.cursor.ibeam",
-                    label: "Match Whole Word",
-                    isActive: searchOptions.isWholeWord
-                ) {
-                    searchOptions.isWholeWord.toggle()
-                }
-            }
         }
-        .monknotField(isFocused: focusedField == .query, trailingPadding: 3, theme: theme, zoomScale: zoomScale)
+        .monknotField(
+            isFocused: focusedField == .query,
+            trailingPadding: state.query.isEmpty ? 8 : 6,
+            theme: theme,
+            zoomScale: zoomScale
+        )
     }
 
     private func searchOptionButton(
-        systemImage: String,
+        icon: MonknotIcon,
         label: String,
         isActive: Bool,
         action: @escaping () -> Void
     ) -> some View {
         MonknotIconButton(
-            systemImage: systemImage,
+            icon: icon,
             label: label,
             theme: theme,
             zoomScale: zoomScale,
@@ -263,27 +219,10 @@ struct WorkspaceSearchView: View {
         .accessibilityAddTraits(isActive ? .isSelected : [])
     }
 
-    /// A disclosure row like every other in the sidebar: the chevron in the glyph column, then the label.
-    private var replaceDisclosure: some View {
-        Button {
-            isReplaceExpanded.toggle()
-        } label: {
-            MonknotListRowLabel(
-                leading: .disclosure(isExpanded: isReplaceExpanded),
-                title: "Replace",
-                theme: theme,
-                zoomScale: zoomScale
-            )
-        }
-        .buttonStyle(MonknotListRowButtonStyle(theme: theme, zoomScale: zoomScale))
-        .accessibilityLabel("Replace")
-        .accessibilityValue(isReplaceExpanded ? "Expanded" : "Collapsed")
-    }
-
     private var replaceField: some View {
         HStack(spacing: scaled(6)) {
             TextField(
-                "Replace with",
+                "Replace",
                 text: Binding(
                     get: { state.replaceText },
                     set: { state.setReplaceText($0) }
@@ -336,13 +275,13 @@ struct WorkspaceSearchView: View {
             zoomScale: zoomScale
         )
         .disabled(!canConfigureReplace)
-        .help("Where Replace All applies")
+        .help("Where to replace")
     }
 
     /// Opens a confirmation listing every file first, so it is a secondary button with an ellipsis.
     private var reviewReplaceButton: some View {
         MonknotActionButton(
-            title: "Replace All…",
+            title: "Replace…",
             role: .secondary,
             theme: theme,
             zoomScale: zoomScale,
@@ -358,50 +297,47 @@ struct WorkspaceSearchView: View {
         }
     }
 
-    @ViewBuilder
+    /// What was found, on the rows' glyph edge, then the search's options, ending on the list's edge.
     private var searchStatusRow: some View {
-        if hasQuery {
-            HStack(spacing: scaled(MonknotMetrics.rowGlyphGapBase)) {
-                // The spinner and the copy button keep their slots, so the status text never moves: the
-                // spinner in a row's glyph column, the text on the rows' text edge.
-                MonknotProgressIndicator(
-                    size: MonknotMetrics.interfaceControl(MonknotMetrics.inlineSpinnerSizeBase, theme: theme, zoomScale: zoomScale),
-                    theme: theme,
-                    isAnimating: state.isSearching
-                )
-                .monknotStateOpacity(state.isSearching ? 1 : 0)
-                .frame(width: scaled(MonknotMetrics.rowIconColumnWidthBase))
-                .accessibilityHidden(!state.isSearching)
+        HStack(spacing: scaled(MonknotMetrics.barItemGapBase)) {
+            Text(state.errorMessage ?? WorkspaceSearchStatus.text(for: state))
+                .font(MonknotTypography.rowDetail(theme: theme, zoomScale: zoomScale))
+                .monospacedDigit()
+                .foregroundStyle(state.errorMessage == nil ? theme.tertiaryForegroundColor : theme.dangerColor)
+                .lineLimit(1)
+                .help(state.errorMessage ?? "")
+                .frame(maxWidth: .infinity, alignment: .leading)
 
-                Text(state.errorMessage ?? WorkspaceSearchStatus.text(for: state))
-                    .font(MonknotTypography.rowDetail(theme: theme, zoomScale: zoomScale))
-                    .monospacedDigit()
-                    .foregroundStyle(
-                        state.errorMessage == nil
-                            ? theme.tertiaryForegroundColor
-                            : theme.dangerColor
-                    )
-                    // One line while results arrive, so the list below does not move.
-                    .lineLimit(state.isSearching ? 1 : 2)
-                    .fixedSize(horizontal: false, vertical: true)
-
-                Spacer(minLength: 0)
-
+            if !state.results.isEmpty {
                 MonknotIconButton(
-                    systemImage: didCopyResults ? "checkmark" : "doc.on.doc",
+                    icon: didCopyResults ? .check : .copy,
                     label: didCopyResults ? "Results Copied" : "Copy Search Results",
                     theme: theme,
                     zoomScale: zoomScale,
-                    isDisabled: state.isSearching || state.results.isEmpty,
+                    isDisabled: state.isSearching,
                     size: .small,
                     action: copySearchResults
                 )
             }
-            .padding(.leading, scaled(MonknotMetrics.rowPaddingBase))
-            .padding(.trailing, scaled(2))
-            // Two lines stand a little taller than the row. The list below must not move for them.
-            .frame(height: scaled(MonknotMetrics.rowHeightBase))
+            searchOptionButton(icon: .matchCase, label: "Match Case", isActive: searchOptions.isCaseSensitive) {
+                searchOptions.isCaseSensitive.toggle()
+            }
+            searchOptionButton(icon: .wholeWord, label: "Match Whole Word", isActive: searchOptions.isWholeWord) {
+                searchOptions.isWholeWord.toggle()
+            }
+            MonknotIconButton(
+                icon: .replace,
+                label: isReplaceExpanded ? "Hide Replace" : "Replace",
+                theme: theme,
+                zoomScale: zoomScale,
+                size: .small
+            ) {
+                isReplaceExpanded.toggle()
+                focusedField = isReplaceExpanded ? .replacement : .query
+            }
         }
+        .padding(.leading, scaled(MonknotMetrics.rowPaddingBase))
+        .frame(height: scaled(MonknotMetrics.rowHeightBase))
     }
 
     private var hasQuery: Bool {
@@ -433,15 +369,17 @@ struct WorkspaceSearchView: View {
             .padding(scaled(16))
             .frame(maxHeight: .infinity, alignment: .top)
         } else if !hasQuery || state.results.isEmpty {
-            Color.clear
-                .frame(maxWidth: .infinity, maxHeight: .infinity)
-                .accessibilityHidden(true)
+            skippedFilesNote
+                .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
         } else {
             // While a new search runs, the previous results stay in place, dimmed, until the new
             // ones replace them.
             ScrollViewReader { proxy in
                 MonknotScrollView(theme: theme) {
-                    resultList
+                    VStack(alignment: .leading, spacing: 0) {
+                        resultList
+                        skippedFilesNote
+                    }
                 }
                 .onChange(of: state.selectionMoveSerial) { _, _ in
                     guard let id = state.selectedResult?.id else { return }
@@ -455,18 +393,28 @@ struct WorkspaceSearchView: View {
         }
     }
 
+    @ViewBuilder
+    private var skippedFilesNote: some View {
+        if hasQuery, let skipped = WorkspaceSearchStatus.skippedFiles(for: state) {
+            Text(skipped)
+                .font(MonknotTypography.rowDetail(theme: theme, zoomScale: zoomScale))
+                .foregroundStyle(theme.tertiaryForegroundColor)
+                .padding(.horizontal, scaled(MonknotMetrics.listGutterBase + MonknotMetrics.rowPaddingBase))
+                .frame(height: scaled(WorkspaceSearchLayoutPolicy.rowHeightBase))
+        }
+    }
+
     /// One flat lazy list of file headers and matches, each with a fixed height, so the lazy stack
     /// estimates its length correctly. Rows are equatable: moving the selection redraws two rows.
     private var resultList: some View {
         let query = state.resultsQuery.trimmingCharacters(in: .whitespacesAndNewlines)
-        let locationWidthTemplates = state.resultLocationWidthTemplates
-        return LazyVStack(alignment: .leading, spacing: scaled(MonknotMetrics.rowGapBase)) {
+        return LazyVStack(alignment: .leading, spacing: 0) {
             ForEach(state.resultListItems) { item in
                 switch item {
                 case .header(let group):
                     WorkspaceSearchFileRow(
                         group: group,
-                        countText: groupCountText(group),
+                        isTruncated: state.truncatedDocumentIDs.contains(group.documentID),
                         theme: theme,
                         zoomScale: zoomScale
                     )
@@ -476,7 +424,6 @@ struct WorkspaceSearchView: View {
                         query: query,
                         searchOptions: searchOptions,
                         isSelected: match.index == state.selectedResultIndex,
-                        locationWidthTemplates: locationWidthTemplates,
                         theme: theme,
                         zoomScale: zoomScale
                     ) {
@@ -493,12 +440,8 @@ struct WorkspaceSearchView: View {
             itemIDs: state.resultListItems.map(\.id),
             resultsSerial: state.resultsSerial,
             topInset: scaled(MonknotMetrics.listTopInsetBase),
-            rowPitch: scaled(MonknotMetrics.rowHeightBase) + scaled(MonknotMetrics.rowGapBase)
+            rowPitch: scaled(WorkspaceSearchLayoutPolicy.rowHeightBase)
         ))
-    }
-
-    private func groupCountText(_ group: WorkspaceSearchResultGroup) -> String {
-        state.truncatedDocumentIDs.contains(group.documentID) ? "\(group.matches.count)+" : "\(group.matches.count)"
     }
 
     private func focusSearchField() {
@@ -523,31 +466,29 @@ struct WorkspaceSearchView: View {
     }
 }
 
-/// The one line under the search field: what was found, and what is still being read.
+/// The line under the search field: what was found, or what is still being read before anything is.
 enum WorkspaceSearchStatus {
     @MainActor
     static func text(for state: WorkspaceSearchState) -> String {
-        let matchCount = state.results.count
-        let hasNewResults = matchCount > 0 && !state.showsPreviousResults
-        let matches = state.reachedMatchLimit
-            ? "\(matchCount)+ matches"
-            : "\(matchCount) match\(matchCount == 1 ? "" : "es")"
-
-        if state.isSearching {
-            // What is being read comes first: a narrow sidebar cuts off the end.
+        if state.isSearching, state.results.isEmpty || state.showsPreviousResults {
             let names = state.unreadPDFNames
-            guard let firstName = names.first else { return "Searching…" }
-            let reading = names.count == 1 ? "Reading \(firstName)" : "Reading \(names.count) PDFs"
-            return hasNewResults ? "\(reading) · \(matches)" : "\(reading)…"
+            if names.count > 1 { return "Reading \(names.count) PDFs…" }
+            if let name = names.first { return "Reading \(name)…" }
+            // A search of files at hand takes milliseconds: the last count stays until the next.
+            guard !state.results.isEmpty else { return "" }
         }
-        guard matchCount > 0 else { return "No matches" }
+        guard !state.results.isEmpty else { return "No matches" }
+        let count = "\(state.results.count)\(state.reachedMatchLimit ? "+" : "")"
+        let files = state.resultGroups.count
+        return files == 1 ? "\(count) match\(count == "1" ? "" : "es")" : "\(count) in \(files) files"
+    }
 
-        let fileCount = state.resultGroups.count
-        var text = "\(matches) in \(fileCount) file\(fileCount == 1 ? "" : "s")"
-        if state.skippedLargeFileCount > 0 {
-            text += " · \(state.skippedLargeFileCount) large file\(state.skippedLargeFileCount == 1 ? "" : "s") skipped"
-        }
-        return text
+    /// Files the search left out, under the results.
+    @MainActor
+    static func skippedFiles(for state: WorkspaceSearchState) -> String? {
+        let count = state.skippedLargeFileCount
+        guard !state.isSearching, count > 0 else { return nil }
+        return "\(count) large file\(count == 1 ? "" : "s") not searched"
     }
 }
 
@@ -639,7 +580,7 @@ private struct WorkspaceReplaceConfirmationSheet: View {
                     VStack(spacing: 0) {
                         ForEach(Array(preview.fileResults.enumerated()), id: \.element.documentID) { index, result in
                             HStack(spacing: scaled(MonknotMetrics.rowGlyphGapBase)) {
-                                MonknotFileKindGlyph(systemImage: WorkspaceFileGlyph(path: result.documentID).systemImage, theme: theme, zoomScale: zoomScale)
+                                MonknotRowGlyph(icon: WorkspaceFileGlyph(path: result.documentID).icon, theme: theme, zoomScale: zoomScale)
                                     .foregroundStyle(theme.tertiaryForegroundColor)
 
                                 Text(result.relativePath)
@@ -773,10 +714,11 @@ enum WorkspaceSearchResultGrouping {
     }
 }
 
-/// A file in the results: the kind glyph in the glyph column, the name, its folder, and the match count.
+/// A file in the results: its glyph, its name and its folder.
 private struct WorkspaceSearchFileRow: View {
     let group: WorkspaceSearchResultGroup
-    let countText: String
+    /// The file has more matches than the list shows.
+    let isTruncated: Bool
     let theme: AppTheme
     let zoomScale: Double
 
@@ -799,7 +741,7 @@ private struct WorkspaceSearchFileRow: View {
 
     var body: some View {
         HStack(spacing: scaled(8)) {
-            MonknotFileKindGlyph(systemImage: WorkspaceFileGlyph(path: group.documentID).systemImage, theme: theme, zoomScale: zoomScale)
+            MonknotRowGlyph(icon: WorkspaceFileGlyph(path: group.documentID).icon, theme: theme, zoomScale: zoomScale)
                 .foregroundStyle(theme.tertiaryForegroundColor)
                 .accessibilityHidden(true)
 
@@ -822,25 +764,29 @@ private struct WorkspaceSearchFileRow: View {
 
             Spacer(minLength: scaled(4))
 
-            Text(countText)
-                .font(MonknotTypography.rowDetail(theme: theme, zoomScale: zoomScale))
-                .monospacedDigit()
-                .foregroundStyle(theme.tertiaryForegroundColor)
+            if isTruncated {
+                Text("\(group.matches.count)+")
+                    .font(MonknotTypography.rowDetail(theme: theme, zoomScale: zoomScale))
+                    .monospacedDigit()
+                    .foregroundStyle(theme.tertiaryForegroundColor)
+            }
         }
         .padding(.horizontal, scaled(MonknotMetrics.rowPaddingBase))
-        .frame(height: scaled(MonknotMetrics.rowHeightBase))
+        .frame(height: scaled(WorkspaceSearchLayoutPolicy.rowHeightBase))
         .accessibilityElement(children: .combine)
-        .accessibilityLabel("\(group.relativePath), \(countText) matches")
+        .accessibilityLabel("\(group.relativePath), \(group.matches.count)\(isTruncated ? "+" : "") matches")
     }
 }
 
-/// The text shown for a match: its line, clipped at the front so this occurrence is in view, with the
-/// occurrence's range. Two matches on one line therefore read differently.
+/// The text shown for a match: its line without the Markdown that starts it, clipped at the front so this
+/// occurrence is in view, with the occurrence's range. Two matches on one line therefore read differently.
 enum WorkspaceSearchSnippet {
     /// Characters of context kept before the match when the line is clipped, and the least it keeps.
     /// A 240 sidebar shows about 20 characters, so the match itself stays in view there too.
-    static let leadingContext = 10
-    static let minimumContext = 4
+    static let leadingContext = 12
+    static let minimumContext = 2
+    /// A heading's, a list item's, a task's or a quote's marker.
+    private static let lineMarker = #/\s*(?:#{1,6}|>|[-*+](?:\s+\[[ xX]\])?|\d{1,3}[.)])\s+/#
 
     static func make(
         preview: String,
@@ -853,11 +799,21 @@ enum WorkspaceSearchSnippet {
               let match = Range(ranges[min(occurrence, ranges.count - 1)], in: preview)
         else { return (preview, nil) }
 
+        if let marker = preview.prefixMatch(of: lineMarker), marker.range.upperBound <= match.lowerBound {
+            let text = String(preview[marker.range.upperBound...])
+            let skipped = preview[..<marker.range.upperBound].utf16.count
+            let range = NSRange(match, in: preview)
+            return clipped(text, to: Range(NSRange(location: range.location - skipped, length: range.length), in: text))
+        }
+        return clipped(preview, to: match)
+    }
+
+    private static func clipped(_ preview: String, to match: Range<String.Index>?) -> (text: String, match: Range<String.Index>?) {
+        guard let match else { return (preview, nil) }
         let offset = preview.distance(from: preview.startIndex, to: match.lowerBound)
         guard offset > leadingContext else { return (preview, match) }
 
-        // Clip at a word boundary shortly before the match, keeping a few words of context, then mark
-        // the cut with an ellipsis.
+        // Clip at a word boundary shortly before the match, then mark the cut with an ellipsis.
         var start = preview.index(match.lowerBound, offsetBy: -leadingContext)
         if let space = preview[start..<match.lowerBound].firstIndex(of: " "),
            preview.distance(from: space, to: match.lowerBound) > minimumContext {
@@ -871,51 +827,19 @@ enum WorkspaceSearchSnippet {
     }
 }
 
-/// The location column of the result list: one width for every row, from the widest label in the
-/// results, so line numbers line up and the snippets share a left edge.
-enum WorkspaceSearchLocationColumn {
-    static func label(for result: WorkspaceSearchResult) -> String {
-        result.kind == .text ? "\(result.line)" : result.locationLabel
-    }
-
-    /// The widest label of each kind in `results`, as monospaced-digit templates.
-    static func widthTemplates(for results: [WorkspaceSearchResult]) -> [String] {
-        var widestTextLine = 0
-        var widestPage = 0
-        for result in results {
-            switch result.kind {
-            case .text:
-                widestTextLine = max(widestTextLine, result.line)
-            case .pdf:
-                widestPage = max(widestPage, result.line)
-            }
-        }
-        var templates: [String] = []
-        if widestTextLine > 0 {
-            templates.append(MonknotStableWidth.lineNumberTemplate(maximumLine: widestTextLine))
-        }
-        if widestPage > 0 {
-            templates.append("p" + MonknotStableWidth.lineNumberTemplate(maximumLine: widestPage))
-        }
-        return templates
-    }
-}
-
-/// One match: the line (or page) number in a fixed gutter and one line of text with this occurrence
-/// marked in `sel` (design.md §1.3 keeps accent off search matches). Row primitive, 30 tall.
+/// One match under its file's name: a line of text with this occurrence marked in `sel` (design.md
+/// §1.3 keeps accent off search matches), and for a PDF the page it is on.
 private struct WorkspaceSearchResultRow: View, Equatable {
     let match: IndexedWorkspaceSearchResult
     let query: String
     let searchOptions: MonknotSearchOptions
     let isSelected: Bool
-    let locationWidthTemplates: [String]
     let theme: AppTheme
     let zoomScale: Double
     let open: () -> Void
 
     nonisolated static func == (lhs: Self, rhs: Self) -> Bool {
         lhs.match.index == rhs.match.index
-            && lhs.locationWidthTemplates == rhs.locationWidthTemplates
             && lhs.match.result == rhs.match.result
             && lhs.match.occurrenceInLine == rhs.match.occurrenceInLine
             && lhs.query == rhs.query
@@ -932,29 +856,25 @@ private struct WorkspaceSearchResultRow: View, Equatable {
     var body: some View {
         Button(action: open) {
             HStack(spacing: scaled(8)) {
-                // Right-aligned in at least the glyph column, so a short line number puts the match on
-                // the text edge of the file row above it.
-                Text(locationLabel)
-                    .monknotReservingWidth(of: locationWidthTemplates)
-                    .font(MonknotTypography.rowDetail(theme: theme, zoomScale: zoomScale))
-                    .monospacedDigit()
-                    .foregroundStyle(theme.tertiaryForegroundColor)
-                    .lineLimit(1)
-                    .frame(minWidth: scaled(MonknotMetrics.rowIconColumnWidthBase), alignment: .trailing)
-
                 WorkspaceSearchSnippetText(snippet: snippet, isSelected: isSelected, theme: theme, zoomScale: zoomScale)
+
+                if match.result.kind == .pdf {
+                    Text(match.result.locationLabel)
+                        .font(MonknotTypography.rowDetail(theme: theme, zoomScale: zoomScale))
+                        .monospacedDigit()
+                        .foregroundStyle(theme.tertiaryForegroundColor)
+                        .fixedSize()
+                }
             }
-            .padding(.horizontal, scaled(MonknotMetrics.rowPaddingBase))
-            .frame(height: scaled(MonknotMetrics.rowHeightBase))
+            // On the text edge of the file's name above.
+            .padding(.leading, scaled(MonknotMetrics.rowPaddingBase + MonknotMetrics.rowIconColumnWidthBase + MonknotMetrics.rowGlyphGapBase))
+            .padding(.trailing, scaled(MonknotMetrics.rowPaddingBase))
+            .frame(height: scaled(WorkspaceSearchLayoutPolicy.rowHeightBase))
             .contentShape(Rectangle())
         }
         .buttonStyle(MonknotListRowButtonStyle(theme: theme, zoomScale: zoomScale, isSelected: isSelected))
         .help(match.result.preview)
         .accessibilityLabel("\(match.result.displayName), \(accessibilityLocation), \(match.result.preview)")
-    }
-
-    private var locationLabel: String {
-        WorkspaceSearchLocationColumn.label(for: match.result)
     }
 
     private var accessibilityLocation: String {
@@ -991,7 +911,7 @@ private struct WorkspaceSearchSnippetText: View {
 
     var body: some View {
         Text(snippet)
-            .font(MonknotTypography.rowTitle(theme: theme, zoomScale: zoomScale))
+            .font(MonknotTypography.rowDetail(theme: theme, zoomScale: zoomScale))
             .foregroundStyle(isSelected || isHighlighted ? theme.foregroundColor : theme.mutedForegroundColor)
             .lineLimit(1)
             .truncationMode(.tail)

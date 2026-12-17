@@ -311,7 +311,7 @@ final class MonknotContextMenuTests: FileOperationsTestCase {
 
     func testTheMenuIsTheMenuRowOnAFloatingSurface() {
         let entries = SidebarContextMenuTests.fileMenu.map { title -> MonknotContextMenuModel.Entry in
-            title == "-" ? .separator : .item(.init(title: title, systemImage: nil, isEnabled: true, isDestructive: false, perform: {}))
+            title == "-" ? .separator : .item(.init(title: title, icon: nil, isEnabled: true, isDestructive: false, perform: {}))
         }
         for zoom in WorkspaceZoomPolicy.supportedLevels {
             let theme = AppTheme.defaultLight
@@ -333,7 +333,7 @@ final class MonknotContextMenuTests: FileOperationsTestCase {
 
         let long = [MonknotContextMenuModel.Entry.item(.init(
             title: String(repeating: "A long command name ", count: 6),
-            systemImage: nil,
+            icon: nil,
             isEnabled: true,
             isDestructive: false,
             perform: {}
@@ -345,7 +345,7 @@ final class MonknotContextMenuTests: FileOperationsTestCase {
         let (_, _, h) = try await makeFixture()
         let visible = try XCTUnwrap(h.window.screen?.visibleFrame ?? NSScreen.main?.visibleFrame)
         let entries = SidebarContextMenuTests.fileMenu.map { title -> MonknotContextMenuModel.Entry in
-            title == "-" ? .separator : .item(.init(title: title, systemImage: nil, isEnabled: true, isDestructive: false, perform: {}))
+            title == "-" ? .separator : .item(.init(title: title, icon: nil, isEnabled: true, isDestructive: false, perform: {}))
         }
 
         // Near the top of the screen the whole menu fits below the pointer, on a display of any size.
@@ -367,13 +367,10 @@ final class MonknotContextMenuTests: FileOperationsTestCase {
 
     // MARK: - Commands
 
-    func testEveryCommandHasOneGlyphThatExists() {
-        for command in MonknotMenuCommand.allCases {
-            XCTAssertNotNil(NSImage(systemSymbolName: command.systemImage, accessibilityDescription: nil), "\(command.title): \(command.systemImage)")
-        }
-        let glyphs = MonknotMenuCommand.allCases.filter { ![.killTerminal].contains($0) }.map(\.systemImage)
+    func testEveryCommandHasItsOwnGlyph() {
+        let glyphs = MonknotMenuCommand.allCases.filter { ![.killTerminal].contains($0) }.map(\.icon)
         let repeated = Dictionary(grouping: glyphs, by: { $0 }).filter { $0.value.count > 1 }.keys
-        XCTAssertTrue(repeated.isEmpty, "Two commands in one menu share a glyph: \(repeated.sorted())")
+        XCTAssertTrue(repeated.isEmpty, "Two commands in one menu share a glyph: \(Array(repeated))")
         let titles = SidebarContextMenuTests.fileMenu + SidebarContextMenuTests.emptyAreaMenu
         for title in Set(titles) where title != "-" {
             XCTAssertNotNil(MonknotMenuCommand(rawValue: title), "\(title) has no command, so its row would draw without a glyph")
@@ -427,7 +424,7 @@ final class MonknotContextMenuTests: FileOperationsTestCase {
                         let command = MonknotMenuCommand(rawValue: title)
                         return .item(.init(
                             title: title,
-                            systemImage: command?.systemImage,
+                            icon: command?.icon,
                             isEnabled: title != "Paste",
                             isDestructive: command?.isDestructive == true,
                             perform: {}

@@ -2,20 +2,19 @@ import AppKit
 import MonknotCore
 import SwiftUI
 
-/// A value a pop-up button chooses. Its menu shows `systemImage` (a tool) or `swatch` (a colour) in
-/// the glyph column; a menu of plain names has none.
+/// A value a pop-up button chooses. Its menu shows `icon` (a tool) in the glyph column; a menu of plain
+/// names has none.
 struct MonknotPopUpItem: Identifiable, Equatable {
     let id: String
     let title: String
-    var systemImage: String?
-    var swatch: Color?
+    var icon: MonknotIcon?
 }
 
-/// A command in a control's menu: after a pop-up's values, below a separator ("Stroke Width…"), or in
+/// A command in a control's menu: after a pop-up's values, below a separator, or in
 /// a menu button's menu ("More"), with its glyph.
 struct MonknotPopUpAction: Identifiable {
     let title: String
-    var systemImage: String?
+    var icon: MonknotIcon?
     var isEnabled = true
     var isChecked = false
     let action: () -> Void
@@ -25,7 +24,7 @@ struct MonknotPopUpAction: Identifiable {
 
 /// The one pop-up button (design.md §5.3): the value and a chevron on the control `track`, opening
 /// Monknot's menu (§5.8) below it with the current value checked. Settings' pickers, the PDF zoom,
-/// tool, markup colour and font, the PDF export options and Find in Workspace's replace scope all use
+/// tool and font, the PDF export options and Find in Workspace's replace scope all use
 /// it. With `previewsSelection`, highlighting a value previews it and closing the menu without
 /// choosing restores the value it opened with.
 struct MonknotPopUpButton<Value: View>: View {
@@ -41,9 +40,6 @@ struct MonknotPopUpButton<Value: View>: View {
     var previewsSelection = false
     var onPreviewSelection: ((String) -> Void)?
     var onCancelPreview: (() -> Void)?
-    /// Something the button opened is showing (Stroke Width's popover): it holds `press`, as while its
-    /// menu shows (design.md §5.1).
-    var isOpen = false
     /// The button's value, given the id it shows (the previewed value while the menu tracks).
     @ViewBuilder let value: (String) -> Value
 
@@ -62,7 +58,7 @@ struct MonknotPopUpButton<Value: View>: View {
                 theme: theme,
                 zoomScale: zoomScale,
                 isHovered: isHovered,
-                isOpen: isMenuPresented || isPressed || isOpen,
+                isOpen: isMenuPresented || isPressed,
                 leadingPaddingBase: leadingPaddingBase
             ) {
                 value(previewedSelection ?? selection)
@@ -160,7 +156,7 @@ struct MonknotPopUpLabel<Value: View>: View {
         let shape = RoundedRectangle(cornerRadius: theme.chromeRadius(MonknotMetrics.iconCornerRadiusBase, zoomScale: zoomScale))
         HStack(spacing: MonknotMetrics.interfaceDensity(6, theme: theme, zoomScale: zoomScale)) {
             value()
-            MonknotSecondaryGlyph(systemImage: "chevron.down", theme: theme, zoomScale: zoomScale)
+            MonknotGlyph(icon: .chevronDown, size: .mark, theme: theme, zoomScale: zoomScale)
                 // `ink3` at rest, `ink` with its control hovered or open (design.md §5.3).
                 .monknotStateStyle(
                     !isEnabled ? theme.disabledForegroundColor
@@ -213,21 +209,16 @@ struct MonknotPopUpTitle: View {
     }
 }
 
-/// A pop-up's glyph value (a tool): the segmented control's 16 pt glyph in `ink`, `ink4` disabled.
+/// A pop-up's glyph value (a tool): the segmented control's glyph in `ink`, `ink4` disabled.
 struct MonknotPopUpGlyph: View {
-    let systemImage: String
+    let icon: MonknotIcon
     let theme: AppTheme
     let zoomScale: Double
 
     @Environment(\.monknotPopUpDisabled) private var isDisabled
 
     var body: some View {
-        MonknotSystemGlyph(
-            systemImage: systemImage,
-            nominalPointSizeBase: MonknotSegmentButton.glyphPointSizeBase,
-            theme: theme,
-            zoomScale: zoomScale
-        )
+        MonknotGlyph(icon: icon, size: .bar, theme: theme, zoomScale: zoomScale)
         .foregroundStyle(isDisabled ? theme.disabledForegroundColor : theme.foregroundColor)
         .accessibilityHidden(true)
     }
@@ -304,8 +295,7 @@ struct MonknotMenuPresenter: FillingViewRepresentable {
                 values[entries.count] = option.id
                 entries.append(.item(MonknotContextMenuModel.Item(
                     title: option.title,
-                    systemImage: option.systemImage,
-                    swatch: option.swatch,
+                    icon: option.icon,
                     isEnabled: true,
                     isDestructive: false,
                     isValue: true,
@@ -321,7 +311,7 @@ struct MonknotMenuPresenter: FillingViewRepresentable {
                     let known = MonknotMenuCommand(rawValue: command.title)
                     entries.append(.item(MonknotContextMenuModel.Item(
                         title: command.title,
-                        systemImage: command.systemImage ?? known?.systemImage,
+                        icon: command.icon ?? known?.icon,
                         isEnabled: command.isEnabled,
                         isDestructive: known?.isDestructive == true,
                         isChecked: command.isChecked,

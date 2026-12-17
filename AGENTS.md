@@ -228,7 +228,7 @@ Shorter and more specific is preferable to polished but meaningless copy.
   code language), the floating format bar, link card and editor, and table bar live in the page
   (`editor.js` `UI`); the media bar and resize handles are `editor.js` `Media`; the block handles
   and drag-and-drop are `editor.js` `Handles`. All are styled by `editor.css` from theme tokens;
-  SF Symbols come from `MarkdownEditorSymbolAssets` as mask images, and
+  their glyphs come from `MarkdownEditorIconAssets` as mask images, named as `MonknotIcon` names them, and
   `MarkdownPresentationTokenTests` checks the glyphs the page asks for and the glyphs drawn match,
   both ways. There is no docked Markdown toolbar in any view mode; the word count is
   `MarkdownWordCountLabel` in the editor's corner. design.md §10.10 is the interaction spec.
@@ -314,6 +314,11 @@ Shorter and more specific is preferable to polished but meaningless copy.
   (`DocumentViewportState.htmlPreviewFragment`, which also keeps a deck's slide across tab switches).
 - A page's alert, confirm and prompt, its file inputs and its downloads show sheets. Sound needs a
   press, and camera and microphone are refused.
+- The page has its own zoom, apart from the workspace's: `HTMLPageZoom` (`Views/HTMLPageZoom.swift`)
+  sets WebKit's `pageZoom` from ⌘+, ⌘− and ⌘0 and counts a pinch's `magnification`, its control floats
+  in the corner, and `DocumentViewportState.htmlPreviewZoom` keeps it. `MonknotPageZoomCommand` sends the
+  zoom keys to the PDF, image or HTML page shown, and to the workspace from a text editor or the
+  terminal (design.md §9.7).
 - Each document has its own web view. Leaving the tab or closing the window loads a blank page, so
   scripts, timers and sound end at once, and a page stuck in a script ends with its process.
 
@@ -486,7 +491,8 @@ Before adding custom parsing, indexing, PDF handling, file watching, or renderin
   with `MonknotListRowButtonStyle` (sidebar and its header, Recents, Find in Workspace's results,
   Links, Settings' sections), `MonknotMenuRowLabel` with
   `MonknotMenuRowButtonStyle` (popovers and overlays), `View.monknotPopover` (every popover, on
-  `MonknotPopoverController`'s floating surface), `MonknotDocumentGlyph` (a file's glyph with its
+  `MonknotPopoverController`'s floating surface), `MonknotMonogram` (a workspace's
+  initial), `MonknotDocumentGlyph` (a file's glyph with its
   save state), and `MonknotTypography`'s three styles (label 13/400, title 13/600, secondary 12/400).
   Every component, Settings' included, takes `zoomScale`. `danger` comes from `dangerColor` /
   `dangerSoftFillColor`, never `semanticColors.diffRemoved`.
@@ -496,8 +502,8 @@ Before adding custom parsing, indexing, PDF handling, file watching, or renderin
   `.animation(_:value:)`, which also slides a frame that moves in the same update
   (`MonknotMotionContractTests`). The sidebar's tree keeps its thumb in its gutter
   (`MonknotChromeScrollView`), so it never takes width from the rows, and the rows fade where the list
-  runs on past its edges (`EdgeFade`). A row's name is cut by `FileNameElision` (MonknotCore) through
-  `MonknotRowName`: its start, an ellipsis and its extension. Every scroll bar except an HTML file's own page (which keeps WebKit's) is `MonknotScrollbarStyle`'s thumb; Preview draws it with `html.mk-legacy-scrollbars`
+  runs on past its edges (`EdgeFade`). A row's name (`MonknotRowName`) is cut
+  at its end only, so a resize never moves or replaces its letters. Every scroll bar except an HTML file's own page (which keeps WebKit's) is `MonknotScrollbarStyle`'s thumb; Preview draws it with `html.mk-legacy-scrollbars`
   (CSS the shell gets from `MarkdownRenderService`, built from `ScrollThumbGeometry`, which
   `MonknotScrollbarStyle` takes its numbers from too) when the system shows scroll bars always, a class `MarkdownRenderService` puts on
   the shell's root (`legacyScrollbars`) so WebKit's own bar never paints first. During a
@@ -532,7 +538,8 @@ Before adding custom parsing, indexing, PDF handling, file watching, or renderin
   content's size, closes on a click outside (which does nothing else), Esc, scrolling outside, the
   window moving, resizing or closing, another window or app, the menu bar and the control going away,
   sends a ⌘ shortcut on to the window, and gives focus back to what had it. The workspace switcher
-  (`.list`) and the PDF bar's Stroke Width and Text Style (`.form`) use it; no `NSPopover` or
+  (`.list`), the PDF bar's markup colours (`.strip`, `Views/PDFMarkupStyle.swift`) and Text Style
+  (`.form`) use it; no `NSPopover` or
   SwiftUI `.popover` remains in the chrome. While a popover is open the context-menu controller
   steps aside. A list passes `listRows`; its event monitor then gives the list a context menu's keys
   (↑ ↓ ⌃P ⌃N, Home/End, typing, ↩/Space, ⌫ for a row's `remove`) without Full Keyboard Access, while
@@ -540,13 +547,17 @@ Before adding custom parsing, indexing, PDF handling, file watching, or renderin
   environment, owns the list's one highlight: rows report the pointer
   (`monknotPopoverListHover`) and keyboard focus to it and draw it with
   `MonknotMenuRowButtonStyle(isHighlighted:)`.
-- Glyph sizes come from `MonknotSymbolOptics` (`Support/Design/MonknotMetrics.swift`): each place
-  (bar button, segment, row, small button) has one target, every glyph in it is drawn within 8 % of
-  it so the strokes match, pictures are sized by their measured ink (`SymbolInkMetrics`, a base layer
-  counting half) to that optical size, marks at the target, lettering at the nominal. Chevrons, a
-  menu's check and the close `xmark` are `MonknotSecondaryGlyph` (semibold). Never hand-pick a point
-  size or nudge one glyph (design.md §8.2, §8.6). Shared action glyphs are `MonknotWorkspaceIcons`;
-  a file's glyph is `WorkspaceFileGlyph` (MonknotCore), from its kind and name (§8.7). Every
+- Glyphs are Monknot's own (design.md §8), never SF Symbols. `MonknotIcon` (MonknotCore) names each for
+  what it means, `MonknotIconArtwork` draws it as SVG path data on a 20 × 20 grid (a line, a wash, at
+  most one solid detail; `SVGPathData` reads it), and `MonknotIconRenderer` renders it as a template
+  image for the chrome, the PDF tools' cursors and Preview's page. Show one with `MonknotGlyph` at a
+  `MonknotGlyphSize`, or with `MonknotRowGlyph` beside a label; the line is 1.25 pt at every size. Views
+  pass `icon: MonknotIcon`. To add one, name it, draw it on the keylines and look at it at 18 pt beside
+  its neighbours (§8.10).
+- A file's glyph is `WorkspaceFileGlyph`, from its kind and name (§8.7), in its kind's colour
+  (`MonknotIcon.fileColor`, `AppTheme.fileColorHex`, §1.5): seven hues of one lightness and strength,
+  derived per theme. Notes, plain text and files that open elsewhere stay in ink, and nothing but a file
+  takes one of these colours. `WorkspaceFileGlyphTests` checks them on every theme. Every
   menu draws one instant highlight for the pointer and the keys (`MonknotMenuRowButtonStyle`,
   `MonknotCommandOverlayResults(hover:)`, design.md §5.6).
 - Moving files in the sidebar is `SidebarDragSession` (`Views/SidebarDrag.swift`) driven by the rows'

@@ -15,19 +15,19 @@ struct GoToLineView: View {
         MonknotMetrics.interfaceDensity(base, theme: theme, zoomScale: zoomScale)
     }
 
-    /// Return goes; the footer says so, and an error takes the footer's place.
     var body: some View {
         MonknotCommandOverlay(
             theme: theme,
             zoomScale: zoomScale,
             panelHeight: scaled(
-                MonknotCommandOverlayMetrics.headerHeightBase + MonknotCommandOverlayMetrics.footerHeightBase
+                MonknotCommandOverlayMetrics.headerHeightBase
+                    + (errorMessage == nil ? 0 : MonknotCommandOverlayMetrics.noteHeightBase)
             ),
             close: close
         ) {
             VStack(spacing: 0) {
                 MonknotCommandOverlayField(
-                    systemImage: "text.line.first.and.arrowtriangle.forward",
+                    icon: .goToLine,
                     placeholder: "Line or line:column",
                     text: $input,
                     isFocused: $isInputFocused,
@@ -45,20 +45,11 @@ struct GoToLineView: View {
                         .lineLimit(1)
                         .frame(maxWidth: .infinity, alignment: .leading)
                         .padding(.horizontal, scaled(MonknotCommandOverlayMetrics.contentInsetBase))
-                        .frame(height: scaled(MonknotCommandOverlayMetrics.footerHeightBase))
+                        .frame(height: scaled(MonknotCommandOverlayMetrics.noteHeightBase))
                         .overlay(alignment: .top) {
                             MonknotCommandOverlaySeparator(theme: theme)
                         }
                         .accessibilityLabel("Go to line error: \(errorMessage)")
-                } else {
-                    MonknotCommandOverlayFooter(
-                        hints: [
-                            .init(keys: "↩", action: "Go"),
-                            .init(keys: "Esc", action: "Close"),
-                        ],
-                        theme: theme,
-                        zoomScale: zoomScale
-                    )
                 }
             }
         }

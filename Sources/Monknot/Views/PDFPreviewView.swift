@@ -177,7 +177,7 @@ struct PDFPreviewView: View {
 
     /// The document banner (design.md §13). It overlays the page, so the page never moves.
     private func markupHintBanner(_ hint: String) -> some View {
-        MonknotBanner(systemImage: "text.cursor", message: hint, theme: theme, zoomScale: zoomScale)
+        MonknotBanner(icon: .textCursor, message: hint, theme: theme, zoomScale: zoomScale)
     }
 
     private func runMarkup(_ kind: PDFTextMarkupKind) {
@@ -285,7 +285,7 @@ struct PDFPreviewView: View {
         case .failed:
             UnsupportedDocumentView(
                 document: document,
-                systemImage: "exclamationmark.triangle",
+                icon: .warning,
                 title: isImage ? "Unable to open image" : "Unable to open PDF",
                 detail: "The file may be damaged, incomplete, or unavailable.",
                 theme: theme,
@@ -590,43 +590,6 @@ private struct PDFFreeTextFormattingCommand {
     let formatting: PDFFreeTextFormatting
 }
 
-/// The drawing tool's stroke width (design.md §10.7a), a form popover (§5.9): its title and value, then
-/// the shared slider, 210 wide with 12 padding.
-struct PDFStrokeWidthPopover: View {
-    @Binding var strokeWidth: Double
-    let theme: AppTheme
-    let zoomScale: Double
-
-    var body: some View {
-        VStack(alignment: .leading, spacing: MonknotMetrics.interfaceDensity(10, theme: theme, zoomScale: zoomScale)) {
-            HStack {
-                Text("Stroke Width")
-                    .font(MonknotTypography.panelTitle(theme: theme, zoomScale: zoomScale))
-                    .foregroundStyle(theme.foregroundColor)
-
-                Spacer(minLength: MonknotMetrics.interfaceDensity(12, theme: theme, zoomScale: zoomScale))
-
-                Text("\(Int(strokeWidth)) pt")
-                    .font(MonknotTypography.rowDetail(theme: theme, zoomScale: zoomScale))
-                    .monospacedDigit()
-                    .foregroundStyle(theme.tertiaryForegroundColor)
-            }
-
-            MonknotSlider(
-                title: "Stroke Width",
-                value: $strokeWidth,
-                range: 1...10,
-                step: 1,
-                valueDescription: "\(Int(strokeWidth)) points",
-                theme: theme,
-                zoomScale: zoomScale
-            )
-        }
-        .padding(MonknotMetrics.interfaceDensity(12, theme: theme, zoomScale: zoomScale))
-        .frame(width: MonknotMetrics.interfaceDensity(210, theme: theme, zoomScale: zoomScale))
-    }
-}
-
 /// A text box's style (design.md §10.7a): font and colour, size and emphasis, alignment, each the
 /// app's shared control, in a form popover (§5.9).
 struct PDFFreeTextFormattingPopover: View {
@@ -709,8 +672,8 @@ struct PDFFreeTextFormattingPopover: View {
     private var emphasisControls: some View {
         MonknotSegmentedControl(
             options: [
-                MonknotSegmentOption(id: "bold", systemImage: "bold", accessibilityLabel: "Bold"),
-                MonknotSegmentOption(id: "italic", systemImage: "italic", accessibilityLabel: "Italic")
+                MonknotSegmentOption(id: "bold", icon: .bold, accessibilityLabel: "Bold"),
+                MonknotSegmentOption(id: "italic", icon: .italic, accessibilityLabel: "Italic")
             ],
             toggled: Binding(
                 get: {
@@ -734,9 +697,9 @@ struct PDFFreeTextFormattingPopover: View {
     private var alignmentControls: some View {
         MonknotSegmentedControl(
             options: [
-                MonknotSegmentOption(id: "left", systemImage: "text.alignleft", accessibilityLabel: "Align Left"),
-                MonknotSegmentOption(id: "center", systemImage: "text.aligncenter", accessibilityLabel: "Align Center"),
-                MonknotSegmentOption(id: "right", systemImage: "text.alignright", accessibilityLabel: "Align Right")
+                MonknotSegmentOption(id: "left", icon: .alignLeft, accessibilityLabel: "Align Left"),
+                MonknotSegmentOption(id: "center", icon: .alignCenter, accessibilityLabel: "Align Center"),
+                MonknotSegmentOption(id: "right", icon: .alignRight, accessibilityLabel: "Align Right")
             ],
             selection: Binding(
                 get: {
@@ -795,7 +758,7 @@ private struct PDFAnnotationToolbar: View {
     let updateFreeTextFormatting: (PDFFreeTextFormatting) -> Void
 
     @State private var barWidth: CGFloat = 0
-    @State private var strokeWidthPopoverLayout: PDFToolbarLayout?
+    @State private var markupStyleLayout: PDFToolbarLayout?
     @State private var isFreeTextFormattingPresented = false
     @State private var freeTextFontFamilies: [String] = []
 
@@ -854,7 +817,7 @@ private struct PDFAnnotationToolbar: View {
         .disabled(!isDocumentAvailable)
         .onChange(of: interactionMode) { _, mode in
             if mode != .pen {
-                strokeWidthPopoverLayout = nil
+                markupStyleLayout = nil
             }
             if mode != .select {
                 isFreeTextFormattingPresented = false
@@ -914,7 +877,7 @@ private struct PDFAnnotationToolbar: View {
     private var navigatorButton: some View {
         // A panel toggle: the open navigator shows its own state, so the button never lights up.
         MonknotIconButton(
-            systemImage: MonknotWorkspaceIcons.pdfNavigator,
+            icon: .pageStrip,
             label: isNavigatorPresented ? "Hide PDF Navigator" : "Show PDF Navigator",
             theme: theme,
             zoomScale: zoomScale,
@@ -942,7 +905,7 @@ private struct PDFAnnotationToolbar: View {
 
     private var undoButton: some View {
         MonknotIconButton(
-            systemImage: "arrow.uturn.backward",
+            icon: .undo,
             label: "Undo",
             theme: theme,
             zoomScale: zoomScale,
@@ -953,7 +916,7 @@ private struct PDFAnnotationToolbar: View {
 
     private var redoButton: some View {
         MonknotIconButton(
-            systemImage: "arrow.uturn.forward",
+            icon: .redo,
             label: "Redo",
             theme: theme,
             zoomScale: zoomScale,
@@ -981,7 +944,7 @@ private struct PDFAnnotationToolbar: View {
     private var modeControl: some View {
         MonknotSegmentedControl(
             options: modes.map {
-                MonknotSegmentOption(id: $0.toolbarID, systemImage: $0.systemImage, accessibilityLabel: $0.title)
+                MonknotSegmentOption(id: $0.toolbarID, icon: $0.icon, accessibilityLabel: $0.title)
             },
             selection: modeSelection,
             theme: theme,
@@ -997,7 +960,7 @@ private struct PDFAnnotationToolbar: View {
             label: "Annotation Tool",
             selection: modeSelection,
             items: modes.map {
-                MonknotPopUpItem(id: $0.toolbarID, title: $0.title, systemImage: $0.systemImage)
+                MonknotPopUpItem(id: $0.toolbarID, title: $0.title, icon: $0.icon)
             },
             actions: [MonknotPopUpAction(title: "Add Text Box", action: addFreeText)],
             theme: theme,
@@ -1005,7 +968,7 @@ private struct PDFAnnotationToolbar: View {
             leadingPaddingBase: 8
         ) { shown in
             MonknotPopUpGlyph(
-                systemImage: PDFAnnotationInteractionMode(toolbarID: shown)?.systemImage ?? interactionMode.systemImage,
+                icon: PDFAnnotationInteractionMode(toolbarID: shown)?.icon ?? interactionMode.icon,
                 theme: theme,
                 zoomScale: zoomScale
             )
@@ -1018,7 +981,7 @@ private struct PDFAnnotationToolbar: View {
     private var markupButtons: some View {
         if !isImage {
             MonknotIconButton(
-                systemImage: "highlighter",
+                icon: .highlighter,
                 label: "Highlight Selection",
                 theme: theme,
                 zoomScale: zoomScale
@@ -1026,7 +989,7 @@ private struct PDFAnnotationToolbar: View {
                 runMarkup(.highlight)
             }
             MonknotIconButton(
-                systemImage: "underline",
+                icon: .underline,
                 label: "Underline Selection",
                 theme: theme,
                 zoomScale: zoomScale
@@ -1034,7 +997,7 @@ private struct PDFAnnotationToolbar: View {
                 runMarkup(.underline)
             }
             MonknotIconButton(
-                systemImage: "strikethrough",
+                icon: .strikethrough,
                 label: "Strike Through Selection",
                 theme: theme,
                 zoomScale: zoomScale
@@ -1043,7 +1006,7 @@ private struct PDFAnnotationToolbar: View {
             }
         }
         MonknotIconButton(
-            systemImage: "character.textbox",
+            icon: .textBox,
             label: "Add Text Box",
             theme: theme,
             zoomScale: zoomScale
@@ -1073,67 +1036,30 @@ private struct PDFAnnotationToolbar: View {
         }
     }
 
+    /// Each of the bar's layouts has its own button, so the popover belongs to the one it opened from.
     private func colorPopUp(_ layout: PDFToolbarLayout, offersStrokeWidth: Bool) -> some View {
-        MonknotPopUpButton(
-            label: offersStrokeWidth ? "Annotation Style" : "Markup Color",
-            selection: Binding(
-                get: { selectedColor.id },
-                set: { id in
-                    if let color = PDFAnnotationPaletteColor.all.first(where: { $0.id == id }) {
-                        selectedColor = color
+        PDFMarkupStyleButton(
+            color: $selectedColor,
+            strokeWidth: offersStrokeWidth ? $strokeWidth : nil,
+            isPresented: Binding(
+                get: { markupStyleLayout == layout },
+                set: { isPresented in
+                    if isPresented {
+                        markupStyleLayout = layout
+                    } else if markupStyleLayout == layout {
+                        markupStyleLayout = nil
                     }
                 }
             ),
-            items: PDFAnnotationPaletteColor.all.map {
-                MonknotPopUpItem(id: $0.id, title: $0.name, swatch: $0.color)
-            },
-            actions: offersStrokeWidth
-                ? [MonknotPopUpAction(title: "Stroke Width…") { strokeWidthPopoverLayout = layout }]
-                : [],
-            theme: theme,
-            zoomScale: zoomScale,
-            leadingPaddingBase: 8,
-            // Holds `press` while Stroke Width shows, as while its menu does (design.md §5.1).
-            isOpen: offersStrokeWidth && strokeWidthPopoverLayout == layout
-        ) { shown in
-            MonknotColorSwatch(
-                color: (PDFAnnotationPaletteColor.all.first { $0.id == shown } ?? selectedColor).color,
-                theme: theme,
-                zoomScale: zoomScale
-            )
-        }
-        .accessibilityValue(
-            offersStrokeWidth ? "\(selectedColor.name), \(Int(strokeWidth)) point stroke" : selectedColor.name
-        )
-        .monknotPopover(
-            isPresented: strokeWidthPopoverBinding(for: layout),
-            label: "Stroke Width",
             theme: theme,
             zoomScale: zoomScale
-        ) {
-            strokeWidthPopoverContent
-        }
-    }
-
-    private func strokeWidthPopoverBinding(for layout: PDFToolbarLayout) -> Binding<Bool> {
-        Binding(
-            get: { strokeWidthPopoverLayout == layout },
-            set: { isPresented in
-                if !isPresented, strokeWidthPopoverLayout == layout {
-                    strokeWidthPopoverLayout = nil
-                }
-            }
         )
-    }
-
-    private var strokeWidthPopoverContent: some View {
-        PDFStrokeWidthPopover(strokeWidth: $strokeWidth, theme: theme, zoomScale: zoomScale)
     }
 
     /// Opens the text box's style; its popover shows as the button's open state (design.md §5.1).
     private var freeTextStyleButton: some View {
         MonknotIconButton(
-            systemImage: "textformat",
+            icon: .textStyle,
             label: "Text Style",
             theme: theme,
             zoomScale: zoomScale,
@@ -1180,28 +1106,28 @@ private struct PDFAnnotationToolbar: View {
     /// What a narrower layout took out of the bar.
     private func moreMenu(_ layout: PDFToolbarLayout) -> some View {
         var commands = [[
-            MonknotPopUpAction(title: "Undo", systemImage: "arrow.uturn.backward", isEnabled: canUndo, action: undo),
-            MonknotPopUpAction(title: "Redo", systemImage: "arrow.uturn.forward", isEnabled: canRedo, action: redo)
+            MonknotPopUpAction(title: "Undo", icon: .undo, isEnabled: canUndo, action: undo),
+            MonknotPopUpAction(title: "Redo", icon: .redo, isEnabled: canRedo, action: redo)
         ]]
         if layout == .tight {
             commands.append(modes.map { mode in
                 MonknotPopUpAction(
                     title: mode.title,
-                    systemImage: mode.systemImage,
+                    icon: mode.icon,
                     isEnabled: isMarkupSupported,
                     isChecked: mode == interactionMode
                 ) { interactionMode = mode }
-            } + [MonknotPopUpAction(title: "Add Text Box", systemImage: "character.textbox", isEnabled: isMarkupSupported, action: addFreeText)])
+            } + [MonknotPopUpAction(title: "Add Text Box", icon: .textBox, isEnabled: isMarkupSupported, action: addFreeText)])
         }
         if layout == .minimal || layout.isNarrow, !isImage {
             commands.append([
-                MonknotPopUpAction(title: "Highlight Selection", systemImage: "highlighter", isEnabled: isMarkupSupported) {
+                MonknotPopUpAction(title: "Highlight Selection", icon: .highlighter, isEnabled: isMarkupSupported) {
                     runMarkup(.highlight)
                 },
-                MonknotPopUpAction(title: "Underline Selection", systemImage: "underline", isEnabled: isMarkupSupported) {
+                MonknotPopUpAction(title: "Underline Selection", icon: .underline, isEnabled: isMarkupSupported) {
                     runMarkup(.underline)
                 },
-                MonknotPopUpAction(title: "Strike Through Selection", systemImage: "strikethrough", isEnabled: isMarkupSupported) {
+                MonknotPopUpAction(title: "Strike Through Selection", icon: .strikethrough, isEnabled: isMarkupSupported) {
                     runMarkup(.strikeOut)
                 }
             ])
@@ -1210,20 +1136,20 @@ private struct PDFAnnotationToolbar: View {
             commands.append([
                 MonknotPopUpAction(
                     title: isNavigatorPresented ? "Hide PDF Navigator" : "Show PDF Navigator",
-                    systemImage: MonknotWorkspaceIcons.pdfNavigator,
+                    icon: .pageStrip,
                     action: toggleNavigator
                 )
             ])
             commands.append(PDFPageAppearance.allCases.map { appearance in
                 MonknotPopUpAction(
                     title: "\(appearance.title) Pages",
-                    systemImage: appearance.systemImage,
+                    icon: appearance.icon,
                     isChecked: appearance == pageAppearance
                 ) { pageAppearance = appearance }
             })
         }
         return MonknotMenuButton(
-            systemImage: "ellipsis",
+            icon: .more,
             label: isImage ? "More Image Actions" : "More PDF Actions",
             theme: theme,
             zoomScale: zoomScale,
@@ -1247,7 +1173,7 @@ private struct PDFAnnotationToolbar: View {
                 }
             ),
             items: PDFPageAppearance.allCases.map {
-                MonknotPopUpItem(id: $0.rawValue, title: $0.title, systemImage: $0.systemImage)
+                MonknotPopUpItem(id: $0.rawValue, title: $0.title, icon: $0.icon)
             },
             theme: theme,
             zoomScale: zoomScale,
@@ -1257,7 +1183,7 @@ private struct PDFAnnotationToolbar: View {
             onCancelPreview: { previewedPageAppearance = nil }
         ) { shown in
             MonknotPopUpGlyph(
-                systemImage: (PDFPageAppearance(rawValue: shown) ?? pageAppearance).systemImage,
+                icon: (PDFPageAppearance(rawValue: shown) ?? pageAppearance).icon,
                 theme: theme,
                 zoomScale: zoomScale
             )
@@ -1269,7 +1195,7 @@ private struct PDFAnnotationToolbar: View {
     /// is (design.md §1.3, §10.2).
     private var saveButton: some View {
         MonknotIconButton(
-            systemImage: MonknotWorkspaceIcons.save,
+            icon: .save,
             label: isImage ? "Save Image" : "Save PDF",
             theme: theme,
             zoomScale: zoomScale,
@@ -1337,12 +1263,12 @@ private extension PDFAnnotationInteractionMode {
         }
     }
 
-    var systemImage: String {
+    var icon: MonknotIcon {
         switch self {
-        case .select: return "cursorarrow"
-        case .highlighter: return "highlighter"
-        case .pen: return "pencil.tip"
-        case .eraser: return "eraser"
+        case .select: return .select
+        case .highlighter: return .highlighter
+        case .pen: return .pen
+        case .eraser: return .eraser
         }
     }
 
@@ -1718,17 +1644,17 @@ struct PDFNavigatorSectionControl: View {
         [
             MonknotSegmentOption(
                 id: PDFNavigatorSection.pages.controlID,
-                systemImage: "rectangle.stack",
+                icon: .pages,
                 accessibilityLabel: "Pages"
             ),
             MonknotSegmentOption(
                 id: PDFNavigatorSection.outline.controlID,
-                systemImage: MonknotWorkspaceIcons.outline,
+                icon: .outline,
                 accessibilityLabel: "Outline"
             ),
             MonknotSegmentOption(
                 id: PDFNavigatorSection.annotations.controlID,
-                systemImage: "note.text",
+                icon: .comments,
                 accessibilityLabel: "Annotations"
             )
         ]
@@ -4347,11 +4273,11 @@ final class PDFPageAppearanceLens: NSView {
 
 extension PDFPageAppearance {
     /// A brightness scale: the brightness keys' two suns, then a moon.
-    var systemImage: String {
+    var icon: MonknotIcon {
         switch self {
-        case .original: return "sun.max"
-        case .dim: return "sun.min"
-        case .dark: return "moon"
+        case .original: return .brightPage
+        case .dim: return .dimPage
+        case .dark: return .darkPage
         }
     }
 
@@ -6560,24 +6486,19 @@ private enum PDFAnnotationToolCursor {
         }
     }
 
-    private static let pen = symbolCursor(systemName: "pencil.tip", fallback: .crosshair, hotSpot: CGPoint(x: 3, y: 21))
-    private static let eraser = symbolCursor(systemName: "eraser", fallback: .pointingHand, hotSpot: CGPoint(x: 5, y: 18))
+    private static let pen = cursor(.pen, hotSpot: CGPoint(x: 5, y: 19))
+    private static let eraser = cursor(.eraser, hotSpot: CGPoint(x: 7, y: 18))
 
-    private static func symbolCursor(systemName: String, fallback: NSCursor, hotSpot: CGPoint) -> NSCursor {
-        guard let symbol = NSImage(systemSymbolName: systemName, accessibilityDescription: nil) else {
-            return fallback
+    /// The tool's glyph in black on a white edge, so it shows on a white page, a dark one and a photo.
+    private static func cursor(_ icon: MonknotIcon, hotSpot: CGPoint) -> NSCursor {
+        let image = NSImage(size: NSSize(width: 24, height: 24), flipped: true) { bounds in
+            guard let context = NSGraphicsContext.current?.cgContext else { return false }
+            let box = bounds.insetBy(dx: 1, dy: 1)
+            for (color, lineWidth) in [(CGColor.white, 4.0), (CGColor.black, 1.5)] {
+                MonknotIconRenderer.draw(icon, in: box, lineWidth: lineWidth, color: color, context: context)
+            }
+            return true
         }
-
-        let image = NSImage(size: NSSize(width: 24, height: 24))
-        image.lockFocus()
-        NSColor.labelColor.set()
-        symbol.draw(
-            in: NSRect(x: 2, y: 2, width: 20, height: 20),
-            from: .zero,
-            operation: .sourceOver,
-            fraction: 1
-        )
-        image.unlockFocus()
         return NSCursor(image: image, hotSpot: hotSpot)
     }
 }
@@ -6614,29 +6535,6 @@ private struct PDFTextMarkupCommand: Equatable {
     let serial: Int
     let kind: PDFTextMarkupKind
     let color: PDFAnnotationPaletteColor
-}
-
-private struct PDFAnnotationPaletteColor: Identifiable, Equatable {
-    let id: String
-    let name: String
-    let hex: String
-
-    var color: Color {
-        Color(hex: hex)
-    }
-
-    var nsColor: NSColor {
-        NSColor(hex: hex)
-    }
-
-    static let yellow = PDFAnnotationPaletteColor(id: "yellow", name: "Yellow", hex: "#ffd84d")
-    static let green = PDFAnnotationPaletteColor(id: "green", name: "Green", hex: "#76d672")
-    static let blue = PDFAnnotationPaletteColor(id: "blue", name: "Blue", hex: "#66b8ff")
-    static let pink = PDFAnnotationPaletteColor(id: "pink", name: "Pink", hex: "#ff6fae")
-    static let red = PDFAnnotationPaletteColor(id: "red", name: "Red", hex: "#ef5350")
-    static let graphite = PDFAnnotationPaletteColor(id: "graphite", name: "Graphite", hex: "#d8dee9")
-
-    static let all: [PDFAnnotationPaletteColor] = [.yellow, .green, .blue, .pink, .red, .graphite]
 }
 
 private enum PDFAnnotationOperationError: LocalizedError {

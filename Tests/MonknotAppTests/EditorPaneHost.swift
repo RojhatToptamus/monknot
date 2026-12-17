@@ -55,6 +55,8 @@ struct EditorPaneHost: View {
                 switch change {
                 case .htmlPreviewScrollPosition(let position):
                     model.viewportStates[documentID, default: DocumentViewportState()].htmlPreviewScrollPosition = position
+                case .htmlPreviewZoom(let zoom):
+                    model.viewportStates[documentID, default: DocumentViewportState()].htmlPreviewZoom = zoom
                 case .htmlPreviewFragment(let fragment):
                     model.viewportStates[documentID, default: DocumentViewportState()].htmlPreviewFragment = fragment
                 default:

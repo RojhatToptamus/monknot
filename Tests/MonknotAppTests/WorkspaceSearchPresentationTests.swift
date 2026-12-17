@@ -102,6 +102,20 @@ final class WorkspaceSearchPresentationTests: XCTestCase {
         XCTAssertEqual(early.text, "review the draft", "A match near the start leaves the line whole")
     }
 
+    /// A result reads as text: no Markdown marker before it and no half of a word where it is cut.
+    func testSnippetDropsTheLinesMarkerAndCutsBetweenWords() {
+        for (line, shown) in [
+            ("## Field notes", "Field notes"), ("- [ ] Send the notes", "Send the notes"), ("> 12. of notes", "12. of notes"),
+            ("A paragraph of notes for section 4", "…of notes for section 4"), ("notes - # -", "notes - # -"),
+        ] {
+            let snippet = WorkspaceSearchSnippet.make(preview: line, query: "notes", options: MonknotSearchOptions(), occurrence: 0)
+            XCTAssertEqual(snippet.text, shown)
+            XCTAssertEqual(snippet.match.map { String(snippet.text[$0]) }, "notes", line)
+        }
+        let marker = WorkspaceSearchSnippet.make(preview: "# Title", query: "#", options: MonknotSearchOptions(), occurrence: 0)
+        XCTAssertEqual(marker.text, "# Title", "A search for the marker shows it")
+    }
+
     func testSearchCapturesDirtyTextAndRejectsCancelledStaleResults() async throws {
         let root = try makeTemporaryDirectory()
         let noteURL = root.appendingPathComponent("Note.md")

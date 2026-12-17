@@ -93,6 +93,7 @@ public struct MarkdownRenderService: Sendable {
           <style>
         \(stylesheet)
         \(Self.legacyScrollbarCSS)
+        \(Self.glyphCSS)
         \(editorStyle)
         \(cssVariables)
           </style>
@@ -215,7 +216,8 @@ public struct MarkdownRenderService: Sendable {
             ("--danger", theme.semanticColors.diffRemoved),
             ("--ok", theme.semanticColors.diffAdded),
             ("--skill", theme.semanticColors.skill),
-            ("--task-check", taskCheckImage(color: theme.onAccentForegroundHex)),
+            // A tick in the colour that reads on the accent, its line the box's own 1.5.
+            ("--task-check", MonknotIconArtwork.cssImage(.check, lineWidth: 2.8, color: theme.onAccentForegroundHex)),
             // The editor's fills and floating surfaces, from the values the native chrome uses
             // (design.md §1.2, §2.1): a highlighted menu row takes a native menu row's `selected` fill.
             ("--mk-hover", inkMix(theme.foreground, theme.hoverInkOpacity)),
@@ -275,16 +277,15 @@ public struct MarkdownRenderService: Sendable {
         """
     }()
 
-    /// The tick drawn inside a checked task box, in the colour that reads on the accent. The SVG
-    /// namespace is a name, not an address; its colon is percent-encoded so the page holds no
-    /// `http:` at all (the preview loads nothing from the network).
-    private func taskCheckImage(color: String) -> String {
-        let stroke = color.replacingOccurrences(of: "#", with: "%23")
-        let svg = "<svg xmlns='http%3A//www.w3.org/2000/svg' viewBox='0 0 12 12'>"
-            + "<path d='M2.6 6.3l2.3 2.3 4.6-5' fill='none' stroke='\(stroke)' stroke-width='1.8' "
-            + "stroke-linecap='round' stroke-linejoin='round'/></svg>"
-        return "url(\"data:image/svg+xml;charset=utf-8,\(svg)\")"
-    }
+    /// The glyphs the page's own stylesheets draw, from the app's set (design.md §8.9): the block
+    /// handles at 16 points with the set's 1.25 line, and a toggle's triangle.
+    static let glyphCSS = """
+        :root {
+          --mk-glyph-plus: \(MonknotIconArtwork.cssImage(.plus, lineWidth: 1.25 / 16 * MonknotIconArtwork.gridSize));
+          --mk-glyph-grip: \(MonknotIconArtwork.cssImage(.grip, lineWidth: 0));
+          --mk-glyph-disclosure: \(MonknotIconArtwork.cssImage(.disclosure, lineWidth: 0));
+        }
+        """
 
     private func fontStack(preferred: String?, fallback: String) -> String {
         guard let preferred, !preferred.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else {

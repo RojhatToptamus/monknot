@@ -449,40 +449,47 @@ struct EditorPaneView: View {
         let hasText = !store.isDocumentLoading && !store.hasLoadFailure(for: selectedDocument)
         let documentID = selectedDocument.id
         let viewportState = storedViewportState(documentID)
-        return HTMLPreviewView(
-            fileURL: URL(fileURLWithPath: documentID),
-            source: HTMLPreviewSource(
-                text: hasText ? store.documentText : nil,
-                hasUnsavedChanges: store.hasUnsavedChanges,
-                fileSignature: store.selectedDocumentSignature
-            ),
-            resourceRoot: store.workspaceURL,
+        return HTMLPageZoomContainer(
+            initialZoom: viewportState?.htmlPreviewZoom,
             theme: theme,
             zoomScale: zoomScale,
-            scrollPosition: viewportState?.htmlPreviewScrollPosition,
-            fragment: viewportState?.htmlPreviewFragment,
-            syncScrollEnabled: isSplitViewEnabled,
-            syncScrollTargetLine: previewSyncLine,
-            sourceLineCount: isSplitViewEnabled ? HTMLScrollSync.totalLines(in: store.documentText) : 1,
-            searchState: $documentSearch,
-            searchOptions: searchOptions,
-            onOpenLink: { destination in
-                onMarkdownPreviewLinkRequest(MarkdownPreviewLinkRequest(
-                    identity: MarkdownPreviewRenderIdentity(documentID: documentID, renderID: 0),
-                    kind: .markdown,
-                    destination: destination
-                ))
-            },
-            onScrollPositionChange: { position in
-                updateViewportState(documentID, .htmlPreviewScrollPosition(position))
-            },
-            onFragmentChange: { fragment in
-                updateViewportState(documentID, .htmlPreviewFragment(fragment))
-            },
-            onVisibleSourceLineChange: { line in
-                syncSourceScroll(to: line)
-            }
-        )
+            onChange: { updateViewportState(documentID, .htmlPreviewZoom($0)) }
+        ) { zoom in
+            HTMLPreviewView(
+                fileURL: URL(fileURLWithPath: documentID),
+                source: HTMLPreviewSource(
+                    text: hasText ? store.documentText : nil,
+                    hasUnsavedChanges: store.hasUnsavedChanges,
+                    fileSignature: store.selectedDocumentSignature
+                ),
+                resourceRoot: store.workspaceURL,
+                theme: theme,
+                zoom: zoom,
+                scrollPosition: viewportState?.htmlPreviewScrollPosition,
+                fragment: viewportState?.htmlPreviewFragment,
+                syncScrollEnabled: isSplitViewEnabled,
+                syncScrollTargetLine: previewSyncLine,
+                sourceLineCount: isSplitViewEnabled ? HTMLScrollSync.totalLines(in: store.documentText) : 1,
+                searchState: $documentSearch,
+                searchOptions: searchOptions,
+                onOpenLink: { destination in
+                    onMarkdownPreviewLinkRequest(MarkdownPreviewLinkRequest(
+                        identity: MarkdownPreviewRenderIdentity(documentID: documentID, renderID: 0),
+                        kind: .markdown,
+                        destination: destination
+                    ))
+                },
+                onScrollPositionChange: { position in
+                    updateViewportState(documentID, .htmlPreviewScrollPosition(position))
+                },
+                onFragmentChange: { fragment in
+                    updateViewportState(documentID, .htmlPreviewFragment(fragment))
+                },
+                onVisibleSourceLineChange: { line in
+                    syncSourceScroll(to: line)
+                }
+            )
+        }
         // A page of its own per document, so leaving a tab ends its page.
         .id(documentID)
     }
@@ -807,7 +814,7 @@ private final class NotebookMarkdownCache {
 struct UnsupportedDocumentView: View {
     let document: WorkspaceDocument
     /// The file's name and "can't show" unless the caller says what went wrong.
-    var systemImage = "doc"
+    var icon = MonknotIcon.page
     var title: String?
     var detail = "Monknot can't show this kind of file."
     let theme: AppTheme
@@ -829,7 +836,7 @@ struct UnsupportedDocumentView: View {
 
     var body: some View {
         MonknotEmptyState(
-            systemImage: systemImage,
+            icon: icon,
             title: title ?? document.displayName,
             detail: detail,
             theme: theme,
@@ -848,7 +855,7 @@ struct UnsupportedDocumentView: View {
                 }
                 MonknotActionButton(
                     title: "Reveal in Finder",
-                    systemImage: MonknotWorkspaceIcons.revealInFinder,
+                    icon: .revealInFinder,
                     role: defaultApplicationName == nil ? .secondary : .quiet,
                     theme: theme,
                     zoomScale: zoomScale
@@ -901,9 +908,9 @@ private struct EmptyDetailView: View {
 
     var body: some View {
         MonknotEmptyState(
-            systemImage: hasWorkspace && !isLoadingWorkspace ? "doc.text" : MonknotWorkspaceIcons.openFolder,
+            icon: hasWorkspace && !isLoadingWorkspace ? .note : .folder,
             title: title,
-            detail: detail,
+            detail: nil,
             theme: theme,
             zoomScale: zoomScale
         ) {
@@ -953,18 +960,6 @@ private struct EmptyDetailView: View {
             return "This workspace is empty"
         }
         return hasWorkspace ? "No document open" : "No workspace open"
-    }
-
-    private var detail: String {
-        if isLoadingWorkspace {
-            return "Reading files…"
-        }
-        if canBootstrapStarterWorkspace {
-            return "Create a note to start writing."
-        }
-        return hasWorkspace
-            ? "Choose a file in the sidebar, or create a note."
-            : "Open a folder of Markdown, text and PDF files."
     }
 }
 

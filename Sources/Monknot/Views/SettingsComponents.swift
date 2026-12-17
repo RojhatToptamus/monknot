@@ -91,7 +91,6 @@ struct SettingsStepperRow: View {
     let theme: AppTheme
     let zoomScale: Double
     let title: String
-    let detail: String
     var showsDivider: Bool = true
     @Binding var value: Double
     let range: ClosedRange<Double>
@@ -99,7 +98,7 @@ struct SettingsStepperRow: View {
     var suffix = "px"
 
     var body: some View {
-        SettingsRow(theme: theme, zoomScale: zoomScale, title: title, detail: detail, showsDivider: showsDivider) {
+        SettingsRow(theme: theme, zoomScale: zoomScale, title: title, showsDivider: showsDivider) {
             MonknotStepper(
                 title: title,
                 value: $value,
@@ -110,7 +109,6 @@ struct SettingsStepperRow: View {
                 theme: theme,
                 zoomScale: zoomScale
             )
-            .accessibilityHint(detail)
         }
     }
 
@@ -126,7 +124,6 @@ struct SettingsSliderRow: View {
     let theme: AppTheme
     let zoomScale: Double
     let title: String
-    var detail: String? = nil
     var showsDivider: Bool = true
     @Binding var value: Double
     let range: ClosedRange<Double>
@@ -137,14 +134,13 @@ struct SettingsSliderRow: View {
     }
 
     var body: some View {
-        SettingsRow(theme: theme, zoomScale: zoomScale, title: title, detail: detail, showsDivider: showsDivider) {
+        SettingsRow(theme: theme, zoomScale: zoomScale, title: title, showsDivider: showsDivider) {
             HStack(spacing: scaled(10)) {
                 MonknotSlider(
                     title: title,
                     value: $value,
                     range: range,
                     valueDescription: "\(Int(value.rounded()))\(suffix)",
-                    hint: detail,
                     theme: theme,
                     zoomScale: zoomScale
                 )
@@ -296,6 +292,20 @@ struct EditableThemeColorRow: View {
         }
 
         return normalized
+    }
+}
+
+// MARK: - Groups
+
+/// The space between two groups whose rows need no heading (design.md §12).
+struct SettingsGroupGap: View {
+    let theme: AppTheme
+    let zoomScale: Double
+
+    var body: some View {
+        Color.clear
+            .frame(height: MonknotMetrics.interfaceDensity(16, theme: theme, zoomScale: zoomScale))
+            .accessibilityHidden(true)
     }
 }
 

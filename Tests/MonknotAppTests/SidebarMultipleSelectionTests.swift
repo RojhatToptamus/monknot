@@ -279,6 +279,8 @@ final class SidebarMultipleSelectionTests: FileOperationsTestCase {
         for row in ["c.md", "Archive"] {
             f.harness.perform("Move to Trash", in: try menu(row))
             await idle(f.store)
+            // The rows below take their new places before the next one is clicked.
+            await f.harness.waitUntilLaidOut()
         }
         XCTAssertNil(f.store.errorMessage)
         XCTAssertEqual(names("", in: f.root), ["docs", "a.md", "b.md", "d.md"])

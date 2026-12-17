@@ -322,7 +322,6 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             item.target = self
             item.representedObject = workspace.path
             item.toolTip = workspace.path
-            item.image = icon(forWorkspacePath: workspace.path)
             menu.addItem(item)
         }
 
@@ -416,11 +415,5 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             return FileManager.default.fileExists(atPath: entry.path, isDirectory: &isDirectory) &&
                 isDirectory.boolValue
         }
-    }
-
-    private func icon(forWorkspacePath path: String) -> NSImage {
-        let icon = NSWorkspace.shared.icon(forFile: path)
-        icon.size = NSSize(width: 16, height: 16)
-        return icon
     }
 }

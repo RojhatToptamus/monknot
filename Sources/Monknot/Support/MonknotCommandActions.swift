@@ -553,7 +553,7 @@ struct MonknotCommandMenu: Commands {
             Divider()
 
             Button("Zoom In") {
-                if !MonknotNativePDFZoomCommand.performIfFocused(.zoomIn) {
+                if !MonknotPageZoomCommand.perform(.zoomIn) {
                     actions?.zoomIn()
                 }
             }
@@ -561,7 +561,7 @@ struct MonknotCommandMenu: Commands {
             .disabled(actions == nil)
 
             Button("Zoom Out") {
-                if !MonknotNativePDFZoomCommand.performIfFocused(.zoomOut) {
+                if !MonknotPageZoomCommand.perform(.zoomOut) {
                     actions?.zoomOut()
                 }
             }
@@ -569,7 +569,7 @@ struct MonknotCommandMenu: Commands {
             .disabled(actions == nil)
 
             Button("Actual Size") {
-                if !MonknotNativePDFZoomCommand.performIfFocused(.actualSize) {
+                if !MonknotPageZoomCommand.perform(.actualSize) {
                     actions?.resetZoom()
                 }
             }

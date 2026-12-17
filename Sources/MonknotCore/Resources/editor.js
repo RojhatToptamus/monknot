@@ -5825,8 +5825,8 @@
     document.body.appendChild(layer);
   }
 
-  /// An SF Symbol drawn by the app; `context` picks its size: "menu" beside a label (15),
-  /// "tool" alone in a button (17), "small" for a check or a chevron (the chrome's 10 semibold).
+  /// A `MonknotIcon` drawn by the app; `context` picks its size: "menu" beside a label, "tool" alone
+  /// in a button, "small" for a check or a chevron (`MarkdownEditorIconAssets`).
   function icon(name, context = "menu") {
     const span = document.createElement("span");
     span.className = "mk-icon";
@@ -5852,7 +5852,7 @@
   }
 
   /// Glyphs drawn by a pseudo-element (a callout title's chevron), which reach it as a variable.
-  const CSS_ICONS = { "--mk-chevron-down": "small:chevron.down" };
+  const CSS_ICONS = { "--mk-chevron-down": "small:chevronDown" };
 
   function setIcons(map) {
     icons = map && typeof map === "object" ? map : {};
@@ -6002,7 +6002,7 @@
     if (options.searchField) {
       const header = document.createElement("div");
       header.className = "mk-menu-search";
-      header.appendChild(icon("magnifyingglass"));
+      header.appendChild(icon("search"));
       field = document.createElement("input");
       field.type = "text";
       field.placeholder = options.searchPlaceholder || "Search";
@@ -6022,19 +6022,6 @@
       window.clearTimeout(scrollingTimer);
       scrollingTimer = window.setTimeout(() => list.classList.remove("mk-scrolling"), 700);
     }, { passive: true });
-    if (options.footer) {
-      const footer = document.createElement("div");
-      footer.className = "mk-menu-footer";
-      footer.setAttribute("aria-hidden", "true");
-      for (const [keys, action] of options.footer) {
-        const pair = document.createElement("span");
-        const key = document.createElement("kbd");
-        key.textContent = keys;
-        pair.append(key, document.createTextNode(action));
-        footer.appendChild(pair);
-      }
-      element.appendChild(footer);
-    }
     layer.appendChild(element);
     const state = { items: [], visible: [], index: 0, open: false, query: "", preference: "below", align: "caret", owner: null, follow: null };
     let hoverTimer = 0;
@@ -6106,14 +6093,14 @@
         if (item.checked || checkable) {
           const check = document.createElement("span");
           check.className = item.checked ? "mk-row-check" : "mk-row-check mk-row-unchecked";
-          check.appendChild(icon("checkmark", "small"));
+          check.appendChild(icon("check", "small"));
           row.appendChild(check);
         }
         if (item.submenu) {
           row.setAttribute("aria-haspopup", "listbox");
           const more = document.createElement("span");
           more.className = "mk-row-more";
-          more.appendChild(icon("chevron.right", "small"));
+          more.appendChild(icon("chevronRight", "small"));
           row.appendChild(more);
         }
         row.addEventListener("mousedown", (event) => event.preventDefault());
@@ -6358,49 +6345,49 @@
   /// The slash menu: Notion's block menu, less what a Markdown file cannot hold (databases,
   /// columns, synced blocks, embeds). Each row's hint is the Markdown to type instead.
   const SLASH_COMMANDS = [
-    { id: "text", label: "Text", icon: "textformat", group: "Basic blocks", keywords: ["paragraph", "plain", "body"] },
+    { id: "text", label: "Text", icon: "textStyle", group: "Basic blocks", keywords: ["paragraph", "plain", "body"] },
     { id: "h1", label: "Heading 1", tag: "H1", hint: "#", group: "Basic blocks", keywords: ["title", "h1", "large", "big"] },
     { id: "h2", label: "Heading 2", tag: "H2", hint: "##", group: "Basic blocks", keywords: ["subtitle", "h2", "medium"] },
     { id: "h3", label: "Heading 3", tag: "H3", hint: "###", group: "Basic blocks", keywords: ["h3", "small"] },
-    { id: "bullet", label: "Bulleted list", icon: "list.bullet", hint: "-", group: "Basic blocks", keywords: ["unordered", "ul", "bullet", "points"] },
-    { id: "numbered", label: "Numbered list", icon: "list.number", hint: "1.", group: "Basic blocks", keywords: ["ordered", "ol", "numbers", "steps"] },
+    { id: "bullet", label: "Bulleted list", icon: "bulletedList", hint: "-", group: "Basic blocks", keywords: ["unordered", "ul", "bullet", "points"] },
+    { id: "numbered", label: "Numbered list", icon: "numberedList", hint: "1.", group: "Basic blocks", keywords: ["ordered", "ol", "numbers", "steps"] },
     { id: "todo", label: "To-do list", icon: "checklist", hint: "[]", group: "Basic blocks", keywords: ["task", "todo", "checkbox", "check"] },
-    { id: "toggle", label: "Toggle list", icon: "chevron.right.square", group: "Basic blocks", keywords: ["details", "collapse", "expand", "disclosure", "summary"] },
-    { id: "page", label: "Page", icon: "doc", group: "Basic blocks", keywords: ["new", "note", "file", "subpage", "document"] },
-    { id: "callout", label: "Callout", icon: "text.bubble", group: "Basic blocks", keywords: ["note", "tip", "warning", "important", "caution", "alert", "admonition"] },
-    { id: "quote", label: "Quote", icon: "text.quote", hint: ">", group: "Basic blocks", keywords: ["blockquote", "citation"] },
-    { id: "table", label: "Table", icon: "tablecells", group: "Basic blocks", keywords: ["grid", "columns", "rows", "spreadsheet"] },
-    { id: "divider", label: "Divider", icon: "minus", hint: "---", group: "Basic blocks", keywords: ["line", "separator", "hr", "horizontal rule"] },
-    { id: "pageLink", label: "Link to page", icon: "arrow.up.right.square", hint: "[[", group: "Basic blocks", keywords: ["wikilink", "note", "reference", "mention"] },
-    { id: "image", label: "Image", icon: "photo", group: "Media", keywords: ["picture", "photo", "png", "jpg", "screenshot"] },
-    { id: "video", label: "Video", icon: "play.rectangle", group: "Media", keywords: ["movie", "mp4", "mov", "clip"] },
-    { id: "audio", label: "Audio", icon: "speaker.wave.2", group: "Media", keywords: ["sound", "music", "mp3", "recording", "podcast"] },
-    { id: "code", label: "Code", icon: "chevron.left.forwardslash.chevron.right", hint: "```", group: "Media", keywords: ["code block", "snippet", "pre", "program", "fence"] },
-    { id: "file", label: "File", icon: "paperclip", group: "Media", keywords: ["attachment", "upload", "document", "pdf"] },
+    { id: "toggle", label: "Toggle list", icon: "toggleList", group: "Basic blocks", keywords: ["details", "collapse", "expand", "disclosure", "summary"] },
+    { id: "page", label: "Page", icon: "page", group: "Basic blocks", keywords: ["new", "note", "file", "subpage", "document"] },
+    { id: "callout", label: "Callout", icon: "callout", group: "Basic blocks", keywords: ["note", "tip", "warning", "important", "caution", "alert", "admonition"] },
+    { id: "quote", label: "Quote", icon: "quote", hint: ">", group: "Basic blocks", keywords: ["blockquote", "citation"] },
+    { id: "table", label: "Table", icon: "table", group: "Basic blocks", keywords: ["grid", "columns", "rows", "spreadsheet"] },
+    { id: "divider", label: "Divider", icon: "divider", hint: "---", group: "Basic blocks", keywords: ["line", "separator", "hr", "horizontal rule"] },
+    { id: "pageLink", label: "Link to page", icon: "pageLink", hint: "[[", group: "Basic blocks", keywords: ["wikilink", "note", "reference", "mention"] },
+    { id: "image", label: "Image", icon: "image", group: "Media", keywords: ["picture", "photo", "png", "jpg", "screenshot"] },
+    { id: "video", label: "Video", icon: "video", group: "Media", keywords: ["movie", "mp4", "mov", "clip"] },
+    { id: "audio", label: "Audio", icon: "sound", group: "Media", keywords: ["sound", "music", "mp3", "recording", "podcast"] },
+    { id: "code", label: "Code", icon: "code", hint: "```", group: "Media", keywords: ["code block", "snippet", "pre", "program", "fence"] },
+    { id: "file", label: "File", icon: "attachment", group: "Media", keywords: ["attachment", "upload", "document", "pdf"] },
     { id: "bookmark", label: "Web bookmark", icon: "bookmark", group: "Media", keywords: ["link", "url", "website", "web"] },
-    { id: "toc", label: "Table of contents", icon: "list.bullet.rectangle", hint: "[TOC]", group: "Advanced blocks", keywords: ["toc", "outline", "headings", "contents"] },
+    { id: "toc", label: "Table of contents", icon: "contents", hint: "[TOC]", group: "Advanced blocks", keywords: ["toc", "outline", "headings", "contents"] },
     { id: "date", label: "Date", icon: "calendar", group: "Inline", keywords: ["today", "now", "time", "day"] },
-    { id: "emoji", label: "Emoji", icon: "face.smiling", group: "Inline", keywords: ["emoticon", "smiley", "symbol"] }
+    { id: "emoji", label: "Emoji", icon: "emoji", group: "Inline", keywords: ["emoticon", "smiley", "symbol"] }
   ];
 
   const TURN_INTO = [
-    { id: "paragraph", label: "Text", icon: "textformat" },
+    { id: "paragraph", label: "Text", icon: "textStyle" },
     { id: "heading1", label: "Heading 1", tag: "H1" },
     { id: "heading2", label: "Heading 2", tag: "H2" },
     { id: "heading3", label: "Heading 3", tag: "H3" },
-    { id: "bullet", label: "Bulleted list", icon: "list.bullet" },
-    { id: "numbered", label: "Numbered list", icon: "list.number" },
+    { id: "bullet", label: "Bulleted list", icon: "bulletedList" },
+    { id: "numbered", label: "Numbered list", icon: "numberedList" },
     { id: "todo", label: "To-do list", icon: "checklist" },
-    { id: "toggle", label: "Toggle list", icon: "chevron.right.square" },
-    { id: "code", label: "Code", icon: "chevron.left.forwardslash.chevron.right" },
-    { id: "quote", label: "Quote", icon: "text.quote" },
-    { id: "callout", label: "Callout", icon: "text.bubble" }
+    { id: "toggle", label: "Toggle list", icon: "toggleList" },
+    { id: "code", label: "Code", icon: "code" },
+    { id: "quote", label: "Quote", icon: "quote" },
+    { id: "callout", label: "Callout", icon: "callout" }
   ];
 
   const ALIGN_CHOICES = [
-    { id: "left", label: "Left", icon: "text.alignleft", hint: "⇧⌘L" },
-    { id: "center", label: "Center", icon: "text.aligncenter", hint: "⇧⌘E" },
-    { id: "right", label: "Right", icon: "text.alignright", hint: "⇧⌘R" }
+    { id: "left", label: "Left", icon: "alignLeft", hint: "⇧⌘L" },
+    { id: "center", label: "Center", icon: "alignCenter", hint: "⇧⌘E" },
+    { id: "right", label: "Right", icon: "alignRight", hint: "⇧⌘R" }
   ];
 
   /// The alignments as menu rows, the block's own checked.
@@ -6409,11 +6396,11 @@
   }
 
   const CALLOUT_KINDS = [
-    { id: "note", label: "Note", icon: "info.circle" },
-    { id: "tip", label: "Tip", icon: "lightbulb" },
-    { id: "important", label: "Important", icon: "exclamationmark.bubble" },
-    { id: "warning", label: "Warning", icon: "exclamationmark.triangle" },
-    { id: "caution", label: "Caution", icon: "exclamationmark.octagon" }
+    { id: "note", label: "Note", icon: "info" },
+    { id: "tip", label: "Tip", icon: "tip" },
+    { id: "important", label: "Important", icon: "important" },
+    { id: "warning", label: "Warning", icon: "warning" },
+    { id: "caution", label: "Caution", icon: "caution" }
   ];
 
   const LANGUAGES = [
@@ -7047,9 +7034,9 @@
       bar.setAttribute("role", "toolbar");
       bar.setAttribute("aria-label", "Media");
       alignButtons = {
-        left: button("text.alignleft", "Align left", "⇧⌘L", () => align("left")),
-        center: button("text.aligncenter", "Center", "⇧⌘E", () => align("center")),
-        right: button("text.alignright", "Align right", "⇧⌘R", () => align("right"))
+        left: button("alignLeft", "Align left", "⇧⌘L", () => align("left")),
+        center: button("alignCenter", "Center", "⇧⌘E", () => align("center")),
+        right: button("alignRight", "Align right", "⇧⌘R", () => align("right"))
       };
       bar.append(alignButtons.left, alignButtons.center, alignButtons.right);
       grips = ["left", "right"].map((side) => {
@@ -7346,7 +7333,6 @@
       slashMenu = createMenu({
         label: "Insert block",
         emptyText: "No matching blocks",
-        footer: [["↑↓", "Choose"], ["↩", "Insert"], ["Esc", "Close"]],
         onChoose: (item, pointer) => runSlash(item.id, pointer),
         onClose: (reason) => {
           if (reason === "choose") return;
@@ -7363,7 +7349,6 @@
         label: "Link to page",
         emptyText: "No matching pages",
         ranked: true,
-        footer: [["↑↓", "Choose"], ["↩", "Link"], ["Esc", "Close"]],
         onChoose: (item) => runWikilink(item.label),
         onClose: (reason) => {
           if (reason !== "choose") wikilink = null;
@@ -7539,7 +7524,7 @@
       }
       const chevron = document.createElement("span");
       chevron.className = "mk-tool-chevron";
-      chevron.appendChild(icon("chevron.down", "small"));
+      chevron.appendChild(icon("chevronDown", "small"));
       element.append(label, chevron);
       element.addEventListener("mousedown", (event) => event.preventDefault());
       element.addEventListener("click", (event) => {
@@ -7572,7 +7557,7 @@
       turnIntoButton.title = "Turn into";
       formatBar.appendChild(turnIntoButton);
       // The block's alignment shows as its glyph; its menu lists the three.
-      alignGlyph = icon("text.alignleft", "tool");
+      alignGlyph = icon("alignLeft", "tool");
       alignButton = menuButton(alignGlyph, (element) => {
         const selection = lastSelection;
         if (!selection) return;
@@ -7587,7 +7572,7 @@
       formatButtons.strong = button("bold", "Bold", "⌘B", () => command("bold"));
       formatButtons.em = button("italic", "Italic", "⌘I", () => command("italic"));
       formatButtons.del = button("strikethrough", "Strikethrough", "⇧⌘X", () => command("strikethrough"));
-      formatButtons.code = button("curlybraces", "Inline code", "⌘E", () => command("code"));
+      formatButtons.code = button("inlineCode", "Inline code", "⌘E", () => command("code"));
       formatBar.append(formatButtons.strong, formatButtons.em, formatButtons.del, formatButtons.code, divider());
       formatButtons.link = button("link", "Link", "⌘K", () => {
         const selection = readSelection() || lastSelection;
@@ -7607,16 +7592,16 @@
       const text = document.createElement("span");
       text.className = "mk-link-url";
       linkCard.append(glyph, text, divider());
-      linkCard.appendChild(button("arrow.up.right.square", "Open link", "⌘-click", () => {
+      linkCard.appendChild(button("openLink", "Open link", "⌘-click", () => {
         if (!lastState || !lastState.link) return;
         const kind = lastState.link.kind === "wikilink" ? "wikilink" : "markdown";
         window.monknotPostLinkInteraction?.(kind, lastState.link.href);
       }));
-      linkCard.appendChild(button("character.cursor.ibeam", "Edit link", "⌘K", () => {
+      linkCard.appendChild(button("rename", "Edit link", "⌘K", () => {
         const selection = lastSelection;
         if (selection) openLinkEditor(selection, "link", true);
       }));
-      linkCard.appendChild(button("link.badge.minus", "Remove link", "", () => command("removeLink")));
+      linkCard.appendChild(button("unlink", "Remove link", "", () => command("removeLink")));
       layer.appendChild(linkCard);
     }
 
@@ -7661,14 +7646,14 @@
         tableMenu.open(items(), element.getBoundingClientRect(), { preference: "below", align: "start", animate: true, owner: element });
       };
       tableBar.appendChild(menuButton("Row", open(() => [
-        { id: "rowAbove", label: "Insert row above", icon: "arrow.up.to.line" },
-        { id: "rowBelow", label: "Insert row below", icon: "arrow.down.to.line" },
+        { id: "rowAbove", label: "Insert row above", icon: "rowAbove" },
+        { id: "rowBelow", label: "Insert row below", icon: "rowBelow" },
         { separator: true },
         { id: "deleteRow", label: "Delete row", icon: "trash", destructive: true }
       ])));
       tableBar.appendChild(menuButton("Column", open(() => [
-        { id: "columnLeft", label: "Insert column left", icon: "arrow.left.to.line" },
-        { id: "columnRight", label: "Insert column right", icon: "arrow.right.to.line" },
+        { id: "columnLeft", label: "Insert column left", icon: "columnLeft" },
+        { id: "columnRight", label: "Insert column right", icon: "columnRight" },
         { separator: true },
         { id: "deleteColumn", label: "Delete column", icon: "trash", destructive: true }
       ])));
@@ -7825,7 +7810,7 @@
         endWikilink("empty");
         return;
       }
-      const items = titles.map((title) => ({ id: title, label: title, icon: "doc.text" }));
+      const items = titles.map((title) => ({ id: title, label: title, icon: "note" }));
       // Like the slash menu, it stays where it opened while the query grows.
       if (wikilinkMenu.isOpen) wikilinkMenu.setItems(items);
       else {
@@ -7895,14 +7880,14 @@
       const first = target.kind === "item" ? target.list.items.indexOf(target.item) === 0 : target.index === 0;
       const last = target.kind === "item" ? target.list.items.indexOf(target.item) === target.list.items.length - 1 : target.index === model.blocks.length - 1;
       const items = [];
-      if (canTurn) items.push({ id: "turnInto", label: "Turn into", icon: "arrow.triangle.2.circlepath", submenu: true });
+      if (canTurn) items.push({ id: "turnInto", label: "Turn into", icon: "turnInto", submenu: true });
       const alignment = targetAlignment(target);
       if (alignment) items.push({ id: "align", label: "Align", icon: ALIGN_CHOICES.find((choice) => choice.id === alignment).icon, submenu: true });
-      items.push({ id: "duplicate", label: "Duplicate", icon: "plus.square.on.square", hint: "⌘D" });
-      items.push({ id: "copy", label: "Copy", icon: "doc.on.doc" });
+      items.push({ id: "duplicate", label: "Duplicate", icon: "duplicate", hint: "⌘D" });
+      items.push({ id: "copy", label: "Copy", icon: "copy" });
       if (!first || !last) items.push({ separator: true });
-      if (!first) items.push({ id: "moveUp", label: "Move up", icon: "arrow.up", hint: "⇧⌘↑" });
-      if (!last) items.push({ id: "moveDown", label: "Move down", icon: "arrow.down", hint: "⇧⌘↓" });
+      if (!first) items.push({ id: "moveUp", label: "Move up", icon: "arrowUp", hint: "⇧⌘↑" });
+      if (!last) items.push({ id: "moveDown", label: "Move down", icon: "arrowDown", hint: "⇧⌘↓" });
       items.push({ separator: true });
       items.push({ id: "delete", label: "Delete", icon: "trash", destructive: true });
       // While the column reflows the menu stays beside the block, as it opened.
@@ -8118,7 +8103,7 @@
     const EDITOR_MODES = {
       link: { placeholder: "Paste or type a link", label: "Link address", glyph: "link", type: "url" },
       bookmark: { placeholder: "Paste a link to bookmark", label: "Bookmark address", glyph: "bookmark", type: "url" },
-      page: { placeholder: "Name the new page", label: "Page name", glyph: "doc", type: "text" }
+      page: { placeholder: "Name the new page", label: "Page name", glyph: "page", type: "text" }
     };
 
     /// One field over the text: a link's address (⌘K), a web bookmark's address, or the name of a
@@ -8491,6 +8476,15 @@
     }
 
     /// The shortcut hint after a suggestion: each key on a cap with its action beside it.
+    function keyGlyph(key) {
+      switch (key) {
+        case "⇥": return icon("tabKey", "small");
+        case "→": return icon("forward", "small");
+        case "⌫": return icon("deleteKey", "small");
+        default: return null;
+      }
+    }
+
     function hintElement(groups, trailing) {
       const element = skipElement("mk-flow-hint", "");
       element.setAttribute("aria-hidden", "true");
@@ -8498,7 +8492,11 @@
         const group = document.createElement("span");
         group.className = "mk-flow-hint-group";
         const cap = document.createElement("kbd");
-        cap.textContent = key;
+        cap.dataset.mkKey = key;
+        const drawn = keyGlyph(key);
+        // The glyph centres on a line of text, so a drawn key and "Esc" share the hint's baseline.
+        if (drawn) cap.append("\u200b", drawn);
+        else cap.textContent = key;
         group.append(cap, document.createTextNode(action));
         element.appendChild(group);
       }

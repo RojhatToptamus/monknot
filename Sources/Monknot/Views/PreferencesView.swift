@@ -14,14 +14,14 @@ struct PreferencesView: View {
 
         var id: String { rawValue }
 
-        var systemImage: String {
+        var icon: MonknotIcon {
             switch self {
-            case .general: return "gearshape"
-            case .workspaces: return "folder"
-            case .appearance: return "circle.lefthalf.filled"
-            case .editor: return "text.alignleft"
-            case .export: return "square.and.arrow.up"
-            case .shortcuts: return "keyboard"
+            case .general: return .settings
+            case .workspaces: return .folder
+            case .appearance: return .appearance
+            case .editor: return .textStyle
+            case .export: return .share
+            case .shortcuts: return .keyboard
             }
         }
     }
@@ -127,7 +127,7 @@ struct PreferencesView: View {
                     selectedSection = section
                 } label: {
                     MonknotListRowLabel(
-                        leading: .kind(systemImage: section.systemImage),
+                        leading: .kind(icon: section.icon),
                         title: section.rawValue,
                         isSelected: selectedSection == section,
                         theme: panelTheme,
@@ -177,177 +177,6 @@ struct PreferencesView: View {
     }
 }
 
-private struct WorkspacesSettingsView: View {
-    @ObservedObject var workspaceLibrary: WorkspaceLibraryStore
-    let uiTheme: AppTheme
-    let zoomScale: Double
-    @State private var originalEntries: [SavedWorkspaceEntry]?
-    @State private var revertSerial: UInt = 0
-
-    var body: some View {
-        SettingsPage(theme: uiTheme, zoomScale: zoomScale) {
-            SettingsSectionHeader(theme: uiTheme, zoomScale: zoomScale, title: "Workspaces", isFirst: true) {
-                MonknotActionButton(
-                    title: "Revert",
-                    role: .secondary,
-                    theme: uiTheme,
-                    zoomScale: zoomScale,
-                    size: .bar,
-                    isDisabled: originalEntries == nil || originalEntries == workspaceLibrary.entries
-                ) {
-                    if let originalEntries {
-                        workspaceLibrary.replaceEntries(originalEntries)
-                        revertSerial &+= 1
-                    }
-                }
-            }
-
-            SettingsGroupCard(theme: uiTheme, zoomScale: zoomScale) {
-                if workspaceLibrary.entries.isEmpty {
-                    SettingsRow(
-                        theme: uiTheme,
-                        zoomScale: zoomScale,
-                        title: "No saved workspaces",
-                        detail: "Add a workspace from the sidebar header.",
-                        showsDivider: false
-                    ) {
-                        EmptyView()
-                    }
-                } else {
-                    ForEach(Array(workspaceLibrary.entries.enumerated()), id: \.element.id) { index, entry in
-                        WorkspaceSettingsRow(
-                            workspaceLibrary: workspaceLibrary,
-                            entryID: entry.id,
-                            index: index,
-                            count: workspaceLibrary.entries.count,
-                            revertSerial: revertSerial,
-                            theme: uiTheme,
-                            zoomScale: zoomScale,
-                            showsDivider: index < workspaceLibrary.entries.count - 1
-                        )
-                    }
-                }
-            }
-        }
-        .onAppear {
-            if originalEntries == nil {
-                originalEntries = workspaceLibrary.entries
-            }
-        }
-    }
-}
-
-private struct WorkspaceSettingsRow: View {
-    @ObservedObject var workspaceLibrary: WorkspaceLibraryStore
-    let entryID: UUID
-    let index: Int
-    let count: Int
-    let revertSerial: UInt
-    let theme: AppTheme
-    let zoomScale: Double
-    let showsDivider: Bool
-    @FocusState private var isNameFocused: Bool
-    @State private var draftName = ""
-
-    private var entry: SavedWorkspaceEntry? {
-        workspaceLibrary.entries.first { $0.id == entryID }
-    }
-
-    private func scaled(_ base: CGFloat) -> CGFloat {
-        MonknotMetrics.interfaceDensity(base, theme: theme, zoomScale: zoomScale)
-    }
-
-    var body: some View {
-        HStack(spacing: scaled(MonknotMetrics.rowGlyphGapBase)) {
-            MonknotFileKindGlyph(systemImage: "folder", theme: theme, zoomScale: zoomScale)
-                .foregroundStyle(theme.tertiaryForegroundColor)
-                .accessibilityHidden(true)
-
-            VStack(alignment: .leading, spacing: scaled(3)) {
-                TextField("Display name", text: $draftName)
-                    .textFieldStyle(.plain)
-                    .focused($isNameFocused)
-                    .font(MonknotTypography.rowTitle(theme: theme, zoomScale: zoomScale))
-                    .foregroundStyle(theme.foregroundColor)
-                    .monknotField(isFocused: isNameFocused, theme: theme, zoomScale: zoomScale)
-
-                Text(((entry?.path ?? "") as NSString).abbreviatingWithTildeInPath)
-                    .font(MonknotTypography.rowDetail(theme: theme, zoomScale: zoomScale))
-                    .foregroundStyle(theme.tertiaryForegroundColor)
-                    .lineLimit(1)
-                    .truncationMode(.head)
-            }
-            .frame(maxWidth: .infinity, alignment: .leading)
-
-            HStack(spacing: scaled(MonknotMetrics.barItemGapBase)) {
-                workspaceMoveButton(
-                    systemImage: "chevron.up",
-                    label: "Move workspace up",
-                    isDisabled: index == 0
-                ) {
-                    workspaceLibrary.move(id: entryID, to: index - 1)
-                }
-
-                workspaceMoveButton(
-                    systemImage: "chevron.down",
-                    label: "Move workspace down",
-                    isDisabled: index >= count - 1
-                ) {
-                    workspaceLibrary.move(id: entryID, to: index + 1)
-                }
-            }
-        }
-        .padding(.horizontal, scaled(SettingsRow<EmptyView>.horizontalPaddingBase))
-        .padding(.vertical, scaled(SettingsRow<EmptyView>.verticalPaddingBase))
-        .overlay(alignment: .bottom) {
-            if showsDivider {
-                Rectangle()
-                    .fill(theme.separatorColor)
-                    .frame(height: 1)
-                    .padding(.leading, scaled(SettingsRow<EmptyView>.horizontalPaddingBase))
-            }
-        }
-        .onAppear {
-            draftName = entry?.displayName ?? ""
-        }
-        .onChange(of: draftName) { _, name in
-            workspaceLibrary.rename(id: entryID, to: name)
-        }
-        .onChange(of: entry?.customName) { _, _ in
-            if !isNameFocused {
-                draftName = entry?.displayName ?? ""
-            }
-        }
-        .onChange(of: revertSerial) { _, _ in
-            isNameFocused = false
-            draftName = entry?.displayName ?? ""
-        }
-        .onChange(of: isNameFocused) { _, isFocused in
-            if !isFocused,
-               draftName.trimmingCharacters(in: CharacterSet.whitespacesAndNewlines).isEmpty {
-                draftName = entry?.displayName ?? ""
-            }
-        }
-    }
-
-    private func workspaceMoveButton(
-        systemImage: String,
-        label: String,
-        isDisabled: Bool,
-        action: @escaping () -> Void
-    ) -> some View {
-        MonknotIconButton(
-            systemImage: systemImage,
-            label: label,
-            theme: theme,
-            zoomScale: zoomScale,
-            isDisabled: isDisabled,
-            size: .small,
-            action: action
-        )
-    }
-}
-
 private struct EditorSettingsView: View {
     let uiTheme: AppTheme
     let zoomScale: Double
@@ -368,8 +197,7 @@ private struct EditorSettingsView: View {
                 SettingsToggleRow(
                     theme: uiTheme,
                     zoomScale: zoomScale,
-                    title: "Outline marks",
-                    detail: "Show a note's headings as marks beside its text",
+                    title: "Outline beside notes",
                     isOn: $showContentMapper
                 )
 
@@ -377,7 +205,6 @@ private struct EditorSettingsView: View {
                     theme: uiTheme,
                     zoomScale: zoomScale,
                     title: "Check spelling while typing",
-                    detail: "Underline words macOS does not know",
                     isOn: $checksSpelling
                 )
 
@@ -385,7 +212,6 @@ private struct EditorSettingsView: View {
                     theme: uiTheme,
                     zoomScale: zoomScale,
                     title: "Check grammar while typing",
-                    detail: "Underline sentences macOS finds a mistake in",
                     isOn: $checksGrammar
                 )
 
@@ -393,7 +219,6 @@ private struct EditorSettingsView: View {
                     theme: uiTheme,
                     zoomScale: zoomScale,
                     title: "Inline predictions",
-                    detail: "Suggest the rest of a word or phrase as you type",
                     isOn: $inlinePredictions
                 )
 
@@ -402,7 +227,7 @@ private struct EditorSettingsView: View {
                         theme: uiTheme,
                         zoomScale: zoomScale,
                         title: "On-device writing assistance (Beta)",
-                        detail: "Apple Intelligence suggests fixes for whole sentences and, with inline predictions on, how a sentence goes on",
+                        detail: "Apple Intelligence corrects and continues whole sentences",
                         isOn: $onDeviceProseCompletions
                     )
                 }
@@ -411,7 +236,6 @@ private struct EditorSettingsView: View {
                     theme: uiTheme,
                     zoomScale: zoomScale,
                     title: "Interface zoom",
-                    detail: "Size of everything in the window",
                     showsDivider: false,
                     value: $persistedZoomScale
                 )
@@ -427,11 +251,9 @@ private struct ExportSettingsView: View {
 
     var body: some View {
         SettingsPage(theme: uiTheme, zoomScale: zoomScale) {
-            SettingsSectionHeader(theme: uiTheme, zoomScale: zoomScale, title: "PDF defaults", isFirst: true)
             SettingsGroupCard(theme: uiTheme, zoomScale: zoomScale) {
                 menuRow(
                     title: "Page size",
-                    detail: "Auto takes the paper size of your region",
                     selection: Binding(
                         get: { options.pageSize.rawValue },
                         set: { options.pageSize = MarkdownPDFPageSize(rawValue: $0) ?? .automatic }
@@ -441,7 +263,6 @@ private struct ExportSettingsView: View {
 
                 menuRow(
                     title: "Margins",
-                    detail: "White space around each page",
                     selection: Binding(
                         get: { options.marginPreset.rawValue },
                         set: { options.marginPreset = MarkdownPDFMarginPreset(rawValue: $0) ?? .normal }
@@ -451,7 +272,6 @@ private struct ExportSettingsView: View {
 
                 menuRow(
                     title: "Theme",
-                    detail: "Colors of the exported pages",
                     selection: Binding(
                         get: { options.themeMode.rawValue },
                         set: { options.themeMode = MarkdownPDFThemeMode(rawValue: $0) ?? .current }
@@ -461,13 +281,12 @@ private struct ExportSettingsView: View {
                 )
             }
 
-            SettingsSectionHeader(theme: uiTheme, zoomScale: zoomScale, title: "Layout")
+            SettingsGroupGap(theme: uiTheme, zoomScale: zoomScale)
             SettingsGroupCard(theme: uiTheme, zoomScale: zoomScale) {
                 SettingsSliderRow(
                     theme: uiTheme,
                     zoomScale: zoomScale,
                     title: "Scale",
-                    detail: "Size of everything on the page",
                     value: $options.scalePercent,
                     range: 70...130,
                     suffix: "%"
@@ -477,7 +296,6 @@ private struct ExportSettingsView: View {
                     theme: uiTheme,
                     zoomScale: zoomScale,
                     title: "Text size",
-                    detail: "Size of body text",
                     value: $options.textSizePoints,
                     range: 10...18,
                     suffix: " pt"
@@ -487,7 +305,6 @@ private struct ExportSettingsView: View {
                     theme: uiTheme,
                     zoomScale: zoomScale,
                     title: "Content width",
-                    detail: "How much of the space between the margins text fills",
                     showsDivider: false,
                     value: $options.contentWidthPercent,
                     range: 65...100,
@@ -502,12 +319,11 @@ private struct ExportSettingsView: View {
 
     private func menuRow(
         title: String,
-        detail: String,
         selection: Binding<String>,
         items: [MonknotPopUpItem],
         showsDivider: Bool = true
     ) -> some View {
-        SettingsRow(theme: uiTheme, zoomScale: zoomScale, title: title, detail: detail, showsDivider: showsDivider) {
+        SettingsRow(theme: uiTheme, zoomScale: zoomScale, title: title, showsDivider: showsDivider) {
             MonknotPopUpButton(
                 label: title,
                 selection: selection,
@@ -579,7 +395,6 @@ private struct SettingsWorkspaceZoomRow: View {
     let theme: AppTheme
     let zoomScale: Double
     let title: String
-    let detail: String
     var showsDivider = true
     @Binding var value: Double
 
@@ -588,7 +403,6 @@ private struct SettingsWorkspaceZoomRow: View {
             theme: theme,
             zoomScale: zoomScale,
             title: title,
-            detail: detail,
             showsDivider: showsDivider
         ) {
             // The stepper counts in zoom levels; each step moves to the next supported level, as ⌘+
@@ -606,7 +420,6 @@ private struct SettingsWorkspaceZoomRow: View {
                 theme: theme,
                 zoomScale: zoomScale
             )
-            .accessibilityHint(detail)
         }
     }
 }

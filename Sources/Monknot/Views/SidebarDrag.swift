@@ -18,7 +18,7 @@ final class SidebarDragSession: NSObject, NSDraggingSource {
         /// The row's item, or every selected item when the row is one of several selected.
         let urls: [URL]
         let title: String
-        let systemImage: String
+        let icon: MonknotIcon
     }
 
     /// What the sidebar does as the drag goes on.
@@ -111,7 +111,7 @@ final class SidebarDragSession: NSObject, NSDraggingSource {
     func liftCopy(rowFrame: CGRect, depth: Int) {
         guard chipPanel == nil, isActive, let item, let treeView, let window = treeView.window, let windowPoint else { return }
         let indent = MonknotMetrics.scale(MonknotMetrics.rowIndentBase, theme: theme, zoomScale: zoomScale) * CGFloat(depth)
-        let chipView = SidebarDragChip(title: item.title, systemImage: item.systemImage, theme: theme, zoomScale: zoomScale)
+        let chipView = SidebarDragChip(title: item.title, icon: item.icon, theme: theme, zoomScale: zoomScale)
         let hosting = NSHostingView(rootView: chipView.padding(Self.shadowMargin))
         let fitting = hosting.fittingSize
         chipSize = CGSize(width: fitting.width - 2 * Self.shadowMargin, height: fitting.height - 2 * Self.shadowMargin)
@@ -438,7 +438,7 @@ final class SidebarDragSession: NSObject, NSDraggingSource {
 
     private func chipImage() -> NSImage? {
         guard let item else { return nil }
-        let view = SidebarDragChip(title: item.title, systemImage: item.systemImage, theme: theme, zoomScale: zoomScale)
+        let view = SidebarDragChip(title: item.title, icon: item.icon, theme: theme, zoomScale: zoomScale)
             .padding(Self.shadowMargin)
             .environment(\.colorScheme, theme.isDark ? .dark : .light)
         let renderer = ImageRenderer(content: view)
@@ -465,7 +465,7 @@ final class SidebarDragSession: NSObject, NSDraggingSource {
 /// 28 tall, radius 8, `e2`, at most 240 wide.
 struct SidebarDragChip: View {
     let title: String
-    let systemImage: String
+    let icon: MonknotIcon
     let theme: AppTheme
     let zoomScale: Double
 
@@ -475,7 +475,7 @@ struct SidebarDragChip: View {
 
     var body: some View {
         HStack(spacing: density(MonknotMetrics.rowGlyphGapBase)) {
-            MonknotFileKindGlyph(systemImage: systemImage, theme: theme, zoomScale: zoomScale)
+            MonknotRowGlyph(icon: icon, theme: theme, zoomScale: zoomScale)
                 .foregroundStyle(theme.mutedForegroundColor)
             MonknotRowName(name: title, theme: theme, zoomScale: zoomScale)
                 .foregroundStyle(theme.foregroundColor)

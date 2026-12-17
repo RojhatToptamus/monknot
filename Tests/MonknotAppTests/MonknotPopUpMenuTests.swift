@@ -163,16 +163,16 @@ final class MonknotPopUpMenuTests: XCTestCase {
         var undone = 0
         let fixture = try makeFixture(menuCommands: [
             [
-                MonknotPopUpAction(title: "Undo", systemImage: "arrow.uturn.backward") { undone += 1 },
-                MonknotPopUpAction(title: "Redo", systemImage: "arrow.uturn.forward", isEnabled: false) {},
+                MonknotPopUpAction(title: "Undo", icon: .undo) { undone += 1 },
+                MonknotPopUpAction(title: "Redo", icon: .redo, isEnabled: false) {},
             ],
-            [MonknotPopUpAction(title: "Highlight Selection", systemImage: "highlighter") {}],
+            [MonknotPopUpAction(title: "Highlight Selection", icon: .highlighter) {}],
         ])
         try await fixture.open()
         XCTAssertEqual(controller.openTitles, ["Undo", "Redo", "-", "Highlight Selection"])
         let items = controller.openModel?.entries.compactMap(\.item) ?? []
         XCTAssertEqual(items.map(\.isEnabled), [true, false, true])
-        XCTAssertTrue(items.allSatisfy { $0.systemImage != nil && !$0.isChecked && !$0.isValue }, "Commands show glyphs and no check")
+        XCTAssertTrue(items.allSatisfy { $0.icon != nil && !$0.isChecked && !$0.isValue }, "Commands show glyphs and no check")
         XCTAssertNil(highlightedTitle, "A command menu opens with nothing highlighted")
         let surface = try XCTUnwrap(controller.openSurfaceFrame)
         XCTAssertEqual(surface.maxY, fixture.buttonFrameOnScreen.minY - 4, accuracy: 0.5)
@@ -313,7 +313,7 @@ final class MonknotPopUpMenuTests: XCTestCase {
     // MARK: - Snapshots
 
     /// With `MONKNOT_POPUP_MENU_SNAPSHOT_DIR` set, renders pop-up menus off screen (no window server, so
-    /// it works with the screen locked): the PDF zoom's values, the markup colours with Stroke Width…,
+    /// it works with the screen locked): the PDF zoom's values,
     /// the tools with Add Text Box, and a long font list scrolled with its thumb showing, light and
     /// dark, at zoom 1 and 2.
     func testRenderPopUpMenus() throws {
@@ -322,24 +322,11 @@ final class MonknotPopUpMenuTests: XCTestCase {
         }
         let directory = URL(fileURLWithPath: path)
         try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
-        let colours: [(String, String, Color)] = [
-            ("yellow", "Yellow", Color(red: 1, green: 0.85, blue: 0.24)),
-            ("green", "Green", Color(red: 0.4, green: 0.8, blue: 0.4)),
-            ("blue", "Blue", Color(red: 0.35, green: 0.6, blue: 1)),
-            ("pink", "Pink", Color(red: 1, green: 0.44, blue: 0.68)),
-            ("red", "Red", Color(red: 0.94, green: 0.33, blue: 0.31)),
-            ("graphite", "Graphite", Color(red: 0.85, green: 0.87, blue: 0.91)),
-        ]
         let menus: [(String, MonknotMenuPresenter, highlight: String?, scrolled: Bool)] = [
             ("zoom", presenter(items: Self.zoomItems, selection: "140"), "160%", false),
-            ("colour", presenter(
-                items: colours.map { MonknotPopUpItem(id: $0.0, title: $0.1, swatch: $0.2) },
-                selection: "blue",
-                actions: [MonknotPopUpAction(title: "Stroke Width…") {}]
-            ), nil, false),
             ("tool", presenter(
-                items: [("select", "Select", "cursorarrow"), ("pen", "Draw", "pencil.tip"), ("eraser", "Erase", "eraser")]
-                    .map { MonknotPopUpItem(id: $0.0, title: $0.1, systemImage: $0.2) },
+                items: [("select", "Select", MonknotIcon.select), ("pen", "Draw", .pen), ("eraser", "Erase", .eraser)]
+                    .map { MonknotPopUpItem(id: $0.0, title: $0.1, icon: $0.2) },
                 selection: "pen",
                 actions: [MonknotPopUpAction(title: "Add Text Box") {}]
             ), "Erase", false),
@@ -491,7 +478,7 @@ final class MonknotPopUpMenuTests: XCTestCase {
         let host: NSView
         if let menuCommands {
             host = NSHostingView(rootView: MonknotMenuButton(
-                systemImage: "ellipsis",
+                icon: .more,
                 label: "More",
                 theme: .defaultLight,
                 zoomScale: 1,

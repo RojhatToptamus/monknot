@@ -521,6 +521,8 @@ final class SentenceRepairCoordinatorTests: FlowEditorTestCase {
                 NSTextCheckingResult.spellCheckingResult(range: codeRange),
                 NSTextCheckingResult.spellCheckingResult(range: linkDestinationRange),
                 NSTextCheckingResult.spellCheckingResult(range: tailRange),
+                // AppKit writes a correction it is given into the text while the user types.
+                NSTextCheckingResult.correctionCheckingResult(range: tailRange, replacementString: "Tail"),
             ],
             orthography: orthography,
             wordCount: 3

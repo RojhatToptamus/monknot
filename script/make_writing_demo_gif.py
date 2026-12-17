@@ -20,13 +20,12 @@ def main(frames_dir: Path, gif_path: Path, poster_path: Path) -> None:
     delays, marks = meta["delays"], meta["marks"]
     frames = [Image.open(frames_dir / f"frame-{index:03d}.png").convert("RGB") for index in range(len(delays))]
     last = len(frames) - 1
-    writing_tools = min(last, marks["writingTools"] + 15)
 
     # One palette for every frame, so pixels that do not change stay identical and each frame stores
     # only what changed. It is taken from frames across the demo, with the small saturated details
-    # (the window's buttons, Writing Tools' icon) repeated so the palette keeps their colours.
-    samples = [frames[0], frames[marks["review"] + 3], frames[marks["completion"] + 3], frames[writing_tools], frames[last]]
-    details = [frames[0].crop((0, 0, 120, 60)), frames[writing_tools].crop((60, 0, 360, 60))]
+    # (the window's buttons, the files' glyphs) repeated so the palette keeps their colours.
+    samples = [frames[0], frames[marks["review"] + 3], frames[marks["completion"] + 3], frames[last]]
+    details = [frames[0].crop((0, 0, 120, 60)), frames[0].crop((20, 130, 80, 190)), frames[0].crop((20, 430, 80, 490))]
     width, height = frames[0].size
     sheet = Image.new("RGB", (width, height * len(samples) + 60 * 12))
     for index, sample in enumerate(samples):

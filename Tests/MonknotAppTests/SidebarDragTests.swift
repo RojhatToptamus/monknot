@@ -232,7 +232,7 @@ final class SidebarDragTests: FileOperationsTestCase {
         let directory = URL(fileURLWithPath: path)
         try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
         for (name, theme) in [("light", AppTheme.defaultLight), ("dark", AppTheme.defaultDark)] {
-            let chip = SidebarDragChip(title: "Roadmap.md", systemImage: "doc.text", theme: theme, zoomScale: 1)
+            let chip = SidebarDragChip(title: "Roadmap.md", icon: .note, theme: theme, zoomScale: 1)
                 .padding(SidebarDragSession.shadowMargin)
                 .background(theme.chromeSurfaceColor)
                 .environment(\.colorScheme, theme.isDark ? .dark : .light)
@@ -304,10 +304,10 @@ final class SidebarDragTests: FileOperationsTestCase {
     func testTheCopyIsTheRowOnTheFloatingSurface() throws {
         for zoom in [1.0, 2.0] {
             let theme = AppTheme.defaultLight
-            let hosting = NSHostingView(rootView: SidebarDragChip(title: "Roadmap.md", systemImage: "doc.text", theme: theme, zoomScale: zoom))
+            let hosting = NSHostingView(rootView: SidebarDragChip(title: "Roadmap.md", icon: .note, theme: theme, zoomScale: zoom))
             let size = hosting.fittingSize
             XCTAssertEqual(size.height, MonknotMetrics.scale(28, theme: theme, zoomScale: zoom), "zoom \(zoom): the 28 row")
-            let long = NSHostingView(rootView: SidebarDragChip(title: String(repeating: "A long file name ", count: 8), systemImage: "doc.text", theme: theme, zoomScale: zoom))
+            let long = NSHostingView(rootView: SidebarDragChip(title: String(repeating: "A long file name ", count: 8), icon: .note, theme: theme, zoomScale: zoom))
             XCTAssertLessThanOrEqual(long.fittingSize.width, MonknotMetrics.interfaceDensity(240, theme: theme, zoomScale: zoom) + 0.5, "zoom \(zoom): at most 240 wide")
         }
     }

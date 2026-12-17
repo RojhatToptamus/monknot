@@ -53,7 +53,6 @@ struct AppearanceSettingsView: View {
                     theme: uiTheme,
                     zoomScale: zoomScale,
                     title: "PDF pages",
-                    detail: "Never changes the file",
                     showsDivider: false
                 ) {
                     MonknotSegmentedControl(
@@ -74,7 +73,7 @@ struct AppearanceSettingsView: View {
 
             selectedThemeEditor
 
-            SettingsSectionHeader(theme: uiTheme, zoomScale: zoomScale, title: "Live preview")
+            SettingsGroupGap(theme: uiTheme, zoomScale: zoomScale)
             ThemeLivePreview(
                 theme: draft(for: activeSlot)
                     .applied(to: themeStore.presetTheme(for: activeSlot))
@@ -87,7 +86,7 @@ struct AppearanceSettingsView: View {
                 zoomScale: zoomScale
             )
 
-            SettingsSectionHeader(theme: uiTheme, zoomScale: zoomScale, title: "Typography")
+            SettingsGroupGap(theme: uiTheme, zoomScale: zoomScale)
             typographyControls
         }
         .onAppear(perform: reloadDraftsAndBaselines)
@@ -104,20 +103,14 @@ struct AppearanceSettingsView: View {
         let isEdited = hasEdits(for: activeSlot)
 
         return SettingsSectionHeader(theme: uiTheme, zoomScale: zoomScale, title: activeSlot.title) {
-            HStack(spacing: scaled(10)) {
-                Text("Edited")
-                    .font(MonknotTypography.rowDetail(theme: uiTheme, zoomScale: zoomScale))
-                    .foregroundStyle(uiTheme.tertiaryForegroundColor)
-
-                MonknotActionButton(
-                    title: "Revert",
-                    role: .secondary,
-                    theme: uiTheme,
-                    zoomScale: zoomScale,
-                    size: .bar
-                ) {
-                    revert(activeSlot)
-                }
+            MonknotActionButton(
+                title: "Revert",
+                role: .secondary,
+                theme: uiTheme,
+                zoomScale: zoomScale,
+                size: .bar
+            ) {
+                revert(activeSlot)
             }
             .opacity(isEdited ? 1 : 0)
             .allowsHitTesting(isEdited)
@@ -253,8 +246,7 @@ private struct ThemeEditorSection: View {
             SettingsToggleRow(
                 theme: uiTheme,
                 zoomScale: zoomScale,
-                title: "Quiet sidebar",
-                detail: "Dim the sidebar's text and icons",
+                title: "Dim sidebar text and icons",
                 showsDivider: false,
                 isOn: quietSidebar
             )
@@ -288,7 +280,6 @@ private struct ThemeTypographySettings: View {
                 theme: uiTheme,
                 zoomScale: zoomScale,
                 title: "UI font size",
-                detail: "Text in the sidebar, tabs and menus",
                 value: uiFontSize,
                 range: 12...24
             )
@@ -297,7 +288,6 @@ private struct ThemeTypographySettings: View {
                 theme: uiTheme,
                 zoomScale: zoomScale,
                 title: "Code font size",
-                detail: "Text in Source and in code blocks",
                 value: codeFontSize,
                 range: 11...28
             )
@@ -360,7 +350,7 @@ private struct ThemeLivePreview: View {
 
     private func previewRow(_ title: String, isSelected: Bool) -> some View {
         MonknotListRowLabel(
-            leading: .kind(systemImage: "doc.text"),
+            leading: .kind(icon: .note),
             title: title,
             isSelected: isSelected,
             theme: theme,

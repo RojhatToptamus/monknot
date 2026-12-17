@@ -21,7 +21,7 @@ struct DocumentTabMetrics {
             theme: theme,
             zoomScale: zoomScale
         )
-        badgeGlyph = MonknotMetrics.interfaceGlyph(MonknotTab.badgePointSizeBase, theme: theme, zoomScale: zoomScale)
+        badgeGlyph = MonknotTab.badgeSize.side(theme: theme, zoomScale: zoomScale)
         maximumWidth = MonknotMetrics.interfaceDensity(
             MonknotMetrics.tabMaxWidthBase,
             theme: theme,
@@ -312,7 +312,7 @@ private struct DocumentTabItemView: View {
         let metrics = DocumentTabMetrics(theme: theme, zoomScale: zoomScale)
         MonknotTab(
             title: metrics.fittedLabel(label, isPinned: tab.isPinned, isMissing: isMissing),
-            systemImage: tab.fileGlyph.systemImage,
+            icon: tab.fileGlyph.icon,
             isSelected: isSelected,
             placement: .chrome,
             status: status,
@@ -399,7 +399,7 @@ extension MonknotTab.HoverButton {
         togglePin: @escaping () -> Void
     ) -> Self {
         isPinned
-            ? Self(label: "Unpin \(label)", systemImage: "pin.slash", action: togglePin)
+            ? Self(label: "Unpin \(label)", icon: .unpin, action: togglePin)
             : Self(label: "Close \(label)", action: close)
     }
 }

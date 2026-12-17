@@ -6,6 +6,19 @@ import XCTest
 
 @MainActor
 final class FlowPresentationTests: FlowEditorTestCase {
+    /// The text view's own `font` is its first character's: a heading's bold.
+    func testSuggestionsInANoteThatStartsWithAHeadingAreNotBold() throws {
+        let source = "# Heading\n\nWe can write"
+        let coordinator = makeCoordinator(EditorTextBox(source))
+        let (window, scrollView, textView) = makeHostedTextView(coordinator: coordinator, text: source)
+        defer { dismantleHostedTextView(window, scrollView: scrollView, coordinator: coordinator) }
+        let font = NSFont.monospacedSystemFont(ofSize: 13, weight: .regular)
+        coordinator.applySyntaxHighlighting(enabled: true, theme: .defaultDark, font: font, in: textView)
+
+        let attributes = textView.flowInsertionAttributes(at: (source as NSString).length)
+        XCTAssertEqual(attributes[.font] as? NSFont, font)
+    }
+
     func testCustomAutocompleteTabBeforeFirstPaintDoesNotInsertUnseenText() async throws {
         let source = "We can write"
         let box = EditorTextBox(source)

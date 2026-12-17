@@ -360,6 +360,51 @@ final class HTMLPreviewTests: WorkspaceStoreTestCase {
         await pane.waitForPage("String(matchMedia('(prefers-color-scheme: dark)').matches)", toBe: "false")
     }
 
+    /// A page zooms on its own: the workspace's zoom leaves it alone, the zoom keys leave the workspace
+    /// alone, and it keeps its zoom and its place. In Source the keys are the workspace's.
+    func testAPageZoomsApartFromTheWorkspace() async throws {
+        let root = try makeWorkspace(["page.html": "<!doctype html><div style='height: 6000px'></div>", "other.html": "<p>other</p>"])
+        let pane = try await openPane(root, "page.html")
+        await pane.waitForPage("String(document.documentElement.scrollHeight > 5000)", toBe: "true")
+        let innerWidth = try await pane.value("innerWidth") as? Double
+        let width = try XCTUnwrap(innerWidth)
+        func waitForZoom(_ zoom: Double) async {
+            await pane.waitForPage("String(Math.round(\(width) / innerWidth * 100))", toBe: String(Int((zoom * 100).rounded())))
+        }
+        pane.model.zoomScale = 1.5
+        await waitForZoom(1)
+
+        XCTAssertTrue(MonknotPageZoomCommand.perform(.zoomIn, in: pane.window), "No page has focus, so the one shown zooms")
+        XCTAssertTrue(pane.window.makeFirstResponder(pane.webView))
+        XCTAssertTrue(MonknotPageZoomCommand.perform(.zoomIn, in: pane.window))
+        await waitForZoom(1.25)
+        XCTAssertEqual(pane.model.zoomScale, 1.5)
+
+        // A pinch counts in the percentage, and the next step goes on from there.
+        let webView = try XCTUnwrap(pane.webView as? HTMLPreviewWebView)
+        webView.magnification = 1.2
+        webView.zoom?.pageWasMagnified()
+        XCTAssertEqual(webView.zoom?.value ?? 0, 1.5, accuracy: 0.001)
+        MonknotPageZoomCommand.perform(.zoomIn, in: pane.window)
+        XCTAssertEqual(webView.magnification, 1)
+        await waitForZoom(1.75)
+
+        try await pane.open("other.html")
+        await pane.waitForPage("document.querySelector('p')?.textContent", toBe: "other")
+        await waitForZoom(1)
+        try await pane.open("page.html")
+        await waitForZoom(1.75)
+        MonknotPageZoomCommand.perform(.actualSize, in: pane.window)
+        await waitForZoom(1)
+
+        pane.model.editorMode = .source
+        let editor = await waitWhileTheAppRuns {
+            pane.window.contentView?.allDescendantsForTesting().contains { ($0 as? NSTextView).map(pane.window.makeFirstResponder) == true } == true
+        }
+        XCTAssertTrue(editor)
+        XCTAssertFalse(MonknotPageZoomCommand.perform(.zoomIn, in: pane.window))
+    }
+
     // MARK: - Fixtures
 
     /// A workspace outside the temporary folders, which WebKit's pages may read whatever the

@@ -164,7 +164,7 @@ final class DocumentTabBarLayoutTests: XCTestCase {
             isPinned: true, label: "a.md", close: { closed += 1 }, togglePin: { toggled += 1 }
         )
         XCTAssertEqual(pinned.label, "Unpin a.md")
-        XCTAssertEqual(pinned.systemImage, "pin.slash")
+        XCTAssertEqual(pinned.icon, .unpin)
         pinned.action()
         XCTAssertEqual(toggled, 1)
         XCTAssertEqual(closed, 0, "Clicking a pinned tab's pin never closes it")
@@ -173,7 +173,7 @@ final class DocumentTabBarLayoutTests: XCTestCase {
             isPinned: false, label: "a.md", close: { closed += 1 }, togglePin: { toggled += 1 }
         )
         XCTAssertEqual(unpinned.label, "Close a.md")
-        XCTAssertEqual(unpinned.systemImage, "xmark")
+        XCTAssertEqual(unpinned.icon, .close)
         unpinned.action()
         XCTAssertEqual(closed, 1)
         XCTAssertEqual(toggled, 1)
