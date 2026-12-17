@@ -74,6 +74,11 @@ final class HTMLPreviewTests: WorkspaceStoreTestCase {
         let webView = pane.webView
         // The page may still be loading, and too short to scroll.
         await pane.waitForPage("(scrollTo(0, 900), String(scrollY))", toBe: "900")
+        // Monknot hears of a scroll from the page a moment later; a reader takes longer to start typing.
+        let heard = await waitWhileTheAppRuns {
+            pane.store.selectedDocumentID.flatMap { pane.model.viewportStates[$0]?.htmlPreviewScrollPosition?.y } == 900
+        }
+        XCTAssertTrue(heard)
 
         for count in 1...10 {
             pane.store.setDocumentText(page("draft \(count)"))
