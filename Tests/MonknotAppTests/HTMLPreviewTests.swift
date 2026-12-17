@@ -72,13 +72,18 @@ final class HTMLPreviewTests: WorkspaceStoreTestCase {
         let pane = try await openPane(root, "page.html", split: true)
         await pane.waitForPage("document.getElementById('text')?.textContent", toBe: "saved")
         let webView = pane.webView
-        // The page may still be loading, and too short to scroll.
-        await pane.waitForPage("(scrollTo(0, 900), String(scrollY))", toBe: "900")
-        // Monknot hears of a scroll from the page a moment later; a reader takes longer to start typing.
-        let heard = await waitWhileTheAppRuns {
-            pane.store.selectedDocumentID.flatMap { pane.model.viewportStates[$0]?.htmlPreviewScrollPosition?.y } == 900
+        // A page in a window that no display shows (a CI runner's) sends no scroll events and lays
+        // out no further, so the place it keeps is checked only on a Mac's display.
+        let checksPlace = ProcessInfo.processInfo.environment["CI"] != "true"
+        if checksPlace {
+            // The page may still be loading, and too short to scroll.
+            await pane.waitForPage("(scrollTo(0, 900), String(scrollY))", toBe: "900")
+            // Monknot hears of a scroll from the page a moment later; a reader takes longer to start typing.
+            let heard = await waitWhileTheAppRuns {
+                pane.store.selectedDocumentID.flatMap { pane.model.viewportStates[$0]?.htmlPreviewScrollPosition?.y } == 900
+            }
+            XCTAssertTrue(heard)
         }
-        XCTAssertTrue(heard)
 
         for count in 1...10 {
             pane.store.setDocumentText(page("draft \(count)"))
@@ -86,7 +91,9 @@ final class HTMLPreviewTests: WorkspaceStoreTestCase {
         }
         await pane.waitForPage("document.getElementById('text').textContent", toBe: "draft 10")
         await pane.waitForPage("getComputedStyle(document.getElementById('text')).color", toBe: "rgb(1, 2, 3)")
-        await pane.waitForPage("String(scrollY)", toBe: "900")
+        if checksPlace {
+            await pane.waitForPage("String(scrollY)", toBe: "900")
+        }
         await pane.waitForPage("sessionStorage.runs", toBe: "2")
         XCTAssertTrue(pane.webView === webView)
 
