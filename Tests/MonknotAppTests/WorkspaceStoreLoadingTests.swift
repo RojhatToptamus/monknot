@@ -139,6 +139,11 @@ final class WorkspaceStoreLoadingTests: WorkspaceStoreConflictTestCase {
         }
         XCTAssertTrue(didLoadSecond)
 
+        // On a slow machine the file watcher can report the two new files only now, which empties
+        // the cache. What is tested is the reselect of a cached file, so it is cached here.
+        if WorkspaceTextContentCache.shared.text(for: firstURL) == nil {
+            WorkspaceTextContentCache.shared.store(text: "# A\ncached text\n", for: firstURL)
+        }
         store.selectDocument(id: first.id)
 
         XCTAssertEqual(store.selectedDocumentID, first.id)

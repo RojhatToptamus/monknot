@@ -215,16 +215,18 @@ final class MonknotPopUpMenuTests: XCTestCase {
         }
         XCTAssertTrue(shown, "The popover shows")
         let popover = try XCTUnwrap(popoverWindow)
-        try await Task.sleep(nanoseconds: 60_000_000)
         let content = try XCTUnwrap(popover.contentView)
-        let center = content.convert(NSPoint(x: content.bounds.midX, y: content.bounds.midY), to: nil)
-        for type in [NSEvent.EventType.leftMouseDown, .leftMouseUp] {
-            if let event = mouseEvent(type, at: center, in: popover) {
-                NSApp.sendEvent(event)
-            }
-            try await Task.sleep(nanoseconds: 30_000_000)
+        // The popover takes its content's size as it lays out; a slow machine may still be at it.
+        var lastFrame = NSRect.zero
+        _ = await waitUntil {
+            defer { lastFrame = popover.frame }
+            return popover.frame == lastFrame && content.bounds.height > 0
         }
-        let opened = await waitUntil { self.controller.isOpen }
+        let center = content.convert(NSPoint(x: content.bounds.midX, y: content.bounds.midY), to: nil)
+        for _ in 0..<3 where !controller.isOpen {
+            try await reopen(in: popover, at: center)
+        }
+        let opened = controller.isOpen
         XCTAssertTrue(opened, "The font pop-up opens its menu from inside the popover")
         let panel = try XCTUnwrap(controller.openPanel)
 

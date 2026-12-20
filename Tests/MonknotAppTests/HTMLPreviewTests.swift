@@ -116,7 +116,8 @@ final class HTMLPreviewTests: WorkspaceStoreTestCase {
         pane.store.setDocumentText("<!doctype html><p>stuck</p><script>while (true) {}</script>")
         try await Task.sleep(nanoseconds: 1_000_000_000)
         pane.store.setDocumentText("<!doctype html><p>fixed</p>")
-        await pane.waitForPage("document.querySelector('p')?.textContent", toBe: "fixed")
+        // The typing pause, the stuck page's two silent seconds and a new web process.
+        await pane.waitForPage("document.querySelector('p')?.textContent", toBe: "fixed", timeout: 15)
     }
 
     func testSourceAndThePageScrollTogether() async throws {
@@ -459,8 +460,8 @@ final class HTMLPreviewTests: WorkspaceStoreTestCase {
 /// `waitUntil`, with the window's own events delivered meanwhile as a running app would: a sheet
 /// opens and a page loads through them.
 @MainActor
-private func waitWhileTheAppRuns(_ condition: @MainActor () async -> Bool) async -> Bool {
-    await waitUntil {
+private func waitWhileTheAppRuns(timeout: TimeInterval = 5, _ condition: @MainActor () async -> Bool) async -> Bool {
+    await waitUntil(timeout: timeout) {
         deliverPendingAppKitEvents()
         return await condition()
     }
@@ -545,9 +546,15 @@ private final class Pane {
         _ = try await value("\(script); true")
     }
 
-    func waitForPage(_ script: String, toBe expected: String, file: StaticString = #filePath, line: UInt = #line) async {
+    func waitForPage(
+        _ script: String,
+        toBe expected: String,
+        timeout: TimeInterval = 5,
+        file: StaticString = #filePath,
+        line: UInt = #line
+    ) async {
         var last: Any?
-        let matched = await waitWhileTheAppRuns {
+        let matched = await waitWhileTheAppRuns(timeout: timeout) {
             last = try? await self.value(script)
             return last as? String == expected
         }
