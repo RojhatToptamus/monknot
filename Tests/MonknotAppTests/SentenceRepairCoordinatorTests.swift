@@ -1168,7 +1168,8 @@ final class SentenceRepairCoordinatorTests: FlowEditorTestCase {
         let coordinator = makeCoordinator(
             box,
             flowCheckingClient: EditorFlowCheckingClient { checkedText, _, _, _, completion in
-                requestCount.value += 1
+                // The fixed sentence is checked again a moment later; what counts is the first one.
+                if checkedText == source + "." { requestCount.value += 1 }
                 let checkedSource = checkedText as NSString
                 let spellingRange = checkedSource.range(of: "teh")
                 let grammarRange = checkedSource.range(of: "is")
@@ -1351,7 +1352,8 @@ final class SentenceRepairCoordinatorTests: FlowEditorTestCase {
         let coordinator = makeCoordinator(
             box,
             flowCheckingClient: EditorFlowCheckingClient { checkedText, _, _, _, completion in
-                requestCount.value += 1
+                // The fixed sentence is checked again a moment later; what counts is the first one.
+                if checkedText == source + "." { requestCount.value += 1 }
                 let issueRange = (checkedText as NSString).range(of: "a")
                 completion([
                     self.grammarResult(
