@@ -184,6 +184,7 @@ enum FlowProseCompletionSanitizer {
             .trimmingCharacters(in: .whitespacesAndNewlines)
         candidate = removingRepeatedContextPrefix(from: candidate, context: context)
             .trimmingCharacters(in: .whitespacesAndNewlines)
+        candidate = textBeforePromptLabel(in: candidate)
 
         guard !candidate.isEmpty,
               candidate.rangeOfCharacter(from: .newlines) == nil,
@@ -252,6 +253,16 @@ enum FlowProseCompletionSanitizer {
             end = value.index(after: end)
         }
         return end
+    }
+
+    /// After a finished sentence the model sometimes names what it was asked for ("Next words:")
+    /// rather than writing it. Only what comes before such a label is the writer's text going on.
+    private static func textBeforePromptLabel(in value: String) -> String {
+        guard let label = value.range(
+            of: #"(?<!\S)["'“‘(]?(Next|New) [Ww]ords?:|(?<!\S)["'“‘(]?(Text to continue|Earlier text|Continuation|Completion|Title|Section|Answer|Output):"#,
+            options: .regularExpression
+        ) else { return value }
+        return value[..<label.lowerBound].trimmingCharacters(in: .whitespacesAndNewlines)
     }
 
     private static func removingWrappingQuotes(from value: String) -> String {
