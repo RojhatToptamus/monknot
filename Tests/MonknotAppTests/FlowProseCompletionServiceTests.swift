@@ -64,6 +64,10 @@ final class FlowProseCompletionServiceTests: XCTestCase {
             ("We agreed that this direction gives the team a stable plan", "that this time we should ask for customer feedback", " that this time we should ask for customer"),
             ("The plan from yesterday needs one more review", "the plan should leave room for revision", " the plan should leave room for revision"),
             ("We can make this useful for readers", "We can make every section easier to scan", " We can make every section easier to scan"),
+            // A label the model writes for its answer is not part of the text; the writer's own colons are.
+            ("We went over the open", "questions. Next words: and", " questions."),
+            ("The short", "answer: not before spring", " answer: not before spring"),
+            ("Please bring the", "following: a pen and paper", " following: a pen and paper"),
             // Numbers that look a little like addresses.
             ("This", "version 2.1 improves the draft", " version 2.1 improves the draft"),
             ("This", "the ratio stays 3.2 to 1", " the ratio stays 3.2 to 1"),
@@ -99,6 +103,9 @@ final class FlowProseCompletionServiceTests: XCTestCase {
              "with a broad and generic discussion that repeats the topic, summarizes every earlier point, introduces a new recommendation, and continues far beyond one short useful clause."),
             ("Continue", String(repeating: "a", count: 65)),
             ("For more details", "visit example.com tomorrow"),
+            ("We went over the open questions.", "Next words:"),
+            ("We went over the open questions.", "Next words: and"),
+            ("We went over the open questions.", "We went over the open questions. Next words: and"),
         ] + [
             "will\ninterrupt typing", "**will interrupt typing**", "[the next idea](https://example.com)", "`inline code`", "<em>formatted text</em>",
             "- a list item", "1. a numbered item", "1) another numbered item", "visit https://example.com", "email editor@example.com tomorrow",
